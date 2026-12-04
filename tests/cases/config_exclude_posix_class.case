@@ -1,0 +1,22 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {
+    "yamark.toml": "[format]\nexclude = ['[[:digit:]]*.md']\n",
+    "1-report.md": "#   Report\n",
+    "letter.md": "#   Letter\n"
+  }
+}
+-- args
+format --config yamark.toml 1-report.md letter.md
+-- stdin
+-- stdout
+-- stderr
+yamark.toml:1:1: error: format.exclude: POSIX character class [:digit:] is unsupported in '[[:digit:]]*.md'
+-- git-worktree
+{
+  "1-report.md": "#   Report\n",
+  "letter.md": "#   Letter\n"
+}
+-- status
+1

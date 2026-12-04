@@ -427,7 +427,7 @@ fn parse_exclude(value: &toml::Value) -> Result<Gitignore> {
     let mut builder = GitignoreBuilder::new("");
     for pattern in patterns {
         builder
-            .add_line(None, &escape_gitignore_braces(pattern))
+            .add_line(None, &gitignore_pattern(pattern)?)
             .map_err(|err| YamarkError::new(format!("format.exclude: {err}")))?;
     }
     builder
@@ -435,9 +435,12 @@ fn parse_exclude(value: &toml::Value) -> Result<Gitignore> {
         .map_err(|err| YamarkError::new(format!("format.exclude: {err}")))
 }
 
-/// Git wildmatch treats braces literally. The glob matcher used by
-/// `GitignoreBuilder` also recognizes brace alternatives.
-fn escape_gitignore_braces(pattern: &str) -> String {
+/// Adapt Git's literal braces and diagnose named classes the glob matcher
+/// would silently interpret as ordinary bracket expressions.
+fn gitignore_pattern(pattern: &str) -> Result<String> {
+    if pattern.starts_with('#') {
+        return Ok(pattern.to_owned());
+    }
     let mut out = String::with_capacity(pattern.len());
     let mut chars = pattern.chars();
     let mut may_have_class = true;
@@ -454,7 +457,29 @@ fn escape_gitignore_braces(pattern: &str) -> String {
                 let rest = chars.as_str();
                 let members = rest.strip_prefix(['!', '^']).unwrap_or(rest);
                 let members = members.strip_prefix(']').unwrap_or(members);
-                if let Some((_, after)) = members.split_once(']') {
+                let mut scan = members.chars();
+                let end = loop {
+                    match scan.next() {
+                        Some(']') => break Some(scan.as_str()),
+                        Some('\\') => {
+                            scan.next();
+                        }
+                        Some('[') => {
+                            if let Some(name) = scan.as_str().strip_prefix(':')
+                                && let Some((name, _)) = name.split_once(":]")
+                                && !name.is_empty()
+                                && name.bytes().all(|b| b.is_ascii_alphabetic())
+                            {
+                                return Err(YamarkError::new(format!(
+                                    "format.exclude: POSIX character class [:{name}:] is unsupported in '{pattern}'"
+                                )));
+                            }
+                        }
+                        Some(_) => {}
+                        None => break None,
+                    }
+                };
+                if let Some(after) = end {
                     out.push_str(&rest[..rest.len() - after.len()]);
                     chars = after.chars();
                 } else {
@@ -464,7 +489,7 @@ fn escape_gitignore_braces(pattern: &str) -> String {
             _ => {}
         }
     }
-    out
+    Ok(out)
 }
 
 fn parse_abbreviations(value: &toml::Value) -> Result<AbbreviationOverrides> {
