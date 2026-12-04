@@ -53,6 +53,9 @@ Git, a `!` pattern cannot re-include a file below an excluded directory,
 regardless of pattern order. Patterns never match a file outside the config
 directory.
 
+For ASCII digits, use a range such as `[0-9]*.md`. POSIX named character
+classes such as `[[:digit:]]` cause a configuration error before formatting.
+
 Ignore files such as `.gitignore` and `.ignore` affect only directory traversal.
 `exclude` also applies to explicit paths and stdin:
 
