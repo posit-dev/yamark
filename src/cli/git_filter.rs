@@ -189,25 +189,31 @@ pub(super) fn run(command: GitFilterCommand) -> ExitCode {
     }
 }
 
+fn filter_options(wrap: MarkdownWrap) -> FormatOptions {
+    FormatOptions {
+        markdown_wrap: wrap,
+        markdown_compact_tables: true,
+        respect_frontmatter_markdown_options: false,
+        // Git can supply configuration from a revision before checkout.
+        // Keep both directions and round-trip checks independent of executables.
+        skip_embedded_formatters: true,
+        ..FormatOptions::default()
+    }
+}
+
 fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source_tree: Option<String>) -> ExitCode {
     if crate::core::document::FileKind::for_path(&path) != crate::core::document::FileKind::Markdown
     {
         eprintln!("{}:1:1: error: unsupported Git filter path", path.display());
         return ExitCode::from(1);
     }
-    let options = FormatOptions {
-        markdown_wrap: wrap,
-        markdown_compact_tables: true,
-        respect_frontmatter_markdown_options: false,
-        ..FormatOptions::default()
-    };
     run_stdin(
         path,
         |path| match source_tree {
             Some(tree) => checkout::config_for_path(Path::new("."), &tree, path),
             None => load_config_for_formatted_path(path, None),
         },
-        options,
+        filter_options(wrap),
         FormatExecutionOptions {
             markdown_wrap_override: Some(wrap),
             ..FormatExecutionOptions::default()
@@ -697,16 +703,10 @@ fn format_git_filter_text(
     wrap: MarkdownWrap,
     config: &Config,
 ) -> Result<String, String> {
-    let options = FormatOptions {
-        markdown_wrap: wrap,
-        markdown_compact_tables: true,
-        respect_frontmatter_markdown_options: false,
-        ..FormatOptions::default()
-    };
     format_source_with_config(
         path,
         input,
-        options,
+        filter_options(wrap),
         config,
         FormatExecutionOptions {
             markdown_wrap_override: Some(wrap),

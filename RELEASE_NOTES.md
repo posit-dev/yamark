@@ -4,4 +4,6 @@ Use `exclude` in the `[format]` table of `yamark.toml` to keep files out of Yama
 
 The experimental Git filter now reads the tracked `yamark.toml` from the tree being checked out, so excluded files keep their original bytes in a fresh worktree. New filter installations configure this automatically. To update an existing installation with `yamark` on your path, run `git config filter.yamark-md.process "yamark git-filter process"` in the repository.
 
+Git clean, smudge, and round-trip checks now skip external embedded formatters. Use `yamark format <path>` in a trusted checkout to format embedded code with your project's tools.
+
 `[paths]` overrides now match a `--stdin-file-path` that does not exist on disk on Windows, or when the path passes through a symlinked directory. Previously these paths could fail to match the config directory.

@@ -1,0 +1,26 @@
+-- git-fixture
+{
+  "config": {
+    "core.autocrlf": "false"
+  },
+  "files": {
+    "yamark.toml": "[format]\nmarkdown_horizontal_rule = \"***\"\n\n[embedded.example]\nformatter = { command = [\"yamark-test-formatter-not-installed\", \"{path}\"], path_suffix = \".txt\" }\n"
+  }
+}
+-- args
+git-filter clean --stdin-filename post.md
+-- stdin
+- - -
+
+```example
+unformatted  input
+```
+-- stdout
+***
+
+```example
+unformatted  input
+```
+-- stderr
+-- status
+0
