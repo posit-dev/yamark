@@ -238,7 +238,6 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
         }
     }
     git(&["add", "."]);
-    git(&["commit", "-q", "-m", "fixture"]);
     if let Some(links) = fixture.get("symlinks") {
         for (name, target) in links.as_object().unwrap() {
             let link = repo.path().join(name);
@@ -246,8 +245,12 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
             if !symlink::make_symlink(&target, &link) {
                 return None;
             }
+            if fixture["track-symlinks"] == true {
+                git(&["add", "--", name]);
+            }
         }
     }
+    git(&["commit", "-q", "-m", "fixture"]);
     Some(repo)
 }
 

@@ -1,0 +1,27 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false", "core.symlinks": "true"},
+  "files": {
+    "post.md": "First sentence. Second sentence?\n",
+    "notes/keep.txt": "Keep this file.\n",
+    "yamark.toml": "[format]\nexclude = [\"link.md\"]\n"
+  },
+  "symlinks": {"link.md": "notes"},
+  "track-symlinks": true
+}
+-- args
+git-filter adopt
+-- stdin
+-- stdout
+Adopted yamark Git filter in {{repo}}
+Updated .gitattributes with 4 new attribute pattern(s)
+Staged .gitattributes and 1 normalized Markdown file(s).
+
+Review and commit with:
+  git diff --cached
+  git commit -m "Normalize Markdown with yamark Git filter"
+-- stderr
+-- git-worktree
+{"link.md/keep.txt": "Keep this file.\n", "post.md": "First sentence. Second sentence?\n"}
+-- status
+0

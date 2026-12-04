@@ -569,20 +569,26 @@ fn ensure_shared_yamark_attributes(repo_root: &Path) -> Result<(), String> {
 fn tracked_yamark_filter_paths(repo_root: &Path) -> Result<Vec<PathBuf>, String> {
     // NUL records contain native filename bytes, not UTF-8 text or Git's
     // presentation quoting. Each check-attr response is path, name, then value.
-    let tracked = git_stdout_bytes(repo_root, ["ls-files", "-z"])?;
+    let tracked = git_stdout_bytes(repo_root, ["ls-files", "--stage", "-z"])?;
     let mut paths = Vec::new();
-    for path in tracked
+    for entry in tracked
         .split(|byte| *byte == 0)
-        .filter(|path| !path.is_empty())
+        .filter(|entry| !entry.is_empty())
     {
-        #[cfg(unix)]
-        let path = {
-            use std::os::unix::ffi::OsStrExt;
-            PathBuf::from(std::ffi::OsStr::from_bytes(path))
-        };
-        #[cfg(not(unix))]
+        let tab = entry
+            .iter()
+            .position(|byte| *byte == b'\t')
+            .ok_or("missing path in git ls-files --stage output")?;
+        let metadata = &entry[..tab];
+        // Only regular, stage-zero blobs belong in the worktree write set.
+        if !(metadata.starts_with(b"100644 ") || metadata.starts_with(b"100755 "))
+            || !metadata.ends_with(b" 0")
+        {
+            continue;
+        }
         let path = PathBuf::from(
-            std::str::from_utf8(path).map_err(|err| format!("git path was not UTF-8: {err}"))?,
+            driver::native_path(&entry[tab + 1..])
+                .map_err(|err| format!("git path was not UTF-8: {err}"))?,
         );
         if crate::core::document::FileKind::for_path(&path)
             != crate::core::document::FileKind::Markdown
