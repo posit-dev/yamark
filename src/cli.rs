@@ -79,7 +79,10 @@ enum Command {
         compact: bool,
         #[arg(long)]
         skip_embedded_formatters: bool,
-        #[arg(value_name = "PATHS")]
+        #[arg(
+            value_name = "PATHS",
+            help = "Files or directories to format in place (required for writes). Use '.' for the current directory"
+        )]
         paths: Vec<PathBuf>,
     },
     #[command(about = "Convert JSON-family input from stdin to formatted YAML")]
@@ -368,6 +371,16 @@ fn run_format(
         FormatMode::Check
     } else {
         FormatMode::Write
+    };
+    let paths = match mode.resolve_paths(paths) {
+        Ok(paths) => paths,
+        Err(message) => {
+            eprintln!("error: {message}\n");
+            eprintln!(
+                "Use `yamark format .` to format the current directory or `yamark format --stdin-file-path PATH` to format stdin."
+            );
+            return ExitCode::from(2);
+        }
     };
     match format_paths_with_trace_and_overrides(paths, options, mode, config, execution) {
         Ok(run) => {

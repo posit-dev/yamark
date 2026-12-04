@@ -1,0 +1,17 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {"docs/input.md": "#   Title\n"}
+}
+-- args
+format
+-- stdin
+-- stdout
+-- stderr
+error: in-place formatting requires a file or directory path
+
+Use `yamark format .` to format the current directory or `yamark format --stdin-file-path PATH` to format stdin.
+-- git-worktree
+{"docs/input.md": "#   Title\n"}
+-- status
+2

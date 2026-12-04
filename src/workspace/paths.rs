@@ -49,10 +49,10 @@ fn format_worker_count() -> usize {
 
 fn format_worker_count_for_roots(paths: &[PathBuf]) -> usize {
     let max_workers = format_worker_count();
-    if paths.is_empty() || !paths.iter().all(|path| path_is_file_like(path)) {
+    if !paths.iter().all(|path| path_is_file_like(path)) {
         return max_workers;
     }
-    max_workers.min(paths.len()).max(1)
+    max_workers.min(paths.len())
 }
 
 fn path_is_file_like(path: &Path) -> bool {
@@ -197,12 +197,7 @@ impl CandidateProducer {
     }
 
     fn stream(&mut self, paths: Vec<PathBuf>) -> Result<()> {
-        let roots = if paths.is_empty() {
-            vec![PathBuf::from(".")]
-        } else {
-            paths
-        };
-        for root in roots {
+        for root in paths {
             self.stream_root(root)?;
         }
         Ok(())

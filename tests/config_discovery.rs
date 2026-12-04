@@ -2,6 +2,23 @@ use std::fs;
 
 use assert_cmd::Command;
 use tempfile::tempdir;
+use yamark::workspace::{FormatMode, format_paths};
+
+#[test]
+fn empty_write_paths_are_rejected_before_loading_config() {
+    let dir = tempdir().unwrap();
+    let error = format_paths(
+        vec![],
+        Default::default(),
+        FormatMode::Write,
+        Some(dir.path().join("missing.toml")),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.diagnostic.message,
+        "in-place formatting requires a file or directory path"
+    );
+}
 
 #[test]
 fn relative_file_and_directory_paths_discover_ancestor_config() {

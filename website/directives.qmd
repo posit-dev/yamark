@@ -248,7 +248,7 @@ workflow:
 - In an editor, enable format on save. The [Editors](editors.qmd) page shows
   the VS Code and Positron settings. This is the most direct way to see a
   directive take effect while editing.
-- In a pre-commit hook, run `yamark format`. In CI, use
+- In a pre-commit hook, run `yamark format .`. In CI, use
   `yamark format --check` to verify files without changing them.
 
 The experimental [Git Filter](git-filter.qmd) serves a narrower workflow: it

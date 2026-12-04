@@ -35,6 +35,21 @@ pub enum FormatMode {
     Diff,
 }
 
+impl FormatMode {
+    pub(crate) fn resolve_paths(
+        self,
+        paths: Vec<PathBuf>,
+    ) -> std::result::Result<Vec<PathBuf>, &'static str> {
+        if !paths.is_empty() {
+            return Ok(paths);
+        }
+        match self {
+            Self::Write => Err("in-place formatting requires a file or directory path"),
+            Self::Check | Self::Diff => Ok(vec![PathBuf::from(".")]),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct FormatExecutionOptions {
     pub(crate) collect_trace: bool,
@@ -272,7 +287,7 @@ pub fn format_paths_with_trace(
     collect_trace: bool,
 ) -> Result<FormatRun> {
     format_paths_with_trace_and_overrides(
-        paths,
+        mode.resolve_paths(paths).map_err(YamarkError::new)?,
         options,
         mode,
         config_path,

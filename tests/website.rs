@@ -667,7 +667,7 @@ fn website_homepage_leads_with_purpose_and_scope() {
 
     for text in [
         "A fast formatter for YAML and Markdown.",
-        "uvx yamark format",
+        "uvx yamark format .",
     ] {
         assert!(rendered.contains(text), "homepage should include {text:?}");
     }
@@ -1379,7 +1379,8 @@ fn website_documents_command_line_reference() {
             "`yamark format --diff PATHS`",
             "`yamark format --stdin-file-path PATH`",
             "`yamark to-yaml --stdin-file-path PATH`",
-            "When `PATHS` is omitted from `yamark format`, Yamark uses the current directory (`.`)",
+            "Use `yamark format .` to format the current directory and its subdirectories.",
+            "With `--check` or `--diff`, omitting the path selects the current directory.",
             "An unsupported `--stdin-file-path` is an error",
             "Unified diffs",
             "Formatted YAML only",

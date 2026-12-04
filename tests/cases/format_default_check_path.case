@@ -1,0 +1,15 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {"docs/input.md": "#   Title\n"}
+}
+-- args
+format --check
+-- stdin
+-- stdout
+-- stderr
+1 files scanned, 1 formatted, 0 unchanged, 0 skipped, 0 failed
+-- git-worktree
+{"docs/input.md": "#   Title\n"}
+-- status
+1

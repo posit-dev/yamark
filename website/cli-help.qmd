@@ -62,8 +62,11 @@ generated from the current Yamark binary.
 exits `1` when formatting fails and `0` on success otherwise. Invalid command
 syntax exits `2`.
 
-When `PATHS` is omitted from `yamark format`, Yamark uses the current directory
-(`.`). Format path mode counts unsupported extensions as skipped without
+In-place formatting requires a path, even in a directory with a `yamark.toml`.
+Use `yamark format .` to format the current directory and its subdirectories.
+With `--check` or `--diff`, omitting the path selects the current directory.
+
+Format path mode counts unsupported extensions as skipped without
 failing. An unsupported `--stdin-file-path` is an error because stdin mode
 requires a supported file type.
 

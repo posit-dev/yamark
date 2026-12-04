@@ -24,7 +24,7 @@ from code, keeping source readable and changes easy to review.
 
 ::: {.hero-command}
 <span>Run directly from PyPI</span>
-`uvx yamark format`
+`uvx yamark format .`
 :::
 :::
 :::

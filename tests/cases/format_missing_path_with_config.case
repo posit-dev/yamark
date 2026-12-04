@@ -1,0 +1,21 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {
+    "yamark.toml": "[format]\nwrap = \"none\"\n",
+    "docs/input.md": "#   Title\n"
+  }
+}
+-- args
+format --wrap 40
+-- stdin
+#   Piped
+-- stdout
+-- stderr
+error: in-place formatting requires a file or directory path
+
+Use `yamark format .` to format the current directory or `yamark format --stdin-file-path PATH` to format stdin.
+-- git-worktree
+{"docs/input.md": "#   Title\n"}
+-- status
+2

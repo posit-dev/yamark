@@ -41,7 +41,7 @@ yamark format config.yaml docs/
 Format the current directory:
 
 ```sh
-yamark format
+yamark format .
 ```
 
 By default, Markdown prose wraps at column 72 without forcing sentence
