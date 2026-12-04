@@ -40,7 +40,8 @@ happen during a merge or cherry-pick, smudge returns the incoming bytes
 unchanged. A merge conflict in the nearest staged config or its symlink target
 also preserves the bytes until you resolve the conflict. If `yamark.toml` is a
 symbolic link, its target must be present in the selected tree or index. Clean
-reads the current working-tree config on each request.
+reads the nearest working-tree config on each request. Discovery stops at the
+worktree root, and Yamark uses its defaults if it finds no config there or below.
 
 Invoking `yamark git-filter smudge` directly uses the working-tree config.
 Pass `--source-tree <tree-ish>` to read configuration from a particular tree.
@@ -90,7 +91,9 @@ clean(smudge(blob)) == blob
 ```
 
 `adopt` and `join` process regular files in Git's index. Both skip symbolic links
-and submodules.
+and submodules. Changed files retain their local permissions and ownership.
+If a file needs rewrapping and has multiple hard links, the command reports
+the path so you can separate the links before trying again.
 
 Use `--markdown-wrap-at-column <n>` to change the working-tree wrap width. Pass
 paths to adopt only specific Markdown files:
@@ -124,7 +127,9 @@ yamark git-filter check
 ```
 
 It checks the regular Markdown files in `HEAD`, using the committed versions of
-`.gitattributes` and `yamark.toml`. Git still applies its usual attribute
+`.gitattributes` and `yamark.toml`, even if the files are missing from the
+working tree. Checking a commit leaves the index alone and skips its
+`post-index-change` hooks. Git still applies its usual attribute
 precedence, including overrides in `.git/info/attributes`. The check fails
 if any selected file violates:
 
