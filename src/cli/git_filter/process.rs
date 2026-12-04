@@ -75,8 +75,24 @@ pub(super) fn private_tempdir() -> std::io::Result<tempfile::TempDir> {
     tempfile::tempdir()
 }
 
-/// An index containing exactly one tree's entries, independent of staged
-/// changes and working-tree stat data.
+/// Git 2.40 introduced `check-attr --source`. Query the command's advertised
+/// options so vendor builds with backported support can use the read-only path.
+pub(super) fn supports_tree_attributes(repo: &Path) -> Result<bool, String> {
+    // Older Git prints short usage on stderr and exits with status 129.
+    let help = git_query(repo)
+        .args(["check-attr", "-h"])
+        .output()
+        .map_err(|err| format!("failed to run git: {err}"))?;
+    if !help.status.success() && help.status.code() != Some(129) {
+        return Err(format_git_error("git check-attr", help));
+    }
+    Ok([help.stdout, help.stderr]
+        .iter()
+        .any(|text| String::from_utf8_lossy(text).contains("--source")))
+}
+
+/// Older Git reads committed attributes from a private index containing the
+/// tree's entries. These releases discover hooks in the hooks directory.
 pub(super) struct TreeIndex(tempfile::TempDir);
 
 impl TreeIndex {
@@ -85,9 +101,7 @@ impl TreeIndex {
             private_tempdir()
                 .map_err(|err| format!("failed to create temporary index directory: {err}"))?,
         );
-        // Loading a private index is not a change to the user's index. Older
-        // Git discovers hooks by directory; newer Git can also configure
-        // hook commands directly for the event.
+        // Loading a private index is not a change to the user's index.
         let mut hooks_path = OsString::from("core.hooksPath=");
         hooks_path.push(index.0.path());
         checked_stdout(
@@ -95,12 +109,7 @@ impl TreeIndex {
                 .git(repo)
                 .arg("-c")
                 .arg(hooks_path)
-                .args([
-                    "-c",
-                    "hook.post-index-change.enabled=false",
-                    "read-tree",
-                    tree,
-                ])
+                .args(["read-tree", tree])
                 .output(),
         )?;
         Ok(index)
@@ -125,12 +134,6 @@ pub(super) fn entry_fields(record: &[u8]) -> Result<(&[u8], [&[u8]; 3]), &'stati
         return Err("invalid Git entry metadata");
     };
     Ok((&record[tab + 1..], [first, second, third]))
-}
-
-/// Path of a regular stage-zero blob from ls-files --stage.
-pub(super) fn regular_index_path(record: &[u8]) -> Result<Option<&[u8]>, &'static str> {
-    let (path, [mode, _, stage]) = entry_fields(record)?;
-    Ok((stage == b"0" && matches!(mode, b"100644" | b"100755")).then_some(path))
 }
 
 pub(super) fn local_git_config_count(repo_root: &Path, key: &str) -> Result<usize, String> {

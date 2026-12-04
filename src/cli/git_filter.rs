@@ -618,23 +618,33 @@ fn tracked_yamark_filter_paths(
 ) -> Result<Vec<PathBuf>, String> {
     // NUL records contain native filename bytes, not UTF-8 text or Git's
     // presentation quoting. Each check-attr response is path, name, then value.
-    let index = match source {
-        BlobSource::Head => Some(process::TreeIndex::read_tree(repo_root, "HEAD")?),
-        BlobSource::Index => None,
+    let mut attr = process::git_query(repo_root);
+    attr.arg("check-attr");
+    let legacy_index;
+    let tracked = match source {
+        BlobSource::Head => {
+            if process::supports_tree_attributes(repo_root)? {
+                attr.arg("--source=HEAD");
+            } else {
+                legacy_index = process::TreeIndex::read_tree(repo_root, "HEAD")?;
+                attr = legacy_index.git(repo_root);
+                attr.args(["check-attr", "--cached"]);
+            }
+            process::git_stdout_bytes(repo_root, ["ls-tree", "-rz", "--full-tree", "HEAD"])?
+        }
+        BlobSource::Index => process::git_stdout_bytes(repo_root, ["ls-files", "--stage", "-z"])?,
     };
-    let git = || match &index {
-        Some(snapshot) => snapshot.git(repo_root),
-        None => process::git_query(repo_root),
-    };
-    let tracked = process::checked_stdout(git().args(["ls-files", "--stage", "-z"]).output())?;
     let mut names = Vec::new();
     for entry in tracked
         .split(|byte| *byte == 0)
         .filter(|entry| !entry.is_empty())
     {
-        let Some(name) = process::regular_index_path(entry)? else {
+        let (name, [mode, _, stage_or_oid]) = process::entry_fields(entry)?;
+        if !matches!(mode, b"100644" | b"100755")
+            || (matches!(source, BlobSource::Index) && stage_or_oid != b"0")
+        {
             continue;
-        };
+        }
         let path = Path::new(
             driver::native_path(name).map_err(|err| format!("git path was not UTF-8: {err}"))?,
         );
@@ -644,11 +654,6 @@ fn tracked_yamark_filter_paths(
             names.extend_from_slice(name);
             names.push(0);
         }
-    }
-    let mut attr = git();
-    attr.arg("check-attr");
-    if index.is_some() {
-        attr.arg("--cached");
     }
     attr.args(["-z", "--stdin", "filter"])
         .stderr(std::process::Stdio::piped());
