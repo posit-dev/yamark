@@ -1,0 +1,18 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {
+    ".gitattributes": "*.md filter=yamark-md\n",
+    "docs/yamark.toml": "[format]\nexclude = ['keep.md']\n",
+    "docs/keep.md": "#    Leave this heading alone\n"
+  },
+  "git-after-commit": [["rm", "-r", "--", "docs"]]
+}
+-- args
+git-filter check
+-- stdin
+-- stdout
+yamark Git filter check passed for 1 Markdown file(s).
+-- stderr
+-- status
+0

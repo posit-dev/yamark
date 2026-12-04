@@ -79,8 +79,22 @@ impl IndexSnapshot {
     }
 }
 
-pub(super) fn config_for_path(repo_root: &Path, tree: &str, path: &Path) -> Result<Option<Config>> {
-    CheckoutConfigs::default().for_path(repo_root, tree, path)
+/// A path and its nearest configuration, both from the same Git snapshot.
+pub(super) struct CheckoutPath<'a> {
+    config: &'a Config,
+    relative: &'a Path,
+}
+
+impl CheckoutPath<'_> {
+    pub(super) fn included(self) -> Option<Config> {
+        let excluded = self
+            .config
+            .format
+            .exclude
+            .as_ref()
+            .is_some_and(|patterns| patterns.excludes(self.relative));
+        (!excluded).then(|| self.config.for_relative_path(self.relative))
+    }
 }
 
 type DirectoryConfig = Option<(PathBuf, Config)>;
@@ -119,12 +133,12 @@ impl CheckoutConfigs {
         Ok(())
     }
 
-    pub(super) fn for_staged_blob(
-        &mut self,
+    pub(super) fn for_staged_blob<'a>(
+        &'a mut self,
         repo: &Path,
-        path: &Path,
+        path: &'a Path,
         blob: Option<&[u8]>,
-    ) -> Result<Option<Config>> {
+    ) -> Result<Option<CheckoutPath<'a>>> {
         let Some(blob) = blob else { return Ok(None) };
         self.refresh_index(repo)?;
         let index = self.index.as_ref().expect("refreshed index");
@@ -135,24 +149,24 @@ impl CheckoutConfigs {
         }
     }
 
-    pub(super) fn for_path(
-        &mut self,
+    pub(super) fn for_path<'a>(
+        &'a mut self,
         repo: &Path,
         tree: &str,
-        path: &Path,
-    ) -> Result<Option<Config>> {
+        path: &'a Path,
+    ) -> Result<Option<CheckoutPath<'a>>> {
         if tree.is_empty() {
             self.refresh_index(repo)?;
         }
         self.for_selected_source(repo, tree, path)
     }
 
-    fn for_selected_source(
-        &mut self,
+    fn for_selected_source<'a>(
+        &'a mut self,
         repo: &Path,
         tree: &str,
-        path: &Path,
-    ) -> Result<Option<Config>> {
+        path: &'a Path,
+    ) -> Result<Option<CheckoutPath<'a>>> {
         let path = path.strip_prefix(".").unwrap_or(path);
         if path.as_os_str().is_empty()
             || !path
@@ -175,8 +189,9 @@ impl CheckoutConfigs {
                 self.index.as_ref(),
             )?),
         };
-        Ok(base.as_ref().map(|(dir, config)| {
-            config.for_relative_path(path.strip_prefix(dir).expect("config is an ancestor"))
+        Ok(base.as_ref().map(|(dir, config)| CheckoutPath {
+            relative: path.strip_prefix(dir).expect("config is an ancestor"),
+            config,
         }))
     }
 }
@@ -212,12 +227,8 @@ fn config_for_directory(
     let input = std::str::from_utf8(&bytes).map_err(|err| {
         YamarkError::new(format!("invalid config encoding: {err}")).with_path(&config_path)
     })?;
-    let mut config = Config::from_toml_str(input).map_err(|err| err.with_path(&config_path))?;
-    // Git paths start at the worktree root. The nested directory itself may
-    // still be absent, or contain a symlink from the checkout being replaced.
-    let root = std::fs::canonicalize(repo).map_err(|err| YamarkError::new(err.to_string()))?;
+    let config = Config::from_toml_str(input).map_err(|err| err.with_path(&config_path))?;
     let dir = config_path.parent().expect("a config has a parent");
-    config.config_dir = Some(root.join(dir));
     Ok(Some((dir.to_owned(), config)))
 }
 

@@ -365,7 +365,10 @@ fn run_format(
     if let Some(path) = stdin_file_path {
         return run_stdin(
             path,
-            |path| load_config_for_formatted_path(path, config.as_deref()).map(Some),
+            |path| {
+                let config = load_config_for_formatted_path(path, config.as_deref())?;
+                Ok((!config.excludes(path)).then_some(config))
+            },
             options,
             execution,
         );
@@ -436,17 +439,13 @@ fn run_stdin(
     };
     let config = match load_config(&path) {
         Ok(Some(config)) => config,
-        // Git could not identify the configuration that belongs to these bytes.
+        // Preserve excluded input or an unverified Git blob without decoding it.
         Ok(None) => return write_stdout(&path, &input),
         Err(err) => {
             eprintln!("{}", err.diagnostic.render());
             return ExitCode::from(1);
         }
     };
-    // Editors and Git filters need excluded input back without decoding.
-    if config.excludes(&path) {
-        return write_stdout(&path, &input);
-    }
     let input = match decode_utf8(input) {
         Ok(input) => input,
         Err(message) => {

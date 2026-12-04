@@ -36,7 +36,7 @@ impl ExcludePatterns {
         Ok(Self(patterns.into()))
     }
 
-    pub(super) fn excludes(&self, relative: &Path) -> bool {
+    pub(crate) fn excludes(&self, relative: &Path) -> bool {
         let path = relative.as_os_str().as_encoded_bytes();
         #[cfg(windows)]
         let normalized = path

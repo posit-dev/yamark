@@ -227,24 +227,28 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
     }
     run_stdin(
         path,
-        |path| match source {
-            FilterSource::Tree(tree) => checkout::config_for_path(Path::new("."), &tree, path),
-            FilterSource::StagedBlob(blob) => checkout::CheckoutConfigs::default().for_staged_blob(
-                Path::new("."),
-                path,
-                blob.as_ref().map(String::as_bytes),
-            ),
-            FilterSource::Worktree => {
-                // Direct invocations may start in a subdirectory, or outside Git.
-                let cwd = env::current_dir()
-                    .map_err(|err| crate::diagnostic::YamarkError::new(err.to_string()))?;
-                let cdup = git_stdout(Path::new("."), ["rev-parse", "--show-cdup"]).ok();
-                let root = cdup.as_ref().and_then(|up| {
-                    cwd.ancestors()
-                        .nth(Path::new(up.trim_end()).components().count())
-                });
-                worktree_config(path, root).map(Some)
-            }
+        |path| {
+            let mut configs = checkout::CheckoutConfigs::default();
+            let file = match source {
+                FilterSource::Tree(tree) => configs.for_path(Path::new("."), &tree, path),
+                FilterSource::StagedBlob(blob) => configs.for_staged_blob(
+                    Path::new("."),
+                    path,
+                    blob.as_ref().map(String::as_bytes),
+                ),
+                FilterSource::Worktree => {
+                    // Direct invocations may start in a subdirectory, or outside Git.
+                    let cwd = env::current_dir()
+                        .map_err(|err| crate::diagnostic::YamarkError::new(err.to_string()))?;
+                    let cdup = git_stdout(Path::new("."), ["rev-parse", "--show-cdup"]).ok();
+                    let root = cdup.as_ref().and_then(|up| {
+                        cwd.ancestors()
+                            .nth(Path::new(up.trim_end()).components().count())
+                    });
+                    return worktree_config(path, root);
+                }
+            }?;
+            Ok(file.and_then(checkout::CheckoutPath::included))
         },
         filter_options(wrap),
         FormatExecutionOptions {
@@ -254,13 +258,12 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
     )
 }
 
-fn worktree_config(path: &Path, root: Option<&Path>) -> crate::diagnostic::Result<Config> {
-    match discover_config_within(path, root) {
-        Some(candidate) => {
-            Config::from_path(&candidate).map(|config| config.for_formatted_path(path))
-        }
-        None => Ok(Config::default()),
-    }
+fn worktree_config(path: &Path, root: Option<&Path>) -> crate::diagnostic::Result<Option<Config>> {
+    let Some(candidate) = discover_config_within(path, root) else {
+        return Ok(Some(Config::default()));
+    };
+    let config = Config::from_path(&candidate)?;
+    Ok((!config.excludes(path)).then(|| config.for_formatted_path(path)))
 }
 
 fn run_git_filter_adopt(
@@ -683,7 +686,7 @@ fn verify_roundtrip(
     let mut configs = checkout::CheckoutConfigs::default();
     for path in paths {
         let source_path = repo_root.join(path);
-        let Some(config) = configs
+        let Some(file) = configs
             .for_path(repo_root, source.tree(), path)
             .map_err(|err| err.diagnostic.render())?
         else {
@@ -692,9 +695,9 @@ fn verify_roundtrip(
                 path.display()
             ));
         };
-        if config.excludes(&source_path) {
+        let Some(config) = file.included() else {
             continue;
-        }
+        };
         let blob = git_blob(repo_root, source, path)?;
         let smudged = format_git_filter_text(
             &source_path,

@@ -6,7 +6,7 @@ use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 
-use super::checkout::CheckoutConfigs;
+use super::checkout::{CheckoutConfigs, CheckoutPath};
 use crate::core::document::{FileKind, MarkdownWrap};
 
 pub(super) const SOURCE_BLOB_ENV: &str = "YAMARK_GIT_FILTER_SOURCE_BLOB";
@@ -156,17 +156,20 @@ fn filter_file(
                 )));
             }
             let config = match tree {
-                Some("") => configs.for_staged_blob(Path::new("."), path, field(b"blob=")),
-                Some(tree) => configs.for_path(Path::new("."), tree, path),
-                None => super::worktree_config(path, Some(&std::env::current_dir()?)).map(Some),
+                Some(tree) => {
+                    let file = if tree.is_empty() {
+                        configs.for_staged_blob(Path::new("."), path, field(b"blob="))
+                    } else {
+                        configs.for_path(Path::new("."), tree, path)
+                    };
+                    file.map(|file| file.and_then(CheckoutPath::included))
+                }
+                None => super::worktree_config(path, Some(&std::env::current_dir()?)),
             }
             .map_err(io::Error::other)?;
             let Some(config) = config else {
                 return Ok(contents);
             };
-            if config.excludes(path) {
-                return Ok(contents);
-            }
             let input = super::super::decode_utf8(contents).map_err(|message| {
                 io::Error::other(format!("{}:1:1: error: {message}", path.display()))
             })?;
