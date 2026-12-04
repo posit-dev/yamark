@@ -1381,12 +1381,13 @@ fn website_documents_command_line_reference() {
             "`yamark format --stdin-file-path PATH`",
             "`yamark to-yaml --stdin-file-path PATH`",
             "When `PATHS` is omitted from `yamark format`, Yamark uses the current directory (`.`)",
-            "Yamark exits `1` for an unsupported extension unless the path is excluded",
-            "copies stdin to stdout byte for byte and exits `0`",
+            "An unsupported `--stdin-file-path` is an error",
             "Unified diffs",
             "Formatted YAML only",
             "exits `1`",
             "exits `2`",
+            "(exit `1`) unless the path is excluded",
+            "copies stdin to stdout byte for byte and exits `0`",
         ] {
             assert!(
                 prose.contains(contract),
