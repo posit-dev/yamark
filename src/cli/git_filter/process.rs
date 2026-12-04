@@ -49,14 +49,38 @@ pub(super) fn git_stdout_bytes(
     repo_root: &Path,
     args: impl IntoIterator<Item = impl AsRef<OsStr>>,
 ) -> Result<Vec<u8>, String> {
-    let output = git_query(repo_root)
-        .args(args)
-        .output()
-        .map_err(|err| format!("failed to run git: {err}"))?;
+    checked_stdout(git_query(repo_root).args(args).output())
+}
+
+pub(super) fn checked_stdout(
+    output: std::io::Result<std::process::Output>,
+) -> Result<Vec<u8>, String> {
+    let output = output.map_err(|err| format!("failed to run git: {err}"))?;
     if !output.status.success() {
         return Err(format_git_error("git", output));
     }
     Ok(output.stdout)
+}
+
+/// An index containing exactly one tree's entries, independent of staged
+/// changes and working-tree stat data.
+pub(super) struct TreeIndex(tempfile::TempDir);
+
+impl TreeIndex {
+    pub(super) fn read_tree(repo: &Path, tree: &str) -> Result<Self, String> {
+        let index = Self(
+            tempfile::tempdir()
+                .map_err(|err| format!("failed to create temporary index directory: {err}"))?,
+        );
+        checked_stdout(index.git(repo).args(["read-tree", tree]).output())?;
+        Ok(index)
+    }
+
+    pub(super) fn git(&self, repo: &Path) -> ProcessCommand {
+        let mut command = git_query(repo);
+        command.env("GIT_INDEX_FILE", self.0.path().join("index"));
+        command
+    }
 }
 
 // ls-tree and ls-files --stage emit three ASCII fields, a tab, and the raw path.
