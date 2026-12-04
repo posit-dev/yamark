@@ -1,14 +1,40 @@
 -- git-fixture
 {
   "config": {"core.autocrlf": "false"},
-  "files": {"docs/input.md": "#   Title\n"}
+  "files": {
+    ".gitignore": "!/docs/\n!/docs/input.md\n",
+    "docs/input.md": "#   Title\n"
+  }
 }
 -- args
 format
 -- stdin
 #   Piped
--- stdout-from-help
-format
+-- stdout-template
+[
+  "Usage: {{exe}} format [OPTIONS] [PATHS]...",
+  "",
+  "Arguments:",
+  "  [PATHS]...  Files or directories to format in place. Use '.' for the current directory",
+  "",
+  "Options:",
+  "      --check                        ",
+  "      --diff                         ",
+  "      --diagnostics                  ",
+  "{{debug-only}}      --verify                       Reparse changed YAML and reject invalid or value-changing output",
+  "      --stdin-file-path <PATH>       ",
+  "      --config <PATH>                ",
+  "      --wrap <WRAP>                  [default: 72]",
+  "      --table-widths <TABLE_WIDTHS>  Table widths: fit contents or preserve source widths [default: fit]",
+  "      --canonical                    ",
+  "      --preserve-footnotes           ",
+  "      --line-width <LINE_WIDTH>      [default: 80]",
+  "      --prose-width <PROSE_WIDTH>    [default: 72]",
+  "      --indent-width <INDENT_WIDTH>  [default: 2]",
+  "      --compact                      ",
+  "      --skip-embedded-formatters     ",
+  "  -h, --help                         Print help"
+]
 -- stderr
 -- git-worktree
 {"docs/input.md": "#   Title\n"}

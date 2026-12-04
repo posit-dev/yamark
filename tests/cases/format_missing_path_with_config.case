@@ -2,6 +2,7 @@
 {
   "config": {"core.autocrlf": "false"},
   "files": {
+    ".gitignore": "!/docs/\n!/docs/input.md\n!/yamark.toml\n",
     "yamark.toml": "[format]\nwrap = \"none\"\n",
     "docs/input.md": "#   Title\n"
   }
@@ -11,13 +12,15 @@ format --wrap 40
 -- stdin
 #   Piped
 -- stdout
--- stderr
-error: the following required arguments were not provided:
-  <PATHS>...
-
-Usage: {{exe}} format --wrap <WRAP> <PATHS>...
-
-For more information, try '--help'.
+-- stderr-template
+[
+  "error: the following required arguments were not provided:",
+  "  <PATHS>...",
+  "",
+  "Usage: {{exe}} format --wrap <WRAP> <PATHS>...",
+  "",
+  "For more information, try '--help'."
+]
 -- git-worktree
 {"docs/input.md": "#   Title\n"}
 -- status

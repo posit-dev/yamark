@@ -1,13 +1,25 @@
 -- git-fixture
 {
   "config": {"core.autocrlf": "false"},
-  "files": {"docs/input.md": "# Title\n"}
+  "files": {
+    ".gitignore": "!/docs/\n!/docs/input.md\n",
+    "docs/input.md": "#   Title\n"
+  }
 }
 -- args
 format --diff
 -- stdin
--- stdout
+-- stdout-template
+[
+  "--- .{{sep}}docs{{sep}}input.md",
+  "+++ .{{sep}}docs{{sep}}input.md",
+  "@@ -1 +1 @@",
+  "-#   Title",
+  "+# Title"
+]
 -- stderr
-1 files scanned, 0 formatted, 1 unchanged, 0 skipped, 0 failed
+1 files scanned, 1 formatted, 0 unchanged, 0 skipped, 0 failed
+-- git-worktree
+{"docs/input.md": "#   Title\n"}
 -- status
-0
+1

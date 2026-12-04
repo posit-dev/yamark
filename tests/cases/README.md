@@ -1,6 +1,6 @@
 # CLI case files
 
-Each `.case` file runs the compiled `yamark` binary with `NO_COLOR=1`. Use `{{exe}}` for the executable name in a `Usage:` line in expected stderr. It matches the Yamark binary's basename, such as `yamark.exe` on Windows. Everywhere else, `{{exe}}` is literal. The format is:
+Each `.case` file runs the compiled `yamark` binary with `NO_COLOR=1`. The format is:
 
 ```text
 -- args
@@ -15,7 +15,7 @@ expected stderr
 0
 ```
 
-For a command that prints subcommand help, use `-- stdout-from-help` in place of `-- stdout` and name the subcommand on the next line. The harness compares stdout byte-for-byte with that binary's `<subcommand> --help` output.
+When output varies by platform or build profile, use `-- stdout-template` or `-- stderr-template` to record a JSON array of lines. Each quoted line preserves its trailing spaces and ends with a newline. Within these sections, `{{exe}}` stands for the Yamark binary's basename, `{{sep}}` for the native path separator, and a `{{debug-only}}` prefix includes the line only in builds with debug assertions. Ordinary `-- stdout` and `-- stderr` treat these markers literally.
 
 The test harness intentionally avoids calling library internals. This keeps the public CLI contract readable and prevents implementation details from becoming part of the test API.
 

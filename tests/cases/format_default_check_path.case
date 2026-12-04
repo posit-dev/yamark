@@ -1,7 +1,10 @@
 -- git-fixture
 {
   "config": {"core.autocrlf": "false"},
-  "files": {"docs/input.md": "#   Title\n"}
+  "files": {
+    ".gitignore": "!/docs/\n!/docs/input.md\n",
+    "docs/input.md": "#   Title\n"
+  }
 }
 -- args
 format --check
