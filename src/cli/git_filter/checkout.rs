@@ -3,6 +3,8 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
@@ -11,11 +13,40 @@ use super::process::{entry_fields, git_stdout, git_stdout_bytes};
 use crate::config::Config;
 use crate::diagnostic::{Result, YamarkError};
 
-/// A Git index update replaces the file atomically. Keep its handle open
-/// while caching the entries so its identity cannot be reused.
 struct IndexSnapshot {
-    handle: Option<same_file::Handle>,
+    version: IndexVersion,
     entries: BTreeMap<PathBuf, Entry>,
+}
+
+#[derive(PartialEq)]
+enum IndexVersion {
+    Missing,
+    Trailer([u8; 32]),
+    Unhashed(Vec<u8>),
+}
+
+impl IndexVersion {
+    fn read(path: &Path) -> io::Result<Self> {
+        let mut index = match File::open(path) {
+            Ok(file) => file,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Self::Missing),
+            Err(err) => return Err(err),
+        };
+        // Even an empty index has a 12-byte header and a SHA-1 or SHA-256
+        // checksum. Its final 32 bytes include the entire checksum for either.
+        let mut trailer = [0; 32];
+        index.seek(SeekFrom::End(-32))?;
+        index.read_exact(&mut trailer)?;
+        if trailer[12..] != [0; 20] {
+            return Ok(Self::Trailer(trailer));
+        }
+        // index.skipHash writes zeroes. Compare those indexes by content so
+        // equal sizes and filesystem timestamps cannot conceal an edit.
+        index.rewind()?;
+        let mut bytes = Vec::new();
+        index.read_to_end(&mut bytes)?;
+        Ok(Self::Unhashed(bytes))
+    }
 }
 
 #[derive(Clone)]
@@ -26,7 +57,7 @@ enum Entry {
 }
 
 impl IndexSnapshot {
-    fn load(repo: &Path, handle: Option<same_file::Handle>) -> Result<Self> {
+    fn load(repo: &Path, version: IndexVersion) -> Result<Self> {
         let records = git_stdout_bytes(repo, ["ls-files", "--stage", "--full-name", "-z"])
             .map_err(YamarkError::new)?;
         let mut entries = BTreeMap::new();
@@ -44,7 +75,7 @@ impl IndexSnapshot {
             };
             entries.insert(PathBuf::from(name), entry);
         }
-        Ok(Self { handle, entries })
+        Ok(Self { version, entries })
     }
 }
 
@@ -73,17 +104,16 @@ impl CheckoutConfigs {
                 self.index_path.insert(repo.join(path))
             }
         };
-        let handle = match same_file::Handle::from_path(index_path) {
-            Ok(handle) => Some(handle),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-            Err(err) => return Err(YamarkError::new(err.to_string()).with_path(index_path)),
-        };
+        // Close the handle before invoking Git. An open index can prevent
+        // another process from replacing it on Windows.
+        let version = IndexVersion::read(index_path)
+            .map_err(|err| YamarkError::new(err.to_string()).with_path(index_path))?;
         if self
             .index
             .as_ref()
-            .is_none_or(|index| index.handle != handle)
+            .is_none_or(|index| index.version != version)
         {
-            self.index = Some(IndexSnapshot::load(repo, handle)?);
+            self.index = Some(IndexSnapshot::load(repo, version)?);
             self.directories.retain(|(tree, _), _| !tree.is_empty());
         }
         Ok(())
