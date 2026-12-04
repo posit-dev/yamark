@@ -37,8 +37,10 @@ filter. Yamark looks up the nearest tracked `yamark.toml` in that tree, so an ex
 no tree, smudge uses the staged configuration if Git identifies the file's
 staged blob. If the blob is missing or differs from the staged blob, as can
 happen during a merge or cherry-pick, smudge returns the incoming bytes
-unchanged. If `yamark.toml` is a symbolic link, its target must also be present
-in the selected tree or index. Clean reads the working-tree config.
+unchanged. A merge conflict in the nearest staged config or its symlink target
+also preserves the bytes until you resolve the conflict. If `yamark.toml` is a
+symbolic link, its target must be present in the selected tree or index. Clean
+reads the current working-tree config on each request.
 
 Invoking `yamark git-filter smudge` directly uses the working-tree config.
 Pass `--source-tree <tree-ish>` to read configuration from a particular tree.
@@ -121,7 +123,10 @@ contract:
 yamark git-filter check
 ```
 
-It fails if any tracked Markdown file selected by `.gitattributes` violates:
+It checks the regular Markdown files in `HEAD`, using the committed versions of
+`.gitattributes` and `yamark.toml`. Git still applies its usual attribute
+precedence, including overrides in `.git/info/attributes`. The check fails
+if any selected file violates:
 
 ```text
 clean(smudge(blob)) == blob
@@ -160,8 +165,13 @@ git config filter.yamark-md.clean "yamark git-filter clean --stdin-filename %f"
 git config filter.yamark-md.smudge "yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72"
 git config filter.yamark-md.process "yamark git-filter process"
 git config filter.yamark-md.required true
-git config merge.renormalize true
 ```
+
+Leave Git's `merge.renormalize` disabled when exclusions can differ between
+branches. During a two-sided merge, renormalization can run historical blobs
+through the current branch's clean filter and rewrite a file that the incoming
+branch excludes. If an earlier Yamark installation set this option in your
+clone, remove its setting with `git config --local --unset merge.renormalize`.
 
 Use Git's usual unquoted `%f` as a separate filename argument in a custom clean or smudge command. Yamark's process filter also accepts `'%f'` and `"%f"` as whole arguments and passes a filename with spaces as one argument in all three forms. If a command relies on Git's substitution within a larger quoted shell expression, use Git's single-file drivers by running `git config --local --unset filter.yamark-md.process`. The configured clean and smudge commands then handle each file directly.
 
