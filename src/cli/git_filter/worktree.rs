@@ -1,6 +1,6 @@
 //! Install Git's working-tree conversion while retaining local file metadata.
 
-use std::collections::HashSet;
+mod index;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Seek, Write};
@@ -13,8 +13,28 @@ pub(super) enum Checkout {
     Join,
 }
 
+#[derive(Debug, thiserror::Error)]
+pub(super) enum InstallError {
+    #[error("{0}")]
+    Failed(String),
+    #[error("{0}. Staged changes were preserved.")]
+    IndexBusy(&'static str),
+}
+
+impl From<String> for InstallError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
+impl From<io::Error> for InstallError {
+    fn from(err: io::Error) -> Self {
+        Self::Failed(err.to_string())
+    }
+}
+
 impl Checkout {
-    pub(super) fn install(self, repo_root: &Path, paths: &[PathBuf]) -> Result<(), String> {
+    pub(super) fn install(self, repo_root: &Path, paths: &[PathBuf]) -> Result<(), InstallError> {
         // Even --force can skip stat-clean files. Check out all targets to a fresh
         // prefix so Git applies its conversions and leaves originals intact if
         // one of the filters fails.
@@ -52,13 +72,14 @@ impl Checkout {
                     changed.push(path.as_path());
                 }
             }
-            refresh_index(repo_root, &changed)?;
+            index::refresh(repo_root, &changed)?;
             match self {
                 Self::Adopt => super::ensure_no_unstaged_changes(repo_root),
                 Self::Join => super::ensure_clean_worktree(repo_root),
             }
+            .map_err(InstallError::from)
         })();
-        if let Err(err) = &result
+        if let Err(InstallError::Failed(err)) = &result
             && matches!(self, Self::Adopt)
         {
             for path in changed {
@@ -70,41 +91,6 @@ impl Checkout {
         }
         result
     }
-}
-
-fn refresh_index(repo_root: &Path, changed: &[&Path]) -> Result<(), String> {
-    if changed.is_empty() {
-        return Ok(());
-    }
-    // With an old, nonzero cached size, Git may report CRLF files as modified
-    // without comparing their clean blobs. Reuse the staged mode and object ID
-    // to clear the stat data for changed ordinary entries. Leave skip-worktree
-    // and assume-unchanged entries (S/s/h) and unrelated paths alone.
-    let names: HashSet<_> = changed
-        .iter()
-        .map(|path| path.as_os_str().as_encoded_bytes())
-        .collect();
-    let entries = process::git_stdout_bytes(repo_root, ["ls-files", "-v", "--stage", "-z"])?;
-    let mut reset = Vec::new();
-    for record in entries.split(|&byte| byte == 0) {
-        let Some(entry) = record.strip_prefix(b"H ") else {
-            continue;
-        };
-        let (name, [mode, _, stage]) = process::entry_fields(entry)?;
-        if names.contains(name) && stage == b"0" && matches!(mode, b"100644" | b"100755") {
-            reset.extend_from_slice(entry);
-            reset.push(0);
-        }
-    }
-    if !reset.is_empty() {
-        let mut update = process::git_query(repo_root);
-        update
-            .args(["update-index", "-z", "--index-info"])
-            .stderr(std::process::Stdio::piped());
-        process::checked_stdout(driver::run_with_input(&mut update, &reset))?;
-        process::git_stdout_bytes(repo_root, ["update-index", "--refresh"])?;
-    }
-    Ok(())
 }
 
 /// Write through an existing regular file handle to preserve its ACL, owner

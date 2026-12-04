@@ -2,12 +2,13 @@
 
 import os
 import shutil
+import shlex
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from test_git_filter import init_repo, run_git
+from test_git_filter import configure_git_user, init_repo, run_git
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Unix directory access modes")
@@ -169,3 +170,97 @@ def test_join_refresh_keeps_staged_ids_and_flags(tmp_path: Path) -> None:
     assert run_git(repo, "ls-files", "-v", "--stage").stdout == before
     assert (repo / "assumed.md").read_bytes() == b"First sentence. Second sentence?\n"
     assert not (repo / "sparse.txt").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Unix executable wrapper")
+@pytest.mark.parametrize("change", ["blob", "flag"])
+@pytest.mark.parametrize("action", ["adopt", "join"])
+def test_checkout_retains_concurrent_index_change(tmp_path: Path, change: str, action: str) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    init_repo(repo)
+    if action == "join":
+        (repo / ".gitattributes").write_text("*.md filter=yamark-md\n")
+    (repo / "doc.md").write_bytes(b"First sentence.\nSecond sentence?\n")
+    (repo / "saved.txt").write_bytes(b"Staged separately\n")
+    run_git(repo, "add", ".")
+    run_git(repo, "commit", "-qm", "fixture")
+    oid = run_git(repo, "rev-parse", ":saved.txt").stdout.strip()
+
+    # Release a staged edit exactly after Git returns the selected entries.
+    program = tmp_path / "git"
+    program.write_text(
+        """#!/usr/bin/env python3
+import os, subprocess, sys
+
+git = os.environ['REAL_GIT']
+if 'ls-files' in sys.argv and '-v' in sys.argv:
+    result = subprocess.run([git, *sys.argv[1:]], capture_output=True, check=True)
+    env = dict(os.environ)
+    env.pop('GIT_INDEX_FILE', None)
+    args = (['--cacheinfo', '100644', os.environ['SAVED_OID'], 'doc.md']
+            if os.environ['STAGED_CHANGE'] == 'blob' else ['--assume-unchanged', 'doc.md'])
+    subprocess.run([git, '-C', os.environ['TEST_REPO'], 'update-index', *args], env=env, check=True)
+    sys.stdout.buffer.write(result.stdout)
+else:
+    os.execv(git, [git, *sys.argv[1:]])
+"""
+    )
+    program.chmod(0o700)
+    real_git = shutil.which("git")
+    assert real_git is not None
+    proc = subprocess.run(
+        [os.environ["YAMARK_BIN"], "git-filter", action],
+        cwd=repo, capture_output=True, text=True,
+        env={**os.environ, "REAL_GIT": real_git, "TEST_REPO": str(repo),
+             "SAVED_OID": oid, "STAGED_CHANGE": change,
+             "PATH": os.pathsep.join([str(tmp_path), os.environ["PATH"]])},
+    )
+    assert proc.returncode == 1
+    assert "index changed during refresh" in proc.stderr
+    if change == "blob":
+        assert run_git(repo, "rev-parse", ":doc.md").stdout.strip() == oid
+    else:
+        assert run_git(repo, "ls-files", "-v", "--", "doc.md").stdout == "h doc.md\n"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Unix raw path and permission bits")
+@pytest.mark.parametrize(("object_format", "split"), [("sha1", True), ("sha256", False)])
+def test_join_refresh_preserves_git_index_variants(
+    tmp_path: Path, object_format: str, split: bool,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    run_git(repo, "init", "--object-format=" + object_format)
+    configure_git_user(repo)
+    run_git(repo, "config", "core.splitIndex", str(split).lower())
+    (repo / ".gitattributes").write_bytes(b"*.md filter=yamark-md\n")
+    path = repo / "notes \nü.md"
+    path.write_bytes(b"First sentence.\nSecond sentence?\n")
+    path.chmod(0o700)
+    run_git(repo, "add", ".")
+    run_git(repo, "commit", "-qm", "fixture")
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    observer = hooks / "post-index-change"
+    observer.write_text(
+        '#!/bin/sh\ncase "$GIT_INDEX_FILE" in ""|.git/index|"$ACTUAL_INDEX") ;; '
+        '*) printf "%s\\n" "$GIT_INDEX_FILE" >>"$UNEXPECTED_INDEX" ;; esac\n'
+    )
+    observer.chmod(0o700)
+    run_git(repo, "config", "core.hooksPath", str(hooks))
+    run_git(repo, "config", "hook.a=b.command", shlex.quote(str(observer)))
+    run_git(repo, "config", "hook.a=b.event", "post-index-change")
+    unexpected = tmp_path / "unexpected"
+    index = repo / ".git/index"
+    index.chmod(0o600)
+    before = run_git(repo, "ls-files", "-v", "--stage").stdout
+    subprocess.run(
+        [os.environ["YAMARK_BIN"], "git-filter", "join"],
+        cwd=repo, check=True, capture_output=True, umask=0o022,
+        env={**os.environ, "ACTUAL_INDEX": str(index), "UNEXPECTED_INDEX": str(unexpected)},
+    )
+    assert run_git(repo, "ls-files", "-v", "--stage").stdout == before
+    assert path.read_bytes() == b"First sentence. Second sentence?\n"
+    assert not unexpected.exists()
+    assert index.stat().st_mode & 0o777 == 0o600

@@ -93,7 +93,9 @@ clean(smudge(blob)) == blob
 `adopt` and `join` process regular files in Git's index. Both skip symbolic links
 and submodules. Changed files retain their local permissions and ownership.
 If a file needs rewrapping and has multiple hard links, the command reports
-the path so you can separate the links before trying again.
+the path so you can separate the links before trying again. If another Git
+operation changes or locks the index during the final refresh, adoption
+leaves the staged changes available for review.
 
 Use `--markdown-wrap-at-column <n>` to change the working-tree wrap width. Pass
 paths to adopt only specific Markdown files:
