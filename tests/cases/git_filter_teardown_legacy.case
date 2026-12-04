@@ -1,0 +1,31 @@
+-- git-fixture
+{
+  "config": {
+    "core.autocrlf": "false",
+    "filter.yamark-md.clean": "cat",
+    "filter.yamark-md.smudge": "cat",
+    "filter.yamark-md.required": "true",
+    "merge.renormalize": "true"
+  },
+  "files": {
+    "file.txt": "fixture\n",
+    ".git/info/attributes": "*.md filter=yamark-md\n*.txt text\n"
+  }
+}
+-- args
+git-filter teardown
+-- stdin
+-- stdout
+Removed yamark Git filter setup from {{repo}}
+Unset 4 local Git config value(s)
+Removed 1 yamark attribute pattern(s) from {{repo}}/.git/info/attributes
+
+Tracked files keep their current index content until staged again. Run:
+  git add --renormalize .
+if you want to restage them without the filter.
+-- stderr
+-- git-status
+-- git-worktree
+{".git/info/attributes": "*.txt text\n"}
+-- status
+0

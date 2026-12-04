@@ -260,8 +260,16 @@ fn redact_repo(bytes: &[u8], repo: Option<&tempfile::TempDir>) -> String {
     let Some(repo) = repo else { return text };
     let root = repo.path().canonicalize().unwrap();
     let root = root.to_str().unwrap().trim_start_matches(r"\\?\");
-    text.replace(root, "{{repo}}")
-        .replace(&root.replace('\\', "/"), "{{repo}}")
+    let text = text
+        .replace(root, "{{repo}}")
+        .replace(&root.replace('\\', "/"), "{{repo}}");
+    // On Windows Path::join inserts a backslash between Git's
+    // slash-separated root and the relative path to info/attributes.
+    if cfg!(windows) {
+        text.replace(r"{{repo}}\", "{{repo}}/")
+    } else {
+        text
+    }
 }
 
 fn parse_case(input: &str) -> Case {
