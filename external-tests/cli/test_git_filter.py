@@ -347,6 +347,30 @@ def test_git_filter_join_installs_local_config_and_keeps_checkout_clean(
         ).encode("utf-8")
 
 
+def test_delegated_smudge_rejects_unsupported_index_path(tmp_path: Path) -> None:
+    repo = tmp_path
+    init_repo(repo)
+    (repo / "file.txt").write_bytes(b"original\n")
+    run_git(repo, "add", "file.txt")
+    run_yamark(repo, "git-filter", "setup")
+    (repo / ".git/info/attributes").write_bytes(b"file.txt filter=yamark-md\n")
+    result = subprocess.run(
+        [
+            "git",
+            "-c",
+            'filter.yamark-md.smudge="$YAMARK_BIN" git-filter smudge --stdin-filename %f',
+            "cat-file",
+            "--filters",
+            ":file.txt",
+        ],
+        cwd=repo,
+        capture_output=True,
+    )
+    assert result.returncode != 0
+    assert b"file.txt:1:1: error: unsupported Git filter path" in result.stderr
+    assert result.stdout == b""
+
+
 def test_git_filter_check_rejects_non_roundtripping_committed_blob() -> None:
     with TemporaryDirectory(prefix="yamark-pytest-git-") as temp:
         repo = Path(temp)
