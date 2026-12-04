@@ -59,6 +59,31 @@ pub(super) fn git_stdout_bytes(
     Ok(output.stdout)
 }
 
+// ls-tree and ls-files --stage emit three ASCII fields, a tab, and the raw path.
+pub(super) fn entry_fields(record: &[u8]) -> Result<(&[u8], [&[u8]; 3]), &'static str> {
+    let tab = record
+        .iter()
+        .position(|&byte| byte == b'\t')
+        .ok_or("invalid Git entry record")?;
+    let mut fields = record[..tab].split(|&byte| byte == b' ');
+    let [Some(first), Some(second), Some(third), None] = std::array::from_fn(|_| fields.next())
+    else {
+        return Err("invalid Git entry metadata");
+    };
+    Ok((&record[tab + 1..], [first, second, third]))
+}
+
+/// Path and object ID of a regular, stage-zero blob from ls-files --stage.
+pub(super) struct IndexBlob<'a> {
+    pub(super) path: &'a [u8],
+    pub(super) oid: &'a [u8],
+}
+
+pub(super) fn regular_index_blob(record: &[u8]) -> Result<Option<IndexBlob<'_>>, &'static str> {
+    let (path, [mode, oid, stage]) = entry_fields(record)?;
+    Ok((stage == b"0" && matches!(mode, b"100644" | b"100755")).then_some(IndexBlob { path, oid }))
+}
+
 pub(super) fn local_git_config_count(repo_root: &Path, key: &str) -> Result<usize, String> {
     let output = ProcessCommand::new("git")
         .arg("-C")

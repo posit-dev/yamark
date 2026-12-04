@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::driver::{native_path, run_with_input};
-use super::process::{git_query, git_stdout, git_stdout_bytes};
+use super::process::{entry_fields, git_query, git_stdout, git_stdout_bytes, regular_index_blob};
 use crate::config::Config;
 use crate::core::document::FileKind;
 use crate::diagnostic::{Result, YamarkError};
@@ -29,15 +29,14 @@ impl IndexSnapshot {
             .map_err(YamarkError::new)?;
         let mut markdown = HashMap::new();
         for record in records.split(|&byte| byte == 0).filter(|r| !r.is_empty()) {
-            let (filename, [mode, oid, stage]) = entry_fields(record)?;
-            if stage != b"0" || !matches!(mode, b"100644" | b"100755") {
+            let Some(blob) = regular_index_blob(record).map_err(YamarkError::new)? else {
                 continue;
-            }
+            };
             // The rest of the index may include paths this OS cannot represent.
-            if let Ok(filename) = native_path(filename) {
+            if let Ok(filename) = native_path(blob.path) {
                 let path = Path::new(filename);
                 if FileKind::for_path(path) == FileKind::Markdown {
-                    markdown.insert(path.to_owned(), oid.to_vec());
+                    markdown.insert(path.to_owned(), blob.oid.to_vec());
                 }
             }
         }
@@ -107,20 +106,6 @@ fn config_for_directory(repo_root: &Path, tree: &str, parent: &Path) -> Result<(
     Ok((dir.to_owned(), config))
 }
 
-// ls-tree and ls-files --stage emit three ASCII fields, a tab, and the raw path.
-fn entry_fields(record: &[u8]) -> Result<(&[u8], [&[u8]; 3])> {
-    let tab = record
-        .iter()
-        .position(|&byte| byte == b'\t')
-        .ok_or_else(|| YamarkError::new("invalid Git entry record"))?;
-    let mut fields = record[..tab].split(|&byte| byte == b' ');
-    let [Some(first), Some(second), Some(third), None] = std::array::from_fn(|_| fields.next())
-    else {
-        return Err(YamarkError::new("invalid Git entry metadata"));
-    };
-    Ok((&record[tab + 1..], [first, second, third]))
-}
-
 /// Candidates are ordered nearest first. Use literal pathspecs and NUL-delimited
 /// Git records so filenames are never treated as globs or display-quoted text.
 fn nearest_entry(
@@ -167,7 +152,7 @@ fn nearest_entry(
     let records = git_stdout_bytes(repo, args).map_err(YamarkError::new)?;
     let mut nearest = None;
     for record in records.split(|&byte| byte == 0).filter(|r| !r.is_empty()) {
-        let (filename, [mode, second, third]) = entry_fields(record)?;
+        let (filename, [mode, second, third]) = entry_fields(record).map_err(YamarkError::new)?;
         let path =
             Path::new(native_path(filename).map_err(|err| YamarkError::new(err.to_string()))?);
         let Some(rank) = candidates.iter().position(|candidate| candidate == path) else {
