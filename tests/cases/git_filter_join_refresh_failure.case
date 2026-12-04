@@ -1,0 +1,28 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {
+    ".gitattributes": "*.md filter=yamark-md\n",
+    "post.md": "# Keep\n"
+  }
+}
+-- args
+git-filter join
+-- env
+{
+  "GIT_CONFIG_COUNT": "2",
+  "GIT_CONFIG_KEY_0": "filter.yamark-md.process",
+  "GIT_CONFIG_VALUE_0": "\"$YAMARK_CASE_BIN\" git-filter process 2>/dev/null",
+  "GIT_CONFIG_KEY_1": "filter.yamark-md.smudge",
+  "GIT_CONFIG_VALUE_1": "test ! -f .git/smudged && touch .git/smudged && echo '#    Keep'"
+}
+-- stdin
+-- stdout
+-- stderr
+error: git failed: fatal: post.md: smudge filter yamark-md failed
+-- git-index
+{"post.md": "# Keep\n"}
+-- git-worktree
+{"post.md": "#    Keep\n"}
+-- status
+1
