@@ -722,7 +722,7 @@ fn write_smudged_worktree(repo_root: &Path, paths: &[PathBuf]) -> Result<(), Str
     // Even --force can skip stat-clean files. Check out all targets to a fresh
     // prefix so Git applies its conversions and leaves originals intact if
     // one of the filters fails.
-    let converted = tempfile::tempdir().map_err(|err| err.to_string())?;
+    let converted = process::private_tempdir().map_err(|err| err.to_string())?;
     let mut prefix = OsString::from("--prefix=");
     prefix.push(converted.path());
     prefix.push("/");

@@ -62,6 +62,19 @@ pub(super) fn checked_stdout(
     Ok(output.stdout)
 }
 
+/// Git writes repository contents and object names inside this directory.
+pub(super) fn private_tempdir() -> std::io::Result<tempfile::TempDir> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir()
+    }
+    #[cfg(not(unix))]
+    tempfile::tempdir()
+}
+
 /// An index containing exactly one tree's entries, independent of staged
 /// changes and working-tree stat data.
 pub(super) struct TreeIndex(tempfile::TempDir);
@@ -69,7 +82,7 @@ pub(super) struct TreeIndex(tempfile::TempDir);
 impl TreeIndex {
     pub(super) fn read_tree(repo: &Path, tree: &str) -> Result<Self, String> {
         let index = Self(
-            tempfile::tempdir()
+            private_tempdir()
                 .map_err(|err| format!("failed to create temporary index directory: {err}"))?,
         );
         // Loading a private index is not a change to the user's index. Older
