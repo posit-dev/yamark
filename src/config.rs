@@ -22,6 +22,16 @@ pub struct Config {
     pub config_dir: Option<PathBuf>,
 }
 
+/// Formatting settings from the `[format]` table.
+///
+/// ```
+/// use yamark::config::FormatConfig;
+///
+/// let format = FormatConfig {
+///     compact: Some(true),
+///     ..Default::default()
+/// };
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct FormatConfig {
     pub compact: Option<bool>,
@@ -29,10 +39,13 @@ pub struct FormatConfig {
     pub markdown_table_widths: Option<MarkdownTableWidths>,
     pub markdown_horizontal_rule: Option<&'static str>,
     pub abbreviations: AbbreviationOverrides,
-    /// Compiled `exclude` patterns, matched against paths relative to the
-    /// config directory.
-    pub(crate) exclude: Option<Arc<Gitignore>>,
+    pub exclude: Option<ExcludePatterns>,
 }
+
+/// Exclusion patterns parsed from `[format] exclude` and matched relative to
+/// the config directory.
+#[derive(Debug, Clone)]
+pub struct ExcludePatterns(Arc<Gitignore>);
 
 #[derive(Debug, Clone)]
 pub struct PathConfig {
@@ -152,7 +165,7 @@ impl Config {
     /// Whether `[format] exclude` matches `path`. Patterns are relative to the
     /// config directory, so they never match a path outside it.
     pub fn excludes(&self, path: &Path) -> bool {
-        let Some(exclude) = &self.format.exclude else {
+        let Some(ExcludePatterns(exclude)) = &self.format.exclude else {
             return false;
         };
         let Some(relative) = self.written_path_below_config_dir(path) else {
@@ -386,7 +399,7 @@ fn apply_format_layer(value: &toml::Value, format: &mut FormatConfig) -> Result<
         format.abbreviations = parse_abbreviations(value)?;
     }
     if let Some(value) = table.get("exclude") {
-        format.exclude = Some(Arc::new(parse_exclude(value)?));
+        format.exclude = Some(ExcludePatterns(Arc::new(parse_exclude(value)?)));
     }
     Ok(())
 }
