@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -58,20 +59,15 @@ fn cli_cases() {
         command.env("NO_COLOR", "1");
         let assert = command.assert().code(case.status);
         let output = assert.get_output();
-        let exe = Path::new(command.get_program())
-            .file_name()
-            .unwrap()
-            .to_str()
-            .unwrap();
         assert_eq!(
             redact_repo(&output.stdout, repo.as_ref()),
-            case.stdout.replace("{{exe}}", exe),
+            case.stdout,
             "stdout mismatch in {}",
             path.display()
         );
         assert_eq!(
             redact_repo(&output.stderr, repo.as_ref()),
-            case.stderr.replace("{{exe}}", exe),
+            case.stderr,
             "stderr mismatch in {}",
             path.display()
         );
@@ -260,6 +256,12 @@ fn parse_case(input: &str) -> Case {
             flush(&mut case, &section, &body);
             section = name.trim().to_owned();
             body.clear();
+        } else if section == "stderr"
+            && let Some(args) = line.strip_prefix("Usage: {{exe}} ")
+        {
+            let binary = assert_cmd::cargo::cargo_bin("yamark");
+            let name = binary.file_name().unwrap().to_str().unwrap();
+            writeln!(body, "Usage: {name} {args}").unwrap();
         } else {
             body.push_str(line);
             body.push('\n');

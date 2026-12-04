@@ -1,6 +1,6 @@
 # CLI case files
 
-Each `.case` file runs the compiled `yamark` binary with `NO_COLOR=1`. In expected stdout and stderr, `{{exe}}` expands to the executable's basename (for example, `yamark.exe` on Windows). The format is:
+Each `.case` file runs the compiled `yamark` binary with `NO_COLOR=1`. Use `{{exe}}` for the executable name in a `Usage:` line in expected stderr. It matches the Yamark binary's basename, such as `yamark.exe` on Windows. Everywhere else, `{{exe}}` is literal. The format is:
 
 ```text
 -- args
