@@ -632,9 +632,11 @@ fn verify_roundtrip(
     width: usize,
 ) -> Result<(), String> {
     let mut failures = Vec::new();
+    let mut configs = checkout::CheckoutConfigs::default();
     for path in paths {
         let source_path = repo_root.join(path);
-        let config = checkout::config_for_path(repo_root, source.tree(), path)
+        let config = configs
+            .for_path(repo_root, source.tree(), path)
             .map_err(|err| err.diagnostic.render())?;
         if config.excludes(&source_path) {
             continue;
