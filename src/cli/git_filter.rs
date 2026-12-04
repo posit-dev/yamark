@@ -587,19 +587,12 @@ fn tracked_yamark_filter_paths(repo_root: &Path) -> Result<Vec<PathBuf>, String>
         .split(|byte| *byte == 0)
         .filter(|entry| !entry.is_empty())
     {
-        let tab = entry
-            .iter()
-            .position(|byte| *byte == b'\t')
-            .ok_or("missing path in git ls-files --stage output")?;
-        let metadata = &entry[..tab];
         // Only regular, stage-zero blobs belong in the worktree write set.
-        if !(metadata.starts_with(b"100644 ") || metadata.starts_with(b"100755 "))
-            || !metadata.ends_with(b" 0")
-        {
+        let Some(blob) = process::regular_index_blob(entry)? else {
             continue;
-        }
+        };
         let path = PathBuf::from(
-            driver::native_path(&entry[tab + 1..])
+            driver::native_path(blob.path)
                 .map_err(|err| format!("git path was not UTF-8: {err}"))?,
         );
         if crate::core::document::FileKind::for_path(&path)
