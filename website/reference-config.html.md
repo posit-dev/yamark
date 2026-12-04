@@ -53,8 +53,10 @@ Git, a `!` pattern cannot re-include a file below an excluded directory,
 regardless of pattern order. Patterns never match a file outside the config
 directory.
 
-For ASCII digits, use a range such as `[0-9]*.md`. POSIX named character
-classes such as `[[:digit:]]` cause a configuration error before formatting.
+Character classes match one byte within a path component. For example,
+`[[:digit:]]*.md` matches `1-report.md`, and `[a\-c].md` matches `a.md`,
+`-.md`, and `c.md`. A negated class such as `[!0-9]` cannot match a path
+separator. Yamark reports malformed classes before formatting.
 
 Ignore files such as `.gitignore` and `.ignore` affect only directory traversal.
 `exclude` also applies to explicit paths and stdin:
