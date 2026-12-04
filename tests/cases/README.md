@@ -75,3 +75,5 @@ For Unix filename bytes that cannot be represented as UTF-8, `git-fixture` can a
 The `git_filter_adopt_*.case` transcripts cover adoption with automatic CRLF conversion, LF checkouts, and explicit `eol` attributes overriding `core.autocrlf`. They record the staged status and use `-- git-index` and `-- git-worktree` JSON file mappings to check exact staged and checkout bytes. JSON newline escapes make the expected CRLF/LF distinction visible in the transcript.
 
 Use `git-after-commit` in a Git fixture to run an ordered list of Git argument arrays after creating its commit. The `git_filter_check_committed_selection` and `git_filter_check_removed_attributes` cases use it to change the index and checkout while verifying the original commit.
+
+Set `"object-format": "sha1"` in a Git fixture when its protocol packets contain literal SHA-1 object IDs. Other fixtures use Git's default object format.

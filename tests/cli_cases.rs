@@ -194,7 +194,11 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
             .assert()
             .success();
     };
-    git(&["init", "-q"]);
+    if let Some(format) = fixture["object-format"].as_str() {
+        git(&["init", "-q", &format!("--object-format={format}")]);
+    } else {
+        git(&["init", "-q"]);
+    }
     git(&["config", "user.name", "CLI Case"]);
     git(&["config", "user.email", "cli-case@example.test"]);
     git(&["config", "commit.gpgSign", "false"]);
