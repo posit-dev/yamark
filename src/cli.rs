@@ -135,7 +135,10 @@ pub fn run<I>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = OsString>,
 {
-    let args = args.into_iter().collect::<Vec<_>>();
+    let mut args = args.into_iter().collect::<Vec<_>>();
+    if matches!(args.as_slice(), [_, subcommand] if subcommand == "format") {
+        args.push(OsString::from("--help"));
+    }
     if let Some(path) = default_format_path(&args) {
         return run_format(
             false,

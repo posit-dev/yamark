@@ -62,6 +62,7 @@ generated from the current Yamark binary.
 exits `1` when formatting fails and `0` on success otherwise. Invalid command
 syntax exits `2`.
 
+Running `yamark format` by itself shows the same help as `yamark format --help`.
 In-place formatting requires a path, even in a directory with a `yamark.toml`.
 Use `yamark format .` to format the current directory and its subdirectories.
 Use `yamark format --check .` to check those files or `yamark format --diff .`

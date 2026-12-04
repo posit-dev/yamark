@@ -17,6 +17,8 @@ expected stderr
 
 The test harness intentionally avoids calling library internals. This keeps the public CLI contract readable and prevents implementation details from becoming part of the test API.
 
+For a command that prints subcommand help, use `-- stdout-from-help` in place of `-- stdout` and name the subcommand on the next line. The harness compares stdout byte-for-byte with that binary's `<subcommand> --help` output.
+
 Feature-specific Markdown decision transcripts live in `cases/format-trace/` and are run by `cargo test --features format-trace --test format_trace`. They use the same exact invocation/input/output/status sections; keeping them separate lets the ordinary transcript suite run without feature-dependent output. They check that retained preservation and unavailable layout plans are reported as skipped, including when the node has a nominal formatting emit variant.
 
 ## Running selected cases
