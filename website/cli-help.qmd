@@ -64,6 +64,8 @@ syntax exits `2`.
 
 In-place formatting requires a path, even in a directory with a `yamark.toml`.
 Use `yamark format .` to format the current directory and its subdirectories.
+Use `yamark format --check .` to check those files or `yamark format --diff .`
+to preview changes.
 With `--check` or `--diff`, omitting the path selects the current directory
 (`.`). Format path mode counts unsupported extensions as skipped without
 failing. An unsupported `--stdin-file-path` is an error because stdin mode

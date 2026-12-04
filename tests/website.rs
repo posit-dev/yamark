@@ -1380,6 +1380,8 @@ fn website_documents_command_line_reference() {
             "`yamark format --stdin-file-path PATH`",
             "`yamark to-yaml --stdin-file-path PATH`",
             "Use `yamark format .` to format the current directory and its subdirectories.",
+            "`yamark format --check .`",
+            "`yamark format --diff .`",
             "With `--check` or `--diff`, omitting the path selects the current directory (`.`).",
             "An unsupported `--stdin-file-path` is an error",
             "Unified diffs",
