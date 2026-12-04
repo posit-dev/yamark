@@ -474,6 +474,63 @@ fn smudge_anchors_a_stored_config_symlink_beside_its_name() {
     );
 }
 
+#[test]
+fn check_and_smudge_exclude_a_blob_after_its_directory_is_deleted() {
+    let tmp = tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    let nested = repo.join("docs");
+    fs::create_dir_all(&nested).unwrap();
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .current_dir(&repo)
+            .args(args)
+            .assert()
+            .success()
+    };
+    let utf16 = [0xff, 0xfe, b'#', 0, b'\n', 0];
+    fs::write(repo.join(".gitattributes"), "*.md -text filter=yamark-md\n").unwrap();
+    fs::write(
+        nested.join("yamark.toml"),
+        "[format]\nexclude = ['keep.md']\n",
+    )
+    .unwrap();
+    fs::write(nested.join("keep.md"), utf16).unwrap();
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&[
+        "-c",
+        "user.name=Tester",
+        "-c",
+        "user.email=test@example.test",
+        "-c",
+        "commit.gpgSign=false",
+        "commit",
+        "-qm",
+        "fixture",
+    ]);
+    Command::cargo_bin("yamark")
+        .unwrap()
+        .current_dir(&repo)
+        .args(["git-filter", "setup"])
+        .assert()
+        .success();
+    fs::remove_dir_all(nested).unwrap();
+
+    // On case-insensitive volumes Git retains the worktree spelling supplied
+    // here, while canonicalization may restore the directory entry's case.
+    let alias = tmp.path().join("REPO");
+    let worktree = if alias.is_dir() { &alias } else { &repo };
+    Command::cargo_bin("yamark")
+        .unwrap()
+        .current_dir(&repo)
+        .env("GIT_WORK_TREE", worktree)
+        .args(["git-filter", "check"])
+        .assert()
+        .success()
+        .stderr("");
+    git(&["cat-file", "--filters", ":docs/keep.md"]).stdout(utf16.to_vec());
+}
+
 fn check_git_filter_paths(paths: &[&str]) {
     let dir = tempdir().unwrap();
     let git = |args: &[&str]| {
