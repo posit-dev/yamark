@@ -29,6 +29,16 @@ yamark git-filter smudge --stdin-filename docs/file.md --markdown-wrap-at-column
 It formats Markdown with column wrapping. Both directions use compact pipe-table
 output to keep storage diffs small.
 
+During checkout, Git 2.27 and later tell the process filter which tree it is reading. Yamark
+looks up the nearest tracked `yamark.toml` in that tree, so an exclusion for
+`NEWS.md` applies even if Git checks out `NEWS.md` first. When Git runs the
+filter without specifying a tree, as with `git checkout-index`, smudge reads
+the staged configuration. If `yamark.toml` is a symbolic link, its target
+must also be present in that tree or index. Clean reads the working-tree config.
+
+Invoking `yamark git-filter smudge` directly uses the working-tree config.
+Pass `--source-tree <tree-ish>` to read configuration from a particular tree.
+
 Unsupported paths fail. The filter is for Markdown-like files, not YAML or
 source files.
 
@@ -132,11 +142,16 @@ Use `--repo path/to/repo` when running from outside the repository. Use
 Setup prints the local files and config keys it changed, plus the commands below
 for undoing or bypassing the filter.
 
+If you already have clean and smudge commands configured, add the
+`filter.yamark-md.process` setting below to use the checkout tree's config.
+`adopt`, `join`, and `setup` install this setting automatically.
+
 To configure the same pieces manually, set the filter driver:
 
 ```sh
 git config filter.yamark-md.clean "yamark git-filter clean --stdin-filename %f"
 git config filter.yamark-md.smudge "yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72"
+git config filter.yamark-md.process "yamark git-filter process"
 git config filter.yamark-md.required true
 git config merge.renormalize true
 ```
