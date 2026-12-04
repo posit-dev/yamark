@@ -1,0 +1,31 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {
+    "yamark.toml": "[format]\nmarkdown_horizontal_rule = '***'\n",
+    "project/docs/file.md": "- - -\n"
+  },
+  "git-after-commit": [
+    ["-C", "project", "init", "-q"],
+    ["-C", "project", "config", "core.autocrlf", "false"],
+    ["-C", "project", "add", "."],
+    ["-C", "project", "-c", "user.name=CLI Case", "-c", "user.email=cli-case@example.test", "-c", "commit.gpgSign=false", "commit", "-qm", "fixture"]
+  ],
+  "cwd": "project"
+}
+-- args
+git-filter adopt
+-- stdin
+-- stdout
+Adopted yamark Git filter in {{repo}}/project
+Updated .gitattributes with 4 new attribute pattern(s)
+Staged .gitattributes and 1 normalized Markdown file(s).
+
+Review and commit with:
+  git diff --cached
+  git commit -m "Normalize Markdown with yamark Git filter"
+-- stderr
+-- git-worktree
+{"project/docs/file.md": "---\n"}
+-- status
+0

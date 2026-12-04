@@ -40,7 +40,8 @@ happen during a merge or cherry-pick, smudge returns the incoming bytes
 unchanged. A merge conflict in the nearest staged config or its symlink target
 also preserves the bytes until you resolve the conflict. If `yamark.toml` is a
 symbolic link, its target must be present in the selected tree or index. Clean
-reads the current working-tree config on each request.
+reads the nearest working-tree config on each request. Discovery stops at the
+worktree root, and Yamark uses its defaults if it finds no config there or below.
 
 Invoking `yamark git-filter smudge` directly uses the working-tree config.
 Pass `--source-tree <tree-ish>` to read configuration from a particular tree.

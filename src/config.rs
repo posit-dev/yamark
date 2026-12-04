@@ -297,18 +297,22 @@ fn default_template_delimiters() -> Vec<TemplateDelimiter> {
 }
 
 pub fn discover_config_path(path: &Path) -> Option<PathBuf> {
-    // Resolve relative paths before walking parents, including virtual stdin
-    // paths that do not exist. Otherwise discovery stops at the working directory.
+    discover_config_within(path, None)
+}
+
+pub(crate) fn discover_config_within(path: &Path, root: Option<&Path>) -> Option<PathBuf> {
+    // Resolve relative paths before walking parents, including virtual stdin paths.
     let path = std::path::absolute(path).ok()?;
-    let mut dir = path.parent().unwrap_or_else(|| Path::new("."));
-    loop {
-        let candidate = dir.join("yamark.toml");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-        let parent = dir.parent()?;
-        dir = parent;
-    }
+    let path = if root.is_some() {
+        resolve_parent_components(&path)
+    } else {
+        path
+    };
+    path.parent()?
+        .ancestors()
+        .take_while(|dir| root.is_none_or(|root| dir.starts_with(root)))
+        .map(|dir| dir.join("yamark.toml"))
+        .find(|candidate| candidate.is_file())
 }
 
 fn apply_template_layer(
