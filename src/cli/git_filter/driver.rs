@@ -8,7 +8,7 @@ use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
-use super::checkout::CheckoutConfigs;
+use super::checkout::{CheckoutConfigs, IndexSnapshot};
 use crate::config::{Config, discover_config_path};
 use crate::core::document::{FileKind, MarkdownWrap};
 
@@ -101,9 +101,26 @@ enum Driver {
 struct FilterConfigs {
     worktree: HashMap<PathBuf, Config>,
     checkout: CheckoutConfigs,
+    index: Option<IndexSnapshot>,
 }
 
 impl FilterConfigs {
+    fn index_matches(
+        &mut self,
+        path: &Path,
+        blob: Option<&[u8]>,
+    ) -> crate::diagnostic::Result<bool> {
+        let Some(blob) = blob else { return Ok(false) };
+        if self.index.is_none() {
+            self.index = Some(IndexSnapshot::load(Path::new("."))?);
+        }
+        Ok(self
+            .index
+            .as_ref()
+            .expect("loaded index")
+            .matches_blob(path, blob))
+    }
+
     fn for_path(&mut self, path: &Path, tree: Option<&str>) -> crate::diagnostic::Result<Config> {
         if let Some(tree) = tree {
             return self.checkout.for_path(Path::new("."), tree, path);
@@ -140,7 +157,6 @@ fn filter_file(
     let path = field(b"pathname=").ok_or_else(|| io::Error::other("missing pathname"))?;
     let (command, tree) = match field(b"command=") {
         Some(b"clean") => (clean, None),
-        // Without a tree (e.g. checkout-index), Git smudges from the index.
         Some(b"smudge") => (smudge, Some(field(b"treeish=").unwrap_or(b""))),
         _ => return Err(io::Error::other("unknown filter command")),
     };
@@ -157,6 +173,13 @@ fn filter_file(
                     "{}: unsupported Git filter path",
                     path.display()
                 )));
+            }
+            if tree == Some("")
+                && !configs
+                    .index_matches(path, field(b"blob="))
+                    .map_err(io::Error::other)?
+            {
+                return Ok(contents);
             }
             let config = configs.for_path(path, tree).map_err(io::Error::other)?;
             if config.excludes(path) {

@@ -9,11 +9,44 @@ use std::process::{Command, Stdio};
 use super::driver::{native_path, run_with_input};
 use super::process::{git_query, git_stdout, git_stdout_bytes};
 use crate::config::Config;
+use crate::core::document::FileKind;
 use crate::diagnostic::{Result, YamarkError};
 
 struct Entry {
     oid: String,
     symlink: bool,
+}
+
+/// Git may report a blob but no tree during checkout-index, merges, and
+/// cherry-picks. Only use staged settings for a file whose staged blob agrees.
+pub(super) struct IndexSnapshot {
+    markdown: HashMap<PathBuf, Vec<u8>>,
+}
+
+impl IndexSnapshot {
+    pub(super) fn load(repo: &Path) -> Result<Self> {
+        let records = git_stdout_bytes(repo, ["ls-files", "--stage", "--full-name", "-z"])
+            .map_err(YamarkError::new)?;
+        let mut markdown = HashMap::new();
+        for record in records.split(|&byte| byte == 0).filter(|r| !r.is_empty()) {
+            let (filename, [mode, oid, stage]) = entry_fields(record)?;
+            if stage != b"0" || !matches!(mode, b"100644" | b"100755") {
+                continue;
+            }
+            // The rest of the index may include paths this OS cannot represent.
+            if let Ok(filename) = native_path(filename) {
+                let path = Path::new(filename);
+                if FileKind::for_path(path) == FileKind::Markdown {
+                    markdown.insert(path.to_owned(), oid.to_vec());
+                }
+            }
+        }
+        Ok(Self { markdown })
+    }
+
+    pub(super) fn matches_blob(&self, path: &Path, blob: &[u8]) -> bool {
+        self.markdown.get(path).map(Vec::as_slice) == Some(blob)
+    }
 }
 
 pub(super) fn config_for_path(repo_root: &Path, tree: &str, path: &Path) -> Result<Config> {
@@ -74,6 +107,20 @@ fn config_for_directory(repo_root: &Path, tree: &str, parent: &Path) -> Result<(
     Ok((dir.to_owned(), config))
 }
 
+// ls-tree and ls-files --stage emit three ASCII fields, a tab, and the raw path.
+fn entry_fields(record: &[u8]) -> Result<(&[u8], [&[u8]; 3])> {
+    let tab = record
+        .iter()
+        .position(|&byte| byte == b'\t')
+        .ok_or_else(|| YamarkError::new("invalid Git entry record"))?;
+    let mut fields = record[..tab].split(|&byte| byte == b' ');
+    let [Some(first), Some(second), Some(third), None] = std::array::from_fn(|_| fields.next())
+    else {
+        return Err(YamarkError::new("invalid Git entry metadata"));
+    };
+    Ok((&record[tab + 1..], [first, second, third]))
+}
+
 /// Candidates are ordered nearest first. Use literal pathspecs and NUL-delimited
 /// Git records so filenames are never treated as globs or display-quoted text.
 fn nearest_entry(
@@ -120,31 +167,21 @@ fn nearest_entry(
     let records = git_stdout_bytes(repo, args).map_err(YamarkError::new)?;
     let mut nearest = None;
     for record in records.split(|&byte| byte == 0).filter(|r| !r.is_empty()) {
-        let tab = record
-            .iter()
-            .position(|&byte| byte == b'\t')
-            .ok_or_else(|| YamarkError::new("invalid Git entry record"))?;
-        let path = Path::new(
-            native_path(&record[tab + 1..]).map_err(|err| YamarkError::new(err.to_string()))?,
-        );
+        let (filename, [mode, second, third]) = entry_fields(record)?;
+        let path =
+            Path::new(native_path(filename).map_err(|err| YamarkError::new(err.to_string()))?);
         let Some(rank) = candidates.iter().position(|candidate| candidate == path) else {
             continue;
         };
-        let fields = record[..tab]
-            .split(|&byte| byte == b' ')
-            .collect::<Vec<_>>();
-        let [mode, second, third] = fields.as_slice() else {
-            return Err(YamarkError::new("invalid Git entry metadata"));
-        };
         let oid = if tree.is_empty() {
-            if *third != b"0" {
+            if third != b"0" {
                 continue;
             }
             second
         } else {
             third
         };
-        if !matches!(*mode, b"100644" | b"100755" | b"120000") {
+        if !matches!(mode, b"100644" | b"100755" | b"120000") {
             continue;
         }
         if nearest.as_ref().is_none_or(|(best, _)| rank < *best) {
@@ -153,7 +190,7 @@ fn nearest_entry(
                 rank,
                 Entry {
                     oid: oid.to_owned(),
-                    symlink: *mode == b"120000",
+                    symlink: mode == b"120000",
                 },
             ));
         }

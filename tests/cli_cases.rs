@@ -252,6 +252,14 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
         }
     }
     git(&["commit", "-q", "-m", "fixture"]);
+    if fixture["setup-filter"].as_bool() == Some(true) {
+        Command::cargo_bin("yamark")
+            .unwrap()
+            .current_dir(repo.path())
+            .args(["git-filter", "setup"])
+            .assert()
+            .success();
+    }
     Some(repo)
 }
 
