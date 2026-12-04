@@ -367,6 +367,37 @@ def test_git_filter_check_rejects_non_roundtripping_committed_blob() -> None:
         assert "clean(smudge(blob)) != blob" in result.stderr
 
 
+def test_merge_preserves_newly_excluded_heading_and_local_paragraph(tmp_path: Path) -> None:
+    repo = tmp_path
+    init_repo(repo)
+    run_git(repo, "config", "core.autocrlf", "false")
+    run_git(repo, "config", "merge.renormalize", "false")
+    run_yamark(repo, "git-filter", "setup")
+    doc = repo / "doc.md"
+    base = b"# Base\n\nContext.\n\nOriginal ending.\n"
+    doc.write_bytes(base)
+    run_git(repo, "add", "doc.md")
+    run_git(repo, "commit", "-qm", "base")
+
+    run_git(repo, "checkout", "-qb", "incoming")
+    (repo / "yamark.toml").write_bytes(b"[format]\nexclude = ['doc.md']\n")
+    incoming = base.replace(b"# Base", b"#    Keep")
+    doc.write_bytes(incoming)
+    run_git(repo, "add", "doc.md", "yamark.toml")
+    run_git(repo, "commit", "-qm", "exclude the heading")
+    assert run_git(repo, "show", "HEAD:doc.md").stdout == incoming.decode()
+
+    run_git(repo, "checkout", "-q", "main")
+    doc.write_bytes(base.replace(b"Original ending.", b"Local ending."))
+    run_git(repo, "add", "doc.md")
+    run_git(repo, "commit", "-qm", "edit the ending")
+    run_git(repo, "merge", "--no-edit", "incoming")
+    merged = incoming.replace(b"Original ending.", b"Local ending.")
+    assert run_git(repo, "show", "HEAD:doc.md").stdout == merged.decode()
+    assert doc.read_bytes() == merged
+    assert run_git(repo, "status", "--porcelain").stdout == ""
+
+
 def test_git_filter_setup_configures_current_repo_for_specific_path() -> None:
     with TemporaryDirectory(prefix="yamark-pytest-git-") as temp:
         repo = Path(temp)
@@ -393,7 +424,8 @@ def test_git_filter_setup_configures_current_repo_for_specific_path() -> None:
         attributes = (repo / ".git/info/attributes").read_text(encoding="utf-8")
         assert attributes == f"{path} filter=yamark-md\n"
         assert run_git(repo, "config", "filter.yamark-md.required").stdout == "true\n"
-        assert run_git(repo, "config", "merge.renormalize").stdout == "true\n"
+        local_keys = run_git(repo, "config", "--local", "--name-only", "--list")
+        assert "merge.renormalize" not in local_keys.stdout.splitlines()
         assert (
             "git-filter clean --stdin-filename %f"
             in run_git(repo, "config", "filter.yamark-md.clean").stdout
@@ -419,6 +451,7 @@ def test_git_filter_teardown_removes_local_setup() -> None:
         path = "content/blog/post/index.md"
 
         run_git(repo, "init")
+        run_git(repo, "config", "merge.renormalize", "false")
         target = repo / path
         target.parent.mkdir(parents=True)
         target.write_text("First sentence. Second sentence?\n", encoding="utf-8")
@@ -432,7 +465,8 @@ def test_git_filter_teardown_removes_local_setup() -> None:
         result = run_yamark(repo, "git-filter", "teardown")
 
         assert "Removed yamark Git filter setup" in result.stdout
-        assert "Unset 5 local Git config value(s)" in result.stdout
+        assert "Unset 4 local Git config value(s)" in result.stdout
+        assert run_git(repo, "config", "--local", "merge.renormalize").stdout == "false\n"
         assert "Removed 1 yamark attribute pattern(s)" in result.stdout
         assert attributes_path.read_text(encoding="utf-8") == (
             "NEWS.md -filter\n"
@@ -448,7 +482,6 @@ def test_git_filter_teardown_removes_local_setup() -> None:
             "filter.yamark-md.smudge",
             "filter.yamark-md.process",
             "filter.yamark-md.required",
-            "merge.renormalize",
         ]:
             missing = subprocess.run(
                 ["git", "config", "--local", "--get", key],

@@ -160,8 +160,13 @@ git config filter.yamark-md.clean "yamark git-filter clean --stdin-filename %f"
 git config filter.yamark-md.smudge "yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72"
 git config filter.yamark-md.process "yamark git-filter process"
 git config filter.yamark-md.required true
-git config merge.renormalize true
 ```
+
+Leave Git's `merge.renormalize` disabled when exclusions can differ between
+branches. During a two-sided merge, renormalization can run historical blobs
+through the current branch's clean filter and rewrite a file that the incoming
+branch excludes. If an earlier Yamark installation set this option in your
+clone, remove its setting with `git config --local --unset merge.renormalize`.
 
 Use Git's usual unquoted `%f` as a separate filename argument in a custom clean or smudge command. Yamark's process filter also accepts `'%f'` and `"%f"` as whole arguments and passes a filename with spaces as one argument in all three forms. If a command relies on Git's substitution within a larger quoted shell expression, use Git's single-file drivers by running `git config --local --unset filter.yamark-md.process`. The configured clean and smudge commands then handle each file directly.
 

@@ -485,8 +485,7 @@ fn configure_git_filter(
         repo_root,
         "filter.yamark-md.process",
         &format!("{yamark} git-filter process"),
-    )?;
-    run_git_config(repo_root, "merge.renormalize", "true")
+    )
 }
 
 fn default_clean_command(yamark: &str) -> String {
@@ -528,7 +527,6 @@ fn ensure_no_local_yamark_filter_setup(
         "filter.yamark-md.smudge",
         "filter.yamark-md.process",
         "filter.yamark-md.required",
-        "merge.renormalize",
     ] {
         if local_git_config_count(repo_root, key)? > 0 {
             return Err(format!(
@@ -792,7 +790,6 @@ fn unset_git_filter_config(repo_root: &Path) -> Result<usize, String> {
         "filter.yamark-md.smudge",
         "filter.yamark-md.process",
         "filter.yamark-md.required",
-        "merge.renormalize",
     ]
     .into_iter()
     .map(|key| unset_git_config_key(repo_root, key))

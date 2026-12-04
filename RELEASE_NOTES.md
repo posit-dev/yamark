@@ -8,4 +8,6 @@ The experimental Git filter now reads the tracked `yamark.toml` from the tree be
 
 Git clean, smudge, and round-trip checks now skip external embedded formatters. Use `yamark format <path>` in a trusted checkout to format embedded code with your project's tools.
 
+Git filter setup leaves `merge.renormalize` under your control. If an earlier Yamark installation enabled it, run `git config --local --unset merge.renormalize` in that clone. With Git's default merge settings, an incoming branch can exclude a file and preserve its formatting when both branches edited it.
+
 `[paths]` overrides now match a `--stdin-file-path` that does not exist on disk on Windows, or when the path passes through a symlinked directory. Previously these paths could fail to match the config directory.

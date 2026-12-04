@@ -17,7 +17,7 @@ git-filter teardown
 -- stdin
 -- stdout
 Removed yamark Git filter setup from {{repo}}
-Unset 4 local Git config value(s)
+Unset 3 local Git config value(s)
 Removed 1 yamark attribute pattern(s) from {{repo}}/.git/info/attributes
 
 Tracked files keep their current index content until staged again. Run:
