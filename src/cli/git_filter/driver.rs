@@ -28,9 +28,9 @@ pub(super) fn run() -> ExitCode {
 fn serve() -> io::Result<()> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
-    let hello = read_section(&mut input)?;
-    if hello.first().map(Vec::as_slice) != Some(b"git-filter-client\n")
-        || !hello.iter().any(|line| line == b"version=2\n")
+    let hello = read_headers(&mut input)?;
+    if hello.first().map(Vec::as_slice) != Some(b"git-filter-client")
+        || !hello.iter().any(|line| line == b"version=2")
     {
         return Err(io::Error::other("expected git-filter-client version 2"));
     }
@@ -54,19 +54,19 @@ fn serve() -> io::Result<()> {
         }
     });
     let mut configs = FilterConfigs::default();
-    let caps = read_section(&mut input)?;
+    let caps = read_headers(&mut input)?;
     let accepted: Vec<_> = caps
         .iter()
-        .map(Vec::as_slice)
-        .filter(|&cap| {
-            (cap == b"capability=clean\n" && clean.is_some())
-                || (cap == b"capability=smudge\n" && smudge.is_some())
+        .filter_map(|cap| match cap.as_slice() {
+            b"capability=clean" if clean.is_some() => Some(b"capability=clean\n".as_slice()),
+            b"capability=smudge" if smudge.is_some() => Some(b"capability=smudge\n".as_slice()),
+            _ => None,
         })
         .collect();
     write_section(&mut output, &accepted)?;
 
     while !input.fill_buf()?.is_empty() {
-        let fields = read_section(&mut input)?;
+        let fields = read_headers(&mut input)?;
         let mut contents = Vec::new();
         while read_packet(&mut input, &mut contents)? {}
         match filter_file(
@@ -148,13 +148,7 @@ fn filter_file(
     smudge: Option<&Driver>,
     configs: &mut FilterConfigs,
 ) -> io::Result<Vec<u8>> {
-    let field = |prefix: &[u8]| {
-        fields.iter().find_map(|line| {
-            line.strip_suffix(b"\n")
-                .unwrap_or(line)
-                .strip_prefix(prefix)
-        })
-    };
+    let field = |prefix: &[u8]| fields.iter().find_map(|line| line.strip_prefix(prefix));
     let path = field(b"pathname=").ok_or_else(|| io::Error::other("missing pathname"))?;
     let (command, tree) = match field(b"command=") {
         Some(b"clean") => (clean, None),
@@ -300,12 +294,15 @@ pub(super) fn run_with_input(
     })
 }
 
-fn read_section(reader: &mut impl Read) -> io::Result<Vec<Vec<u8>>> {
+fn read_headers(reader: &mut impl Read) -> io::Result<Vec<Vec<u8>>> {
     let mut packets = Vec::new();
     loop {
         let mut bytes = Vec::new();
         if !read_packet(reader, &mut bytes)? {
             return Ok(packets);
+        }
+        if bytes.last() == Some(&b'\n') {
+            bytes.pop();
         }
         packets.push(bytes);
     }
