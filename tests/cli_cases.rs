@@ -4,6 +4,9 @@ use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 
+#[path = "support/symlink.rs"]
+mod symlink;
+
 #[derive(Default)]
 struct Case {
     args: String,
@@ -45,7 +48,14 @@ fn cli_cases() {
         {
             continue;
         }
-        let repo = case.git_fixture.as_ref().map(create_git_fixture);
+        let repo = if let Some(fixture) = &case.git_fixture {
+            let Some(repo) = create_git_fixture(fixture) else {
+                continue;
+            };
+            Some(repo)
+        } else {
+            None
+        };
         let mut command = Command::cargo_bin("yamark").unwrap();
         if let Some(repo) = &repo {
             let cwd = case.git_fixture.as_ref().unwrap()["cwd"]
@@ -173,7 +183,7 @@ fn case_selection_rejects_unmatched_filters() {
     }
 }
 
-fn create_git_fixture(fixture: &serde_json::Value) -> tempfile::TempDir {
+fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> {
     let repo = tempfile::tempdir().unwrap();
     let git = |args: &[&str]| {
         Command::new("git")
@@ -229,7 +239,16 @@ fn create_git_fixture(fixture: &serde_json::Value) -> tempfile::TempDir {
     }
     git(&["add", "."]);
     git(&["commit", "-q", "-m", "fixture"]);
-    repo
+    if let Some(links) = fixture.get("symlinks") {
+        for (name, target) in links.as_object().unwrap() {
+            let link = repo.path().join(name);
+            let target = repo.path().join(target.as_str().unwrap());
+            if !symlink::make_symlink(&target, &link) {
+                return None;
+            }
+        }
+    }
+    Some(repo)
 }
 
 fn redact_repo(bytes: &[u8], repo: Option<&tempfile::TempDir>) -> String {
