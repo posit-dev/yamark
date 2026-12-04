@@ -243,6 +243,15 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
                 .success();
         }
     }
+    if let Some(links) = fixture.get("hard-links") {
+        for (name, target) in links.as_object().unwrap() {
+            fs::hard_link(
+                repo.path().join(target.as_str().unwrap()),
+                repo.path().join(name),
+            )
+            .unwrap();
+        }
+    }
     git(&["add", "."]);
     if let Some(links) = fixture.get("symlinks") {
         for (name, target) in links.as_object().unwrap() {
