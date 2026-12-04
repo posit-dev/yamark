@@ -419,12 +419,44 @@ fn parse_exclude(value: &toml::Value) -> Result<Gitignore> {
     let mut builder = GitignoreBuilder::new("");
     for pattern in patterns {
         builder
-            .add_line(None, pattern)
+            .add_line(None, &escape_gitignore_braces(pattern))
             .map_err(|err| YamarkError::new(format!("format.exclude: {err}")))?;
     }
     builder
         .build()
         .map_err(|err| YamarkError::new(format!("format.exclude: {err}")))
+}
+
+/// Git wildmatch treats braces literally. The glob matcher used by
+/// `GitignoreBuilder` also recognizes brace alternatives.
+fn escape_gitignore_braces(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len());
+    let mut chars = pattern.chars();
+    let mut may_have_class = true;
+    while let Some(c) = chars.next() {
+        if matches!(c, '{' | '}') {
+            out.push('\\');
+        }
+        out.push(c);
+        match c {
+            '\\' => out.extend(chars.next()),
+            '[' if may_have_class => {
+                // Braces inside a character class already match literally.
+                // A leading ']' (after optional negation) is a class member.
+                let rest = chars.as_str();
+                let members = rest.strip_prefix(['!', '^']).unwrap_or(rest);
+                let members = members.strip_prefix(']').unwrap_or(members);
+                if let Some((_, after)) = members.split_once(']') {
+                    out.push_str(&rest[..rest.len() - after.len()]);
+                    chars = after.chars();
+                } else {
+                    may_have_class = false;
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 fn parse_abbreviations(value: &toml::Value) -> Result<AbbreviationOverrides> {
