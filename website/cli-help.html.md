@@ -22,7 +22,7 @@ generated from the current Yamark binary.
 | `yamark format PATHS` | Writes changed files. | Summary. | Failures and requested diagnostics. |
 | `yamark format --check PATHS` | Does not write. | - | Summary, failures, and requested diagnostics. |
 | `yamark format --diff PATHS` | Does not write. | Unified diffs. | Summary, failures, and requested diagnostics. |
-| `yamark format --stdin-file-path PATH` | Does not read or write `PATH`; uses it to select file-aware behavior for stdin. | Formatted content only. | Failures and requested diagnostics. |
+| `yamark format --stdin-file-path PATH` | Does not read or write `PATH`; uses it to select file-aware behavior for stdin. | Formatted content or the original bytes for an excluded path. | Failures and requested diagnostics. |
 | `yamark to-yaml --stdin-file-path PATH` | Does not read or write `PATH`; uses its JSON-family suffix to parse stdin. | Formatted YAML only. | Failures. |
 
 `--check` and `--diff` exit `1` when any selected file would change. Every mode
@@ -30,9 +30,10 @@ exits `1` when formatting fails and `0` on success otherwise. Invalid command
 syntax exits `2`.
 
 When `PATHS` is omitted from `yamark format`, Yamark uses the current directory
-(`.`). Format path mode counts unsupported extensions as skipped without
-failing. An unsupported `--stdin-file-path` is an error because stdin mode
-requires a supported file type.
+(`.`). Format path mode counts unsupported extensions as skipped without failing.
+With `--stdin-file-path`, Yamark exits `1` for an unsupported extension unless
+the path is excluded. For an excluded path, it copies stdin to stdout byte for
+byte and exits `0`.
 
 Format stdin mode rejects additional paths and cannot be combined with
 `--check` or `--diff`. `yamark to-yaml` always reads stdin, requires a `.json`,
