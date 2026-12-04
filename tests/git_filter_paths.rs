@@ -309,6 +309,8 @@ fn smudge_anchors_a_stored_config_symlink_beside_its_name() {
             .clone()
     };
     git(&["init", "-q"]);
+    // Git's own line-ending conversion is independent of the smudge filter.
+    fs::write(repo.join(".gitattributes"), "project/keep.md -text\n").unwrap();
     fs::create_dir(repo.join("project")).unwrap();
     fs::create_dir(repo.join("shared")).unwrap();
     fs::write(repo.join("project/keep.md"), "#   Keep\n").unwrap();
@@ -317,7 +319,7 @@ fn smudge_anchors_a_stored_config_symlink_beside_its_name() {
         "[format]\nexclude = [\"/keep.md\"]\n",
     )
     .unwrap();
-    git(&["add", "shared", "project"]);
+    git(&["add", ".gitattributes", "shared", "project"]);
     // Stage a Git symlink without requiring the operating system to create one.
     let link = Command::new("git")
         .current_dir(repo)
