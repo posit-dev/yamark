@@ -32,19 +32,34 @@ fn serve() -> io::Result<()> {
         return Err(io::Error::other("expected git-filter-client version 2"));
     }
     write_section(&mut output, &[b"git-filter-server\n", b"version=2\n"])?;
-    let exe = super::shell_quote_path(&std::env::current_exe()?).map_err(io::Error::other)?;
-    let clean = driver_command("filter.yamark-md.clean")?.map(|command| {
-        if command == super::default_clean_command(&exe) {
+    let clean = driver_command("filter.yamark-md.clean")?;
+    let smudge = driver_command("filter.yamark-md.smudge")?;
+    let exe = std::env::current_exe()?;
+    let quoted_exe = super::shell_quote_path(&exe).map_err(io::Error::other)?;
+    let mut names = vec![quoted_exe.as_str()];
+    if [clean.as_deref(), smudge.as_deref()]
+        .into_iter()
+        .flatten()
+        .any(|command| command.starts_with("yamark git-filter "))
+        && path_resolves_to_serving_yamark(&exe)?
+    {
+        names.push("yamark");
+    }
+    let clean = clean.map(|command| {
+        if names
+            .iter()
+            .any(|name| command == super::default_clean_command(name))
+        {
             Driver::Yamark(MarkdownWrap::Sentence)
         } else {
             Driver::Custom(custom_alias(&command))
         }
     });
-    let smudge_prefix = super::default_smudge_prefix(&exe);
-    let smudge = driver_command("filter.yamark-md.smudge")?.map(|command| {
-        if let Some(width) = command.strip_prefix(&smudge_prefix)
-            && let Ok(width) = super::super::parse_positive_usize(width)
-        {
+    let smudge = smudge.map(|command| {
+        if let Some(width) = names.iter().find_map(|name| {
+            let width = command.strip_prefix(&super::default_smudge_prefix(name))?;
+            super::super::parse_positive_usize(width).ok()
+        }) {
             Driver::Yamark(MarkdownWrap::Column(width))
         } else {
             Driver::Custom(custom_alias(&command))
@@ -93,6 +108,23 @@ fn serve() -> io::Result<()> {
 enum Driver {
     Yamark(MarkdownWrap),
     Custom(String),
+}
+
+/// Resolve the documented bare command in the same shell Git uses to run it.
+/// The shell's file identity test also handles symlinks and Git for Windows paths.
+fn path_resolves_to_serving_yamark(exe: &Path) -> io::Result<bool> {
+    // A shell function is reported as the bare name, without a file path.
+    Ok(Command::new("git")
+        .args([
+            "-c",
+            r#"alias.yamark-lookup=!p=$(command -v yamark) && test "$p" != yamark && test "$p" -ef "$YAMARK_SERVING_EXE""#,
+            "yamark-lookup",
+        ])
+        .env("YAMARK_SERVING_EXE", exe)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .status()?
+        .success())
 }
 
 fn filter_file(
