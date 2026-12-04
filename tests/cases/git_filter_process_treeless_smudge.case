@@ -1,5 +1,6 @@
 -- git-fixture
 {
+  "object-format": "sha1",
   "config": {"core.autocrlf": "false"},
   "files": {"doc.md": "# Base\n"},
   "setup-filter": true

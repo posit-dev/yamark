@@ -1,5 +1,6 @@
 -- git-fixture
 {
+  "object-format": "sha1",
   "config": {
     "core.autocrlf": "false",
     "filter.yamark-md.smudge": "\"$YAMARK_CASE_BIN\" git-filter smudge --stdin-filename '%f'"

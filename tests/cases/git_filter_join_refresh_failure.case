@@ -10,6 +10,7 @@
 git-filter join
 -- env
 {
+  "LC_ALL": "C",
   "GIT_CONFIG_COUNT": "2",
   "GIT_CONFIG_KEY_0": "filter.yamark-md.process",
   "GIT_CONFIG_VALUE_0": "\"$YAMARK_CASE_BIN\" git-filter process 2>/dev/null",
