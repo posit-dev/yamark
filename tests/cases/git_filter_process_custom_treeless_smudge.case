@@ -1,0 +1,31 @@
+-- git-fixture
+{
+  "config": {
+    "core.autocrlf": "false",
+    "filter.yamark-md.smudge": "\"$YAMARK_CASE_BIN\" git-filter smudge --stdin-filename '%f'"
+  },
+  "files": {
+    "doc.md": "# Base\n"
+  }
+}
+-- args
+git-filter process
+-- stdin-packets
+[
+  "git-filter-client\n", "version=2\n", null,
+  "capability=smudge\n", null,
+  "command=smudge\n", "pathname=doc.md\n", "blob=18facc4e56a8bce5e46541f709ee6f884bb0350c\n", null,
+  "#   Incoming\n", null,
+  "command=smudge\n", "pathname=doc.md\n", null,
+  "#   Incoming\n", null
+]
+-- stdout-packets
+[
+  "git-filter-server\n", "version=2\n", null,
+  "capability=smudge\n", null,
+  "status=success\n", null, "#   Incoming\n", null, null,
+  "status=success\n", null, "#   Incoming\n", null, null
+]
+-- stderr
+-- status
+0

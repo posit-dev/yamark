@@ -58,6 +58,7 @@ fn cli_cases() {
             None
         };
         let mut command = Command::cargo_bin("yamark").unwrap();
+        command.env("YAMARK_CASE_BIN", env!("CARGO_BIN_EXE_yamark"));
         if let Some(repo) = &repo {
             let cwd = case.git_fixture.as_ref().unwrap()["cwd"]
                 .as_str()

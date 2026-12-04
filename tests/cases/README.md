@@ -21,7 +21,7 @@ An optional `-- env` section supplies a JSON object of environment variables for
 
 Feature-specific Markdown decision transcripts live in `cases/format-trace/` and are run by `cargo test --features format-trace --test format_trace`. They use the same exact invocation/input/output/status sections; keeping them separate lets the ordinary transcript suite run without feature-dependent output. They check that retained preservation and unavailable layout plans are reported as skipped, including when the node has a nominal formatting emit variant.
 
-For the Git process filter, `-- stdin-packets` and `-- stdout-packets` record an exact stream of Git packet lines as a JSON array. Each string is one packet payload, including any trailing newline. A `null` is a flush packet.
+For the Git process filter, `-- stdin-packets` and `-- stdout-packets` record an exact stream of Git packet lines as a JSON array. Custom commands in a case can invoke the binary under test with `"$YAMARK_CASE_BIN"`. Each string is one packet payload, including any trailing newline. A `null` is a flush packet.
 
 ## Running selected cases
 
