@@ -1,9 +1,0 @@
--- args
-git-filter clean --stdin-filename -leading.md
--- stdin
-#   Title
--- stdout
-# Title
--- stderr
--- status
-0

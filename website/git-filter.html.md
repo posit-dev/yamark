@@ -29,23 +29,6 @@ yamark git-filter smudge --stdin-filename docs/file.md --markdown-wrap-at-column
 It formats Markdown with column wrapping. Both directions use compact pipe-table
 output to keep storage diffs small.
 
-Yamark's clean and smudge commands and its round-trip checks skip external embedded formatters. Checkout applies the revision's formatting settings even before its tools are available. To format embedded code with those tools, run `yamark format <path>` in a trusted checkout. Git still runs custom clean or smudge commands you configure in your local Git settings.
-
-During checkout, Git 2.27 and later can send the incoming tree to the process
-filter. Yamark looks up the nearest tracked `yamark.toml` in that tree, so an exclusion for
-`NEWS.md` applies even if Git checks out `NEWS.md` first. When Git supplies
-no tree, smudge uses the staged configuration if Git identifies the file's
-staged blob. If the blob is missing or differs from the staged blob, as can
-happen during a merge or cherry-pick, smudge returns the incoming bytes
-unchanged. A merge conflict in the nearest staged config or its symlink target
-also preserves the bytes until you resolve the conflict. If `yamark.toml` is a
-symbolic link, its target must be present in the selected tree or index. Clean
-reads the nearest working-tree config on each request. Discovery stops at the
-worktree root, and Yamark uses its defaults if it finds no config there or below.
-
-Invoking `yamark git-filter smudge` directly uses the working-tree config.
-Pass `--source-tree <tree-ish>` to read configuration from a particular tree.
-
 Unsupported paths fail. The filter is for Markdown-like files, not YAML or
 source files.
 
@@ -90,13 +73,6 @@ files, and checks the codec invariant:
 clean(smudge(blob)) == blob
 ```
 
-`adopt` and `join` process regular files in Git's index. Both skip symbolic links
-and submodules. Changed files retain their local permissions and ownership.
-If a file needs rewrapping and has multiple hard links, the command reports
-the path so you can separate the links before trying again. If another Git
-operation changes or locks the index during the final refresh, adoption
-leaves the staged changes available for review.
-
 Use `--markdown-wrap-at-column <n>` to change the working-tree wrap width. Pass
 paths to adopt only specific Markdown files:
 
@@ -128,12 +104,7 @@ contract:
 yamark git-filter check
 ```
 
-It checks the regular Markdown files in `HEAD`, using the committed versions of
-`.gitattributes` and `yamark.toml`, even if the files are missing from the
-working tree. Checking a commit leaves the index alone and skips its
-`post-index-change` hooks. Git still applies its usual attribute
-precedence, including overrides in `.git/info/attributes`. The check fails
-if any selected file violates:
+It fails if any tracked Markdown file selected by `.gitattributes` violates:
 
 ```text
 clean(smudge(blob)) == blob
@@ -161,26 +132,14 @@ Use `--repo path/to/repo` when running from outside the repository. Use
 Setup prints the local files and config keys it changed, plus the commands below
 for undoing or bypassing the filter.
 
-If you already have clean and smudge commands configured, add the
-`filter.yamark-md.process` setting below to use the checkout tree's config.
-`adopt`, `join`, and `setup` install this setting automatically.
-
 To configure the same pieces manually, set the filter driver:
 
 ```sh
 git config filter.yamark-md.clean "yamark git-filter clean --stdin-filename %f"
 git config filter.yamark-md.smudge "yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72"
-git config filter.yamark-md.process "yamark git-filter process"
 git config filter.yamark-md.required true
+git config merge.renormalize true
 ```
-
-Leave Git's `merge.renormalize` disabled when exclusions can differ between
-branches. During a two-sided merge, renormalization can run historical blobs
-through the current branch's clean filter and rewrite a file that the incoming
-branch excludes. If an earlier Yamark installation set this option in your
-clone, remove its setting with `git config --local --unset merge.renormalize`.
-
-Use Git's usual unquoted `%f` as a separate filename argument in a custom clean or smudge command. Yamark's process filter also accepts `'%f'` and `"%f"` as whole arguments and passes a filename with spaces as one argument in all three forms. If a command relies on Git's substitution within a larger quoted shell expression, use Git's single-file drivers by running `git config --local --unset filter.yamark-md.process`. The configured clean and smudge commands then handle each file directly.
 
 For personal use, add attributes to `.git/info/attributes`. For shared project
 storage, use `yamark git-filter adopt` so the attributes and normalized blobs
@@ -244,22 +203,6 @@ Use `<!-- fmt: skip file -->` inside a Markdown file when the file should still
 pass through the filter but Yamark should preserve its contents. A file matched
 by [`exclude`](reference-config.qmd#excluded-files) in `yamark.toml` also passes
 through the filter byte for byte, so it need not be UTF-8.
-
-### Refresh a file after changing exclusions
-
-If two commits differ only in `yamark.toml`, Git can leave an unchanged
-Markdown blob on disk with its old wrapping. The next `git add` can then stage
-that wrapping as an edit to a newly excluded file.
-
-To see the working-tree version produced by the staged rules, run:
-
-```sh
-git checkout-index --temp -- NEWS.md
-```
-
-Git writes a temporary file and prints its name alongside `NEWS.md`. Compare
-the two files. If you have local edits, copy them into the temporary file
-before replacing `NEWS.md` with it. This refresh leaves the index intact.
 
 ## Diff shape
 

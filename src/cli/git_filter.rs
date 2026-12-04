@@ -1,10 +1,7 @@
 //! Git clean/smudge commands and repository adoption lifecycle.
 
 mod attributes;
-mod checkout;
-mod driver;
 mod process;
-mod worktree;
 
 use std::env;
 use std::ffi::OsString;
@@ -16,35 +13,32 @@ use std::process::{Command as ProcessCommand, ExitCode};
 use clap::Subcommand;
 
 use super::{parse_positive_usize, run_stdin};
-use crate::config::{Config, discover_config_within};
 use crate::core::document::{FormatOptions, MarkdownWrap};
-use crate::workspace::{FormatExecutionOptions, format_source_with_config};
+use crate::workspace::{
+    FormatExecutionOptions, format_source_for_path_with_overrides, load_config_for_formatted_path,
+};
 use attributes::{
     append_missing_attribute_lines, count_yamark_filter_attribute_lines,
     git_filter_attribute_patterns, line_has_yamark_filter_attribute,
     remove_yamark_filter_attribute_lines,
 };
 use process::{
-    git_stdout, local_git_config_count, run_git_config, run_git_os, run_git_with_paths,
-    unset_git_config_key,
+    git_stdout, git_stdout_bytes, local_git_config_count, run_git_config, run_git_os,
+    run_git_with_paths, unset_git_config_key,
 };
 
 #[derive(Debug, Subcommand)]
 pub(super) enum GitFilterCommand {
     Clean {
-        #[arg(long, allow_hyphen_values = true)]
+        #[arg(long)]
         stdin_filename: PathBuf,
     },
     Smudge {
-        #[arg(long, allow_hyphen_values = true)]
+        #[arg(long)]
         stdin_filename: PathBuf,
-        #[arg(long, help = "Read configuration from this Git tree during checkout")]
-        source_tree: Option<String>,
         #[arg(long, default_value_t = 72, value_parser = parse_positive_usize)]
         markdown_wrap_at_column: usize,
     },
-    #[command(about = "Serve Git's process filter protocol for checkout-aware smudging")]
-    Process,
     #[command(about = "Adopt the yamark Git filter for a shared repository")]
     Adopt {
         #[arg(
@@ -150,33 +144,16 @@ pub(super) enum GitFilterCommand {
 
 pub(super) fn run(command: GitFilterCommand) -> ExitCode {
     match command {
-        GitFilterCommand::Clean { stdin_filename } => run_git_filter(
-            stdin_filename,
-            MarkdownWrap::Sentence,
-            FilterSource::Worktree,
-        ),
+        GitFilterCommand::Clean { stdin_filename } => {
+            run_git_filter(stdin_filename, MarkdownWrap::Sentence)
+        }
         GitFilterCommand::Smudge {
             stdin_filename,
             markdown_wrap_at_column,
-            source_tree,
-        } => {
-            let source = match source_tree {
-                Some(tree) => FilterSource::Tree(tree),
-                None => match env::var(driver::SOURCE_TREE_ENV) {
-                    Ok(tree) if tree.is_empty() => {
-                        FilterSource::StagedBlob(env::var(driver::SOURCE_BLOB_ENV).ok())
-                    }
-                    Ok(tree) => FilterSource::Tree(tree),
-                    Err(_) => FilterSource::Worktree,
-                },
-            };
-            run_git_filter(
-                stdin_filename,
-                MarkdownWrap::Column(markdown_wrap_at_column),
-                source,
-            )
-        }
-        GitFilterCommand::Process => driver::run(),
+        } => run_git_filter(
+            stdin_filename,
+            MarkdownWrap::Column(markdown_wrap_at_column),
+        ),
         GitFilterCommand::Adopt {
             repo,
             yamark,
@@ -202,69 +179,27 @@ pub(super) fn run(command: GitFilterCommand) -> ExitCode {
     }
 }
 
-fn filter_options(wrap: MarkdownWrap) -> FormatOptions {
-    FormatOptions {
-        markdown_wrap: wrap,
-        markdown_compact_tables: true,
-        respect_frontmatter_markdown_options: false,
-        // Git can supply configuration from a revision before checkout.
-        // Keep both directions and round-trip checks independent of executables.
-        skip_embedded_formatters: true,
-        ..FormatOptions::default()
-    }
-}
-
-enum FilterSource {
-    Worktree,
-    Tree(String),
-    StagedBlob(Option<String>),
-}
-
-fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> ExitCode {
+fn run_git_filter(path: PathBuf, wrap: MarkdownWrap) -> ExitCode {
     if crate::core::document::FileKind::for_path(&path) != crate::core::document::FileKind::Markdown
     {
         eprintln!("{}:1:1: error: unsupported Git filter path", path.display());
         return ExitCode::from(1);
     }
+    let options = FormatOptions {
+        markdown_wrap: wrap,
+        markdown_compact_tables: true,
+        respect_frontmatter_markdown_options: false,
+        ..FormatOptions::default()
+    };
     run_stdin(
         path,
-        |path| {
-            let mut configs = checkout::CheckoutConfigs::default();
-            let file = match source {
-                FilterSource::Tree(tree) => configs.for_path(Path::new("."), &tree, path),
-                FilterSource::StagedBlob(blob) => configs.for_staged_blob(
-                    Path::new("."),
-                    path,
-                    blob.as_ref().map(String::as_bytes),
-                ),
-                FilterSource::Worktree => {
-                    // Direct invocations may start in a subdirectory, or outside Git.
-                    let cwd = env::current_dir()
-                        .map_err(|err| crate::diagnostic::YamarkError::new(err.to_string()))?;
-                    let cdup = git_stdout(Path::new("."), ["rev-parse", "--show-cdup"]).ok();
-                    let root = cdup.as_ref().and_then(|up| {
-                        cwd.ancestors()
-                            .nth(Path::new(up.trim_end()).components().count())
-                    });
-                    return worktree_config(path, root);
-                }
-            }?;
-            Ok(file.and_then(checkout::CheckoutPath::included))
-        },
-        filter_options(wrap),
+        None,
+        options,
         FormatExecutionOptions {
             markdown_wrap_override: Some(wrap),
             ..FormatExecutionOptions::default()
         },
     )
-}
-
-fn worktree_config(path: &Path, root: Option<&Path>) -> crate::diagnostic::Result<Option<Config>> {
-    let Some(candidate) = discover_config_within(path, root) else {
-        return Ok(Some(Config::default()));
-    };
-    let config = Config::from_path(&candidate)?;
-    Ok((!config.excludes(path)).then(|| config.for_formatted_path(path)))
 }
 
 fn run_git_filter_adopt(
@@ -372,18 +307,17 @@ fn adopt_git_filter(
 
     let attributes_path = repo_root.join(".gitattributes");
     let previous_attributes = read_optional_file(&attributes_path)?;
-    match adopt_git_filter_inner(&repo_root, yamark, width, paths, &attributes_path) {
-        Ok(summary) => Ok(summary),
-        Err(err @ worktree::InstallError::IndexBusy(_)) => Err(format!(
-            "{err}\nAdoption remains staged. Review the index and working tree before continuing."
-        )),
-        Err(err) => match rollback_adopt(&repo_root, &attributes_path, previous_attributes) {
+    let result = adopt_git_filter_inner(&repo_root, yamark, width, paths, &attributes_path);
+    if let Err(err) = result {
+        let rollback = rollback_adopt(&repo_root, &attributes_path, previous_attributes);
+        return match rollback {
             Ok(()) => Err(format!("{err}\nRolled back yamark Git filter adoption.")),
             Err(rollback_err) => Err(format!(
                 "{err}\nRollback failed: {rollback_err}\nReview the repository before continuing."
             )),
-        },
+        };
     }
+    result
 }
 
 fn adopt_git_filter_inner(
@@ -392,15 +326,13 @@ fn adopt_git_filter_inner(
     width: usize,
     paths: Vec<PathBuf>,
     attributes_path: &Path,
-) -> Result<String, worktree::InstallError> {
+) -> Result<String, String> {
     configure_git_filter(repo_root, yamark, width)?;
     let patterns = git_filter_attribute_patterns(repo_root, paths)?;
     let added = append_missing_attribute_lines(attributes_path, &patterns)?;
-    let targets = tracked_yamark_filter_paths(repo_root, BlobSource::Index)?;
+    let targets = tracked_yamark_filter_paths(repo_root)?;
     if targets.is_empty() {
-        return Err("no tracked Markdown files match filter=yamark-md"
-            .to_owned()
-            .into());
+        return Err("no tracked Markdown files match filter=yamark-md".to_owned());
     }
 
     run_git_os(
@@ -413,7 +345,8 @@ fn adopt_git_filter_inner(
     )?;
     run_git_with_paths(repo_root, &["add", "--renormalize", "--"], &targets)?;
     verify_index_roundtrip(repo_root, &targets, width)?;
-    worktree::Checkout::Adopt.install(repo_root, &targets)?;
+    write_smudged_worktree(repo_root, &targets)?;
+    ensure_no_unstaged_changes(repo_root)?;
 
     Ok(format!(
         "Adopted yamark Git filter in {}\nUpdated .gitattributes with {added} new attribute pattern(s)\nStaged .gitattributes and {} normalized Markdown file(s).\n\nReview and commit with:\n  git diff --cached\n  git commit -m \"Normalize Markdown with yamark Git filter\"",
@@ -433,14 +366,13 @@ fn join_git_filter(
     ensure_shared_yamark_attributes(&repo_root)?;
     configure_git_filter(&repo_root, yamark, width)?;
 
-    let targets = tracked_yamark_filter_paths(&repo_root, BlobSource::Index)?;
+    let targets = tracked_yamark_filter_paths(&repo_root)?;
     if targets.is_empty() {
         return Err("no tracked Markdown files match filter=yamark-md".to_owned());
     }
     verify_head_roundtrip(&repo_root, &targets, width)?;
-    worktree::Checkout::Join
-        .install(&repo_root, &targets)
-        .map_err(|err| err.to_string())?;
+    write_smudged_worktree(&repo_root, &targets)?;
+    ensure_clean_worktree(&repo_root)?;
 
     Ok(format!(
         "Joined yamark Git filter in {}\nConfigured local filter driver and checked {} committed Markdown file(s).",
@@ -452,7 +384,7 @@ fn join_git_filter(
 fn check_git_filter(repo: Option<PathBuf>, width: usize) -> Result<String, String> {
     let (repo_root, _) = git_filter_repo_paths(repo)?;
     ensure_shared_yamark_attributes(&repo_root)?;
-    let targets = tracked_yamark_filter_paths(&repo_root, BlobSource::Head)?;
+    let targets = tracked_yamark_filter_paths(&repo_root)?;
     if targets.is_empty() {
         return Err("no tracked Markdown files match filter=yamark-md".to_owned());
     }
@@ -481,16 +413,11 @@ enum BlobSource {
 }
 
 impl BlobSource {
-    fn tree(self) -> &'static str {
-        match self {
-            Self::Head => "HEAD",
-            Self::Index => "",
-        }
-    }
-
     fn spec(self, path: &Path) -> OsString {
-        let mut spec = OsString::from(self.tree());
-        spec.push(":");
+        let mut spec = OsString::from(match self {
+            Self::Head => "HEAD:",
+            Self::Index => ":",
+        });
         spec.push(path);
         spec
     }
@@ -511,31 +438,21 @@ fn configure_git_filter(
     run_git_config(
         repo_root,
         "filter.yamark-md.clean",
-        &default_clean_command(&yamark),
+        &format!("{yamark} git-filter clean --stdin-filename %f"),
     )?;
     run_git_config(
         repo_root,
         "filter.yamark-md.smudge",
-        &format!("{}{width}", default_smudge_prefix(&yamark)),
+        &format!(
+            "{yamark} git-filter smudge --stdin-filename %f --markdown-wrap-at-column {width}"
+        ),
     )?;
     run_git_config(repo_root, "filter.yamark-md.required", "true")?;
-    run_git_config(
-        repo_root,
-        "filter.yamark-md.process",
-        &format!("{yamark} git-filter process"),
-    )
-}
-
-fn default_clean_command(yamark: &str) -> String {
-    format!("{yamark} git-filter clean --stdin-filename %f")
-}
-
-fn default_smudge_prefix(yamark: &str) -> String {
-    format!("{yamark} git-filter smudge --stdin-filename %f --markdown-wrap-at-column ")
+    run_git_config(repo_root, "merge.renormalize", "true")
 }
 
 fn ensure_clean_worktree(repo_root: &Path) -> Result<(), String> {
-    let status = git_stdout(repo_root, ["--no-optional-locks", "status", "--porcelain"])?;
+    let status = git_stdout(repo_root, ["status", "--porcelain"])?;
     if status.is_empty() {
         Ok(())
     } else {
@@ -546,7 +463,7 @@ fn ensure_clean_worktree(repo_root: &Path) -> Result<(), String> {
 }
 
 fn ensure_no_unstaged_changes(repo_root: &Path) -> Result<(), String> {
-    let diff = git_stdout(repo_root, ["--no-optional-locks", "diff", "--name-only"])?;
+    let diff = git_stdout(repo_root, ["diff", "--name-only"])?;
     if diff.is_empty() {
         Ok(())
     } else {
@@ -563,8 +480,8 @@ fn ensure_no_local_yamark_filter_setup(
     for key in [
         "filter.yamark-md.clean",
         "filter.yamark-md.smudge",
-        "filter.yamark-md.process",
         "filter.yamark-md.required",
+        "merge.renormalize",
     ] {
         if local_git_config_count(repo_root, key)? > 0 {
             return Err(format!(
@@ -608,70 +525,58 @@ fn ensure_not_behind_upstream(repo_root: &Path) -> Result<(), String> {
 }
 
 fn ensure_shared_yamark_attributes(repo_root: &Path) -> Result<(), String> {
-    let attributes = git_stdout(repo_root, ["cat-file", "blob", "HEAD:.gitattributes"])?;
+    let attributes_path = repo_root.join(".gitattributes");
+    let attributes = fs::read_to_string(&attributes_path).map_err(|err| {
+        format!(
+            "{}: failed to read shared Git attributes: {err}",
+            attributes_path.display()
+        )
+    })?;
     if attributes.lines().any(line_has_yamark_filter_attribute) {
         Ok(())
     } else {
-        Err("HEAD:.gitattributes does not contain filter=yamark-md; run yamark git-filter adopt in the maintainer checkout first".to_owned())
+        Err(format!(
+            "{} does not contain filter=yamark-md; run yamark git-filter adopt in the maintainer checkout first",
+            attributes_path.display()
+        ))
     }
 }
 
-fn tracked_yamark_filter_paths(
-    repo_root: &Path,
-    source: BlobSource,
-) -> Result<Vec<PathBuf>, String> {
+fn tracked_yamark_filter_paths(repo_root: &Path) -> Result<Vec<PathBuf>, String> {
     // NUL records contain native filename bytes, not UTF-8 text or Git's
     // presentation quoting. Each check-attr response is path, name, then value.
-    let mut attr = process::git_query(repo_root);
-    attr.arg("check-attr");
-    let legacy_index;
-    let tracked = match source {
-        BlobSource::Head => {
-            if process::supports_tree_attributes(repo_root)? {
-                attr.arg("--source=HEAD");
-            } else {
-                legacy_index = process::TreeIndex::read_tree(repo_root, "HEAD")?;
-                attr = legacy_index.git(repo_root);
-                attr.args(["check-attr", "--cached"]);
-            }
-            process::git_stdout_bytes(repo_root, ["ls-tree", "-rz", "--full-tree", "HEAD"])?
-        }
-        BlobSource::Index => process::git_stdout_bytes(repo_root, ["ls-files", "--stage", "-z"])?,
-    };
-    let mut names = Vec::new();
-    for entry in tracked
+    let tracked = git_stdout_bytes(repo_root, ["ls-files", "-z"])?;
+    let mut paths = Vec::new();
+    for path in tracked
         .split(|byte| *byte == 0)
-        .filter(|entry| !entry.is_empty())
+        .filter(|path| !path.is_empty())
     {
-        let (name, [mode, _, stage_or_oid]) = process::entry_fields(entry)?;
-        if !matches!(mode, b"100644" | b"100755")
-            || (matches!(source, BlobSource::Index) && stage_or_oid != b"0")
+        #[cfg(unix)]
+        let path = {
+            use std::os::unix::ffi::OsStrExt;
+            PathBuf::from(std::ffi::OsStr::from_bytes(path))
+        };
+        #[cfg(not(unix))]
+        let path = PathBuf::from(
+            std::str::from_utf8(path).map_err(|err| format!("git path was not UTF-8: {err}"))?,
+        );
+        if crate::core::document::FileKind::for_path(&path)
+            != crate::core::document::FileKind::Markdown
         {
             continue;
         }
-        let path = Path::new(
-            driver::native_path(name).map_err(|err| format!("git path was not UTF-8: {err}"))?,
-        );
-        if crate::core::document::FileKind::for_path(path)
-            == crate::core::document::FileKind::Markdown
-        {
-            names.extend_from_slice(name);
-            names.push(0);
-        }
-    }
-    attr.args(["-z", "--stdin", "filter"])
-        .stderr(std::process::Stdio::piped());
-    let output = process::checked_stdout(driver::run_with_input(&mut attr, &names))?;
-    let mut fields = output.split(|&byte| byte == 0);
-    let mut paths = Vec::new();
-    while let Some(name) = fields.next().filter(|name| !name.is_empty()) {
-        let (Some(b"filter"), Some(value)) = (fields.next(), fields.next()) else {
-            return Err("invalid git check-attr record".to_owned());
-        };
-        if value == b"yamark-md" {
-            paths.push(PathBuf::from(
-                driver::native_path(name).map_err(|err| err.to_string())?,
-            ));
+        let output = git_stdout_bytes(
+            repo_root,
+            [
+                OsString::from("check-attr"),
+                OsString::from("-z"),
+                OsString::from("filter"),
+                OsString::from("--"),
+                path.as_os_str().to_owned(),
+            ],
+        )?;
+        if output.split(|byte| *byte == 0).nth(2) == Some(b"yamark-md") {
+            paths.push(path);
         }
     }
     Ok(paths)
@@ -692,30 +597,21 @@ fn verify_roundtrip(
     width: usize,
 ) -> Result<(), String> {
     let mut failures = Vec::new();
-    let mut configs = checkout::CheckoutConfigs::default();
     for path in paths {
+        // Discover configuration beside the target file even when --repo
+        // selects a repository outside the caller's working directory.
         let source_path = repo_root.join(path);
-        let Some(file) = configs
-            .for_path(repo_root, source.tree(), path)
+        // Excluded files pass through the filters byte for byte.
+        let excluded = load_config_for_formatted_path(&source_path, None)
             .map_err(|err| err.diagnostic.render())?
-        else {
-            return Err(format!(
-                "{}: cannot verify a blob with conflicted settings",
-                path.display()
-            ));
-        };
-        let Some(config) = file.included() else {
+            .excludes(&source_path);
+        if excluded {
             continue;
-        };
+        }
         let blob = git_blob(repo_root, source, path)?;
-        let smudged = format_git_filter_text(
-            &source_path,
-            blob.clone(),
-            MarkdownWrap::Column(width),
-            &config,
-        )?;
-        let cleaned =
-            format_git_filter_text(&source_path, smudged, MarkdownWrap::Sentence, &config)?;
+        let smudged =
+            format_git_filter_text(&source_path, blob.clone(), MarkdownWrap::Column(width))?;
+        let cleaned = format_git_filter_text(&source_path, smudged, MarkdownWrap::Sentence)?;
         if cleaned != blob {
             failures.push(format!(
                 "{}: roundtrip failure: clean(smudge(blob)) != blob",
@@ -730,6 +626,36 @@ fn verify_roundtrip(
     }
 }
 
+fn write_smudged_worktree(repo_root: &Path, paths: &[PathBuf]) -> Result<(), String> {
+    // Let Git apply text/eol attributes and core.autocrlf before the configured
+    // smudge filter. Writing formatted blob bytes directly bypasses that step.
+    for path in paths {
+        // Excluded files returned by the smudge filter may not be UTF-8.
+        let smudged = git_stdout_bytes(
+            repo_root,
+            [
+                OsString::from("cat-file"),
+                OsString::from("--filters"),
+                BlobSource::Index.spec(path),
+            ],
+        )?;
+        let worktree_path = repo_root.join(path);
+        fs::write(&worktree_path, smudged).map_err(|err| {
+            format!(
+                "{}: failed to write smudged working-tree file: {err}",
+                worktree_path.display()
+            )
+        })?;
+    }
+    // Refresh Git's cached file metadata as part of checkout. A plain write can
+    // leave a CRLF file marked dirty even when its cleaned blob is unchanged.
+    run_git_with_paths(
+        repo_root,
+        &["checkout-index", "--force", "--index", "--"],
+        paths,
+    )
+}
+
 fn git_blob(repo_root: &Path, source: BlobSource, path: &Path) -> Result<String, String> {
     git_stdout(repo_root, [OsString::from("show"), source.spec(path)])
 }
@@ -738,13 +664,18 @@ fn format_git_filter_text(
     path: &Path,
     input: String,
     wrap: MarkdownWrap,
-    config: &Config,
 ) -> Result<String, String> {
-    format_source_with_config(
+    let options = FormatOptions {
+        markdown_wrap: wrap,
+        markdown_compact_tables: true,
+        respect_frontmatter_markdown_options: false,
+        ..FormatOptions::default()
+    };
+    format_source_for_path_with_overrides(
         path,
         input,
-        filter_options(wrap),
-        config,
+        options,
+        None,
         FormatExecutionOptions {
             markdown_wrap_override: Some(wrap),
             ..FormatExecutionOptions::default()
@@ -780,8 +711,23 @@ fn rollback_adopt(
     previous_attributes: Option<String>,
 ) -> Result<(), String> {
     let mut errors = Vec::new();
-    if let Err(err) = git_stdout(repo_root, ["reset", "-q", "--mixed", "HEAD"]) {
-        errors.push(err);
+    for args in [
+        vec![
+            OsString::from("reset"),
+            OsString::from("-q"),
+            OsString::from("--mixed"),
+            OsString::from("HEAD"),
+        ],
+        vec![
+            OsString::from("checkout"),
+            OsString::from("-q"),
+            OsString::from("--"),
+            OsString::from("."),
+        ],
+    ] {
+        if let Err(err) = run_git_os(repo_root, &args) {
+            errors.push(err);
+        }
     }
     if let Err(err) = restore_optional_file(attributes_path, previous_attributes) {
         errors.push(err);
@@ -800,8 +746,8 @@ fn unset_git_filter_config(repo_root: &Path) -> Result<usize, String> {
     [
         "filter.yamark-md.clean",
         "filter.yamark-md.smudge",
-        "filter.yamark-md.process",
         "filter.yamark-md.required",
+        "merge.renormalize",
     ]
     .into_iter()
     .map(|key| unset_git_config_key(repo_root, key))

@@ -1,8 +1,6 @@
 use super::support::{run_stdin, yamark};
-#[path = "../support/symlink.rs"]
-mod symlink;
 use std::fs;
-use symlink::make_symlink;
+use std::path::Path;
 use tempfile::tempdir;
 
 #[test]
@@ -632,14 +630,13 @@ fn exclude_matches_an_absolute_virtual_stdin_path() {
     assert_eq!((status, stdout.as_str(), stderr.as_str()), (0, input, ""));
 }
 
+#[cfg(unix)]
 #[test]
 fn exclude_matches_a_virtual_stdin_path_below_a_symlinked_directory() {
     let dir = tempdir().unwrap();
     let real = dir.path().join("real");
     fs::create_dir(&real).unwrap();
-    if !make_symlink(&real, &dir.path().join("link")) {
-        return;
-    }
+    std::os::unix::fs::symlink(&real, dir.path().join("link")).unwrap();
     fs::write(real.join("yamark.toml"), "[format]\nexclude = [\"new/\"]\n").unwrap();
     let path = dir.path().join("link").join("new").join("deck.qmd");
     let input = "#   Title\n";
@@ -682,6 +679,7 @@ fn exclude_matches_a_symlinked_file_by_its_own_name() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn exclude_matches_a_symlinked_directory_by_its_own_name() {
     let dir = tempdir().unwrap();
@@ -693,9 +691,7 @@ fn exclude_matches_a_symlinked_directory_by_its_own_name() {
     .unwrap();
     let input = "#   Title\n";
     fs::write(outside.path().join("deck.md"), input).unwrap();
-    if !make_symlink(outside.path(), &dir.path().join("slides")) {
-        return;
-    }
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("slides")).unwrap();
 
     let output = yamark()
         .current_dir(dir.path())
@@ -841,6 +837,24 @@ fn non_spec_hard_break_space_config_is_rejected() {
     assert!(
         stderr.contains("unknown format config key: format.preserve_markdown_hard_break_spaces")
     );
+}
+
+#[cfg(unix)]
+fn make_symlink(path: &Path, link: &Path) -> bool {
+    std::os::unix::fs::symlink(path, link).unwrap();
+    true
+}
+
+#[cfg(windows)]
+fn make_symlink(path: &Path, link: &Path) -> bool {
+    match std::os::windows::fs::symlink_file(path, link) {
+        Ok(()) => true,
+        Err(err) if err.raw_os_error() == Some(1314) => {
+            eprintln!("symlink test requires Windows Developer Mode or symlink privileges: {err}");
+            false
+        }
+        Err(err) => panic!("failed to create symlink: {err}"),
+    }
 }
 
 #[test]

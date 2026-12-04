@@ -22,7 +22,7 @@ generated from the current Yamark binary.
 | `yamark format PATHS` | Writes changed files. | Summary. | Failures and requested diagnostics. |
 | `yamark format --check PATHS` | Does not write. | - | Summary, failures, and requested diagnostics. |
 | `yamark format --diff PATHS` | Does not write. | Unified diffs. | Summary, failures, and requested diagnostics. |
-| `yamark format --stdin-file-path PATH` | Does not read or write `PATH`; uses it to select file-aware behavior for stdin. | Formatted content or the original bytes for an excluded path. | Failures and requested diagnostics. |
+| `yamark format --stdin-file-path PATH` | Does not read or write `PATH`; uses it to select file-aware behavior for stdin. | Formatted content only. | Failures and requested diagnostics. |
 | `yamark to-yaml --stdin-file-path PATH` | Does not read or write `PATH`; uses its JSON-family suffix to parse stdin. | Formatted YAML only. | Failures. |
 
 `--check` and `--diff` exit `1` when any selected file would change. Every mode
@@ -31,12 +31,10 @@ syntax exits `2`.
 
 In-place formatting requires a path, even in a directory with a `yamark.toml`.
 Use `yamark format .` to format the current directory and its subdirectories.
-With `--check` or `--diff`, omitting the path selects the current directory.
-
-Format path mode counts unsupported extensions as skipped without failing.
-With `--stdin-file-path`, Yamark exits `1` for an unsupported extension unless
-the path is excluded. For an excluded path, it copies stdin to stdout byte for
-byte and exits `0`.
+With `--check` or `--diff`, omitting the path selects the current directory
+(`.`). Format path mode counts unsupported extensions as skipped without
+failing. An unsupported `--stdin-file-path` is an error because stdin mode
+requires a supported file type.
 
 Format stdin mode rejects additional paths and cannot be combined with
 `--check` or `--diff`. `yamark to-yaml` always reads stdin, requires a `.json`,
@@ -73,7 +71,7 @@ Run `yamark &lt;COMMAND&gt; --help` for command-level help.
 <pre class="yamark-cli-help"><code><span style='color: #5555FF; font-weight: bold;'>Usage:</span> <span style='color: #00BBBB; font-weight: bold;'>yamark format</span> <span style='color: #555555;'>[OPTIONS]</span> <span style='color: #555555;'>[PATHS]...</span>
 
 <span style='color: #5555FF; font-weight: bold;'>Arguments:</span>
-  <span style='color: #555555;'>[PATHS]...</span>  Files or directories to format in place (required for writes). Use '.' for the current directory
+  <span style='color: #555555;'>[PATHS]...</span>  Files or directories to format in place. Use '.' for the current directory
 
 <span style='color: #5555FF; font-weight: bold;'>Options:</span>
       <span style='color: #00BBBB; font-weight: bold;'>--check</span>
@@ -128,7 +126,6 @@ Configure the filter driver with:
   yamark git-filter teardown
   git config filter.yamark-md.clean "yamark git-filter clean --stdin-filename %f"
   git config filter.yamark-md.smudge "yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72"
-  git config filter.yamark-md.process "yamark git-filter process"
 
 Git only runs the filter for paths matched by attributes. Put these patterns in
 .git/info/attributes for personal use or .gitattributes for a shared repo:
@@ -142,7 +139,6 @@ Git only runs the filter for paths matched by attributes. Put these patterns in
 <span style='color: #5555FF; font-weight: bold;'>Commands:</span>
   <span style='color: #00BBBB; font-weight: bold;'>clean</span>
   <span style='color: #00BBBB; font-weight: bold;'>smudge</span>
-  <span style='color: #00BBBB; font-weight: bold;'>process</span>   Serve Git's process filter protocol for checkout-aware smudging
   <span style='color: #00BBBB; font-weight: bold;'>adopt</span>     Adopt the yamark Git filter for a shared repository
   <span style='color: #00BBBB; font-weight: bold;'>join</span>      Join a repository that has already adopted the yamark Git filter
   <span style='color: #00BBBB; font-weight: bold;'>check</span>     Check committed yamark Git filter blobs round-trip safely

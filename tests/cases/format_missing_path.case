@@ -8,9 +8,12 @@ format
 -- stdin
 -- stdout
 -- stderr
-error: in-place formatting requires a file or directory path
+error: the following required arguments were not provided:
+  <PATHS>...
 
-Use `yamark format .` to format the current directory or `yamark format --stdin-file-path PATH` to format stdin.
+Usage: yamark format <PATHS>...
+
+For more information, try '--help'.
 -- git-worktree
 {"docs/input.md": "#   Title\n"}
 -- status

@@ -4,13 +4,9 @@ use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 
-#[path = "support/symlink.rs"]
-mod symlink;
-
 #[derive(Default)]
 struct Case {
     args: String,
-    env: BTreeMap<String, String>,
     stdin: String,
     stdout: String,
     stderr: String,
@@ -49,23 +45,15 @@ fn cli_cases() {
         {
             continue;
         }
-        let repo = if let Some(fixture) = &case.git_fixture {
-            let Some(repo) = create_git_fixture(fixture) else {
-                continue;
-            };
-            Some(repo)
-        } else {
-            None
-        };
+        let repo = case.git_fixture.as_ref().map(create_git_fixture);
         let mut command = Command::cargo_bin("yamark").unwrap();
-        command.env("YAMARK_CASE_BIN", env!("CARGO_BIN_EXE_yamark"));
         if let Some(repo) = &repo {
             let cwd = case.git_fixture.as_ref().unwrap()["cwd"]
                 .as_str()
                 .unwrap_or(".");
             command.current_dir(repo.path().join(cwd));
         }
-        command.envs(&case.env).args(split_args(&case.args));
+        command.args(split_args(&case.args));
         command.write_stdin(case.stdin);
         let assert = command.assert().code(case.status);
         let output = assert.get_output();
@@ -185,7 +173,7 @@ fn case_selection_rejects_unmatched_filters() {
     }
 }
 
-fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> {
+fn create_git_fixture(fixture: &serde_json::Value) -> tempfile::TempDir {
     let repo = tempfile::tempdir().unwrap();
     let git = |args: &[&str]| {
         Command::new("git")
@@ -194,11 +182,7 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
             .assert()
             .success();
     };
-    if let Some(format) = fixture["object-format"].as_str() {
-        git(&["init", "-q", &format!("--object-format={format}")]);
-    } else {
-        git(&["init", "-q"]);
-    }
+    git(&["init", "-q"]);
     git(&["config", "user.name", "CLI Case"]);
     git(&["config", "user.email", "cli-case@example.test"]);
     git(&["config", "commit.gpgSign", "false"]);
@@ -243,49 +227,9 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
                 .success();
         }
     }
-    if let Some(links) = fixture.get("hard-links") {
-        for (name, target) in links.as_object().unwrap() {
-            fs::hard_link(
-                repo.path().join(target.as_str().unwrap()),
-                repo.path().join(name),
-            )
-            .unwrap();
-        }
-    }
     git(&["add", "."]);
-    if let Some(links) = fixture.get("symlinks") {
-        for (name, target) in links.as_object().unwrap() {
-            let link = repo.path().join(name);
-            let target = repo.path().join(target.as_str().unwrap());
-            if !symlink::make_symlink(&target, &link) {
-                return None;
-            }
-            if fixture["track-symlinks"] == true {
-                git(&["add", "--", name]);
-            }
-        }
-    }
     git(&["commit", "-q", "-m", "fixture"]);
-    if let Some(commands) = fixture.get("git-after-commit") {
-        for args in commands.as_array().unwrap() {
-            let args: Vec<&str> = args
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|arg| arg.as_str().unwrap())
-                .collect();
-            git(&args);
-        }
-    }
-    if fixture["setup-filter"].as_bool() == Some(true) {
-        Command::cargo_bin("yamark")
-            .unwrap()
-            .current_dir(repo.path())
-            .args(["git-filter", "setup"])
-            .assert()
-            .success();
-    }
-    Some(repo)
+    repo
 }
 
 fn redact_repo(bytes: &[u8], repo: Option<&tempfile::TempDir>) -> String {
@@ -293,16 +237,8 @@ fn redact_repo(bytes: &[u8], repo: Option<&tempfile::TempDir>) -> String {
     let Some(repo) = repo else { return text };
     let root = repo.path().canonicalize().unwrap();
     let root = root.to_str().unwrap().trim_start_matches(r"\\?\");
-    let text = text
-        .replace(root, "{{repo}}")
-        .replace(&root.replace('\\', "/"), "{{repo}}");
-    // On Windows Path::join inserts a backslash between Git's
-    // slash-separated root and the relative path to info/attributes.
-    if cfg!(windows) {
-        text.replace(r"{{repo}}\", "{{repo}}/")
-    } else {
-        text
-    }
+    text.replace(root, "{{repo}}")
+        .replace(&root.replace('\\', "/"), "{{repo}}")
 }
 
 fn parse_case(input: &str) -> Case {
@@ -331,11 +267,8 @@ fn flush(case: &mut Case, section: &str, body: &str) {
     let value = body.strip_suffix('\n').unwrap_or(body);
     match section {
         "args" => case.args = value.to_owned(),
-        "env" => case.env = serde_json::from_str(value).unwrap(),
         "stdin" => case.stdin = body.to_owned(),
-        "stdin-packets" => case.stdin = packet_stream(value),
         "stdout" => case.stdout = body.to_owned(),
-        "stdout-packets" => case.stdout = packet_stream(value),
         "stderr" => case.stderr = body.to_owned(),
         "status" => case.status = value.trim().parse().unwrap(),
         "git-fixture" => case.git_fixture = Some(serde_json::from_str(value).unwrap()),
@@ -349,16 +282,4 @@ fn flush(case: &mut Case, section: &str, body: &str) {
 
 fn split_args(input: &str) -> Vec<String> {
     input.split_whitespace().map(ToOwned::to_owned).collect()
-}
-
-fn packet_stream(json: &str) -> String {
-    use std::fmt::Write;
-    let mut stream = String::new();
-    for packet in serde_json::from_str::<Vec<Option<String>>>(json).unwrap() {
-        match packet {
-            Some(payload) => write!(stream, "{:04x}{payload}", payload.len() + 4).unwrap(),
-            None => stream.push_str("0000"),
-        }
-    }
-    stream
 }

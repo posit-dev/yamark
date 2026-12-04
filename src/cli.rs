@@ -81,7 +81,8 @@ enum Command {
         skip_embedded_formatters: bool,
         #[arg(
             value_name = "PATHS",
-            help = "Files or directories to format in place (required for writes). Use '.' for the current directory"
+            required_unless_present_any = ["check", "diff", "stdin_file_path"],
+            help = "Files or directories to format in place. Use '.' for the current directory"
         )]
         paths: Vec<PathBuf>,
     },
@@ -116,7 +117,6 @@ Configure the filter driver with:
   yamark git-filter teardown
   git config filter.yamark-md.clean \"yamark git-filter clean --stdin-filename %f\"
   git config filter.yamark-md.smudge \"yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72\"
-  git config filter.yamark-md.process \"yamark git-filter process\"
 
 Git only runs the filter for paths matched by attributes. Put these patterns in
 .git/info/attributes for personal use or .gitattributes for a shared repo:
@@ -363,15 +363,7 @@ fn run_format(
     };
 
     if let Some(path) = stdin_file_path {
-        return run_stdin(
-            path,
-            |path| {
-                let config = load_config_for_formatted_path(path, config.as_deref())?;
-                Ok((!config.excludes(path)).then_some(config))
-            },
-            options,
-            execution,
-        );
+        return run_stdin(path, config, options, execution);
     }
 
     let mode = if diff {
@@ -380,16 +372,6 @@ fn run_format(
         FormatMode::Check
     } else {
         FormatMode::Write
-    };
-    let paths = match mode.resolve_paths(paths) {
-        Ok(paths) => paths,
-        Err(message) => {
-            eprintln!("error: {message}\n");
-            eprintln!(
-                "Use `yamark format .` to format the current directory or `yamark format --stdin-file-path PATH` to format stdin."
-            );
-            return ExitCode::from(2);
-        }
     };
     match format_paths_with_trace_and_overrides(paths, options, mode, config, execution) {
         Ok(run) => {
@@ -426,7 +408,7 @@ fn run_format(
 
 fn run_stdin(
     path: PathBuf,
-    load_config: impl FnOnce(&Path) -> crate::diagnostic::Result<Option<crate::config::Config>>,
+    config: Option<PathBuf>,
     options: FormatOptions,
     execution: FormatExecutionOptions,
 ) -> ExitCode {
@@ -437,15 +419,17 @@ fn run_stdin(
             return ExitCode::from(1);
         }
     };
-    let config = match load_config(&path) {
-        Ok(Some(config)) => config,
-        // Preserve excluded input or an unverified Git blob without decoding it.
-        Ok(None) => return write_stdout(&path, &input),
+    let config = match load_config_for_formatted_path(&path, config.as_deref()) {
+        Ok(config) => config,
         Err(err) => {
             eprintln!("{}", err.diagnostic.render());
             return ExitCode::from(1);
         }
     };
+    // Editors and Git filters need excluded input back without decoding.
+    if config.excludes(&path) {
+        return write_stdout(&path, &input);
+    }
     let input = match decode_utf8(input) {
         Ok(input) => input,
         Err(message) => {
