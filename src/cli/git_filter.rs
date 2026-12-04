@@ -372,17 +372,18 @@ fn adopt_git_filter(
 
     let attributes_path = repo_root.join(".gitattributes");
     let previous_attributes = read_optional_file(&attributes_path)?;
-    let result = adopt_git_filter_inner(&repo_root, yamark, width, paths, &attributes_path);
-    if let Err(err) = result {
-        let rollback = rollback_adopt(&repo_root, &attributes_path, previous_attributes);
-        return match rollback {
+    match adopt_git_filter_inner(&repo_root, yamark, width, paths, &attributes_path) {
+        Ok(summary) => Ok(summary),
+        Err(err @ worktree::InstallError::IndexBusy(_)) => Err(format!(
+            "{err}\nAdoption remains staged. Review the index and working tree before continuing."
+        )),
+        Err(err) => match rollback_adopt(&repo_root, &attributes_path, previous_attributes) {
             Ok(()) => Err(format!("{err}\nRolled back yamark Git filter adoption.")),
             Err(rollback_err) => Err(format!(
                 "{err}\nRollback failed: {rollback_err}\nReview the repository before continuing."
             )),
-        };
+        },
     }
-    result
 }
 
 fn adopt_git_filter_inner(
@@ -391,13 +392,15 @@ fn adopt_git_filter_inner(
     width: usize,
     paths: Vec<PathBuf>,
     attributes_path: &Path,
-) -> Result<String, String> {
+) -> Result<String, worktree::InstallError> {
     configure_git_filter(repo_root, yamark, width)?;
     let patterns = git_filter_attribute_patterns(repo_root, paths)?;
     let added = append_missing_attribute_lines(attributes_path, &patterns)?;
     let targets = tracked_yamark_filter_paths(repo_root, BlobSource::Index)?;
     if targets.is_empty() {
-        return Err("no tracked Markdown files match filter=yamark-md".to_owned());
+        return Err("no tracked Markdown files match filter=yamark-md"
+            .to_owned()
+            .into());
     }
 
     run_git_os(
@@ -435,7 +438,9 @@ fn join_git_filter(
         return Err("no tracked Markdown files match filter=yamark-md".to_owned());
     }
     verify_head_roundtrip(&repo_root, &targets, width)?;
-    worktree::Checkout::Join.install(&repo_root, &targets)?;
+    worktree::Checkout::Join
+        .install(&repo_root, &targets)
+        .map_err(|err| err.to_string())?;
 
     Ok(format!(
         "Joined yamark Git filter in {}\nConfigured local filter driver and checked {} committed Markdown file(s).",
@@ -530,7 +535,7 @@ fn default_smudge_prefix(yamark: &str) -> String {
 }
 
 fn ensure_clean_worktree(repo_root: &Path) -> Result<(), String> {
-    let status = git_stdout(repo_root, ["status", "--porcelain"])?;
+    let status = git_stdout(repo_root, ["--no-optional-locks", "status", "--porcelain"])?;
     if status.is_empty() {
         Ok(())
     } else {
@@ -541,7 +546,7 @@ fn ensure_clean_worktree(repo_root: &Path) -> Result<(), String> {
 }
 
 fn ensure_no_unstaged_changes(repo_root: &Path) -> Result<(), String> {
-    let diff = git_stdout(repo_root, ["diff", "--name-only"])?;
+    let diff = git_stdout(repo_root, ["--no-optional-locks", "diff", "--name-only"])?;
     if diff.is_empty() {
         Ok(())
     } else {
