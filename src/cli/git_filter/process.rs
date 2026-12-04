@@ -31,13 +31,25 @@ pub(super) fn run_git_os(repo_root: &Path, args: &[OsString]) -> Result<(), Stri
     }
 }
 
+// Git exports its caller's pathspec flags to filters. Each internal query
+// defines its own path selection, independent of the outer Git command.
+pub(super) fn git_query(repo: &Path) -> ProcessCommand {
+    let mut command = ProcessCommand::new("git");
+    command
+        .arg("-C")
+        .arg(repo)
+        .env_remove("GIT_LITERAL_PATHSPECS")
+        .env_remove("GIT_GLOB_PATHSPECS")
+        .env_remove("GIT_NOGLOB_PATHSPECS")
+        .env_remove("GIT_ICASE_PATHSPECS");
+    command
+}
+
 pub(super) fn git_stdout_bytes(
     repo_root: &Path,
     args: impl IntoIterator<Item = impl AsRef<OsStr>>,
 ) -> Result<Vec<u8>, String> {
-    let output = ProcessCommand::new("git")
-        .arg("-C")
-        .arg(repo_root)
+    let output = git_query(repo_root)
         .args(args)
         .output()
         .map_err(|err| format!("failed to run git: {err}"))?;

@@ -10,6 +10,7 @@ mod symlink;
 #[derive(Default)]
 struct Case {
     args: String,
+    env: BTreeMap<String, String>,
     stdin: String,
     stdout: String,
     stderr: String,
@@ -63,7 +64,7 @@ fn cli_cases() {
                 .unwrap_or(".");
             command.current_dir(repo.path().join(cwd));
         }
-        command.args(split_args(&case.args));
+        command.envs(&case.env).args(split_args(&case.args));
         command.write_stdin(case.stdin);
         let assert = command.assert().code(case.status);
         let output = assert.get_output();
@@ -289,6 +290,7 @@ fn flush(case: &mut Case, section: &str, body: &str) {
     let value = body.strip_suffix('\n').unwrap_or(body);
     match section {
         "args" => case.args = value.to_owned(),
+        "env" => case.env = serde_json::from_str(value).unwrap(),
         "stdin" => case.stdin = body.to_owned(),
         "stdout" => case.stdout = body.to_owned(),
         "stderr" => case.stderr = body.to_owned(),

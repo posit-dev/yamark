@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::driver::{native_path, run_with_input};
-use super::process::{git_stdout, git_stdout_bytes};
+use super::process::{git_query, git_stdout, git_stdout_bytes};
 use crate::config::Config;
 use crate::diagnostic::{Result, YamarkError};
 
@@ -216,9 +216,7 @@ fn blob_contents(repo: &Path, path: &Path, mut entry: Entry) -> Result<Vec<u8>> 
                     // A directory removed by '..' must exist too. Ancestors of
                     // the staged config already have a tracked descendant.
                     if !path.starts_with(&current) {
-                        let status = Command::new("git")
-                            .arg("-C")
-                            .arg(repo)
+                        let status = git_query(repo)
                             .args(["--literal-pathspecs", "ls-files", "--error-unmatch", "--"])
                             .arg(git_path(&current))
                             .stdout(Stdio::null())

@@ -295,6 +295,51 @@ fn git_filter_adopts_a_repository_with_an_excluded_non_utf8_file() {
 }
 
 #[test]
+fn restores_under_pathspec_flags_use_literal_filter_config_paths() {
+    let dir = tempdir().unwrap();
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .current_dir(dir.path())
+            .args(args)
+            .assert()
+            .success();
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Git Filter Test"]);
+    git(&["config", "user.email", "git-filter@example.test"]);
+    git(&["config", "commit.gpgSign", "false"]);
+    git(&["config", "core.autocrlf", "false"]);
+    fs::create_dir(dir.path().join("[docs]")).unwrap();
+    fs::write(
+        dir.path().join("[docs]/yamark.toml"),
+        "[format]\nexclude = ['*.md']\n",
+    )
+    .unwrap();
+    let path = dir.path().join("[docs]/doc.md");
+    let original = b"#    Keep this spacing\n";
+    fs::write(&path, original).unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "fixture"]);
+    Command::cargo_bin("yamark")
+        .unwrap()
+        .current_dir(dir.path())
+        .args(["git-filter", "setup"])
+        .assert()
+        .success();
+    for flag in [
+        "--icase-pathspecs",
+        "--glob-pathspecs",
+        "--noglob-pathspecs",
+        "--literal-pathspecs",
+    ] {
+        fs::remove_file(&path).unwrap();
+        // "." is a directory selector under every pathspec mode.
+        git(&[flag, "restore", "--source=HEAD", "--worktree", "--", "."]);
+        assert_eq!(fs::read(&path).unwrap(), original, "{flag}");
+    }
+}
+
+#[test]
 fn smudge_anchors_a_stored_config_symlink_beside_its_name() {
     let dir = tempdir().unwrap();
     let repo = dir.path();
