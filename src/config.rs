@@ -79,8 +79,7 @@ impl Config {
             )
         })?;
         let mut config = Self::from_toml_str(&input).map_err(|err| err.with_path(path))?;
-        let absolute = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        config.config_dir = absolute.parent().map(Path::to_path_buf);
+        config.config_dir = path.parent().map(absolute_normalized_path);
         Ok(config)
     }
 
