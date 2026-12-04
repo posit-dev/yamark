@@ -162,12 +162,14 @@ pub(super) fn run(command: GitFilterCommand) -> ExitCode {
             source_tree,
         } => {
             let source = match source_tree {
-                Some(tree) => FilterSource::Checkout(tree),
-                None if env::var_os(driver::UNVERIFIED_SOURCE_ENV).is_some() => {
-                    FilterSource::Unverified
-                }
-                None => env::var(driver::SOURCE_TREE_ENV)
-                    .map_or(FilterSource::Worktree, FilterSource::Checkout),
+                Some(tree) => FilterSource::Tree(tree),
+                None => match env::var(driver::SOURCE_TREE_ENV) {
+                    Ok(tree) if tree.is_empty() => {
+                        FilterSource::StagedBlob(env::var(driver::SOURCE_BLOB_ENV).ok())
+                    }
+                    Ok(tree) => FilterSource::Tree(tree),
+                    Err(_) => FilterSource::Worktree,
+                },
             };
             run_git_filter(
                 stdin_filename,
@@ -215,8 +217,8 @@ fn filter_options(wrap: MarkdownWrap) -> FormatOptions {
 
 enum FilterSource {
     Worktree,
-    Checkout(String),
-    Unverified,
+    Tree(String),
+    StagedBlob(Option<String>),
 }
 
 fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> ExitCode {
@@ -228,11 +230,13 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
     run_stdin(
         path,
         |path| match source {
+            FilterSource::Tree(tree) => checkout::config_for_path(Path::new("."), &tree, path),
+            FilterSource::StagedBlob(blob) => checkout::CheckoutConfigs::default().for_staged_blob(
+                Path::new("."),
+                path,
+                blob.as_ref().map(String::as_bytes),
+            ),
             FilterSource::Worktree => load_config_for_formatted_path(path, None).map(Some),
-            FilterSource::Checkout(tree) => {
-                checkout::config_for_path(Path::new("."), &tree, path).map(Some)
-            }
-            FilterSource::Unverified => Ok(None),
         },
         filter_options(wrap),
         FormatExecutionOptions {
@@ -608,17 +612,16 @@ fn tracked_yamark_filter_paths(
         .split(|byte| *byte == 0)
         .filter(|entry| !entry.is_empty())
     {
-        let Some(blob) = process::regular_index_blob(entry)? else {
+        let Some(name) = process::regular_index_path(entry)? else {
             continue;
         };
         let path = Path::new(
-            driver::native_path(blob.path)
-                .map_err(|err| format!("git path was not UTF-8: {err}"))?,
+            driver::native_path(name).map_err(|err| format!("git path was not UTF-8: {err}"))?,
         );
         if crate::core::document::FileKind::for_path(path)
             == crate::core::document::FileKind::Markdown
         {
-            names.extend_from_slice(blob.path);
+            names.extend_from_slice(name);
             names.push(0);
         }
     }
@@ -663,9 +666,15 @@ fn verify_roundtrip(
     let mut configs = checkout::CheckoutConfigs::default();
     for path in paths {
         let source_path = repo_root.join(path);
-        let config = configs
+        let Some(config) = configs
             .for_path(repo_root, source.tree(), path)
-            .map_err(|err| err.diagnostic.render())?;
+            .map_err(|err| err.diagnostic.render())?
+        else {
+            return Err(format!(
+                "{}: cannot verify a blob with conflicted settings",
+                path.display()
+            ));
+        };
         if config.excludes(&source_path) {
             continue;
         }

@@ -97,15 +97,10 @@ pub(super) fn entry_fields(record: &[u8]) -> Result<(&[u8], [&[u8]; 3]), &'stati
     Ok((&record[tab + 1..], [first, second, third]))
 }
 
-/// Path and object ID of a regular, stage-zero blob from ls-files --stage.
-pub(super) struct IndexBlob<'a> {
-    pub(super) path: &'a [u8],
-    pub(super) oid: &'a [u8],
-}
-
-pub(super) fn regular_index_blob(record: &[u8]) -> Result<Option<IndexBlob<'_>>, &'static str> {
-    let (path, [mode, oid, stage]) = entry_fields(record)?;
-    Ok((stage == b"0" && matches!(mode, b"100644" | b"100755")).then_some(IndexBlob { path, oid }))
+/// Path of a regular stage-zero blob from ls-files --stage.
+pub(super) fn regular_index_path(record: &[u8]) -> Result<Option<&[u8]>, &'static str> {
+    let (path, [mode, _, stage]) = entry_fields(record)?;
+    Ok((stage == b"0" && matches!(mode, b"100644" | b"100755")).then_some(path))
 }
 
 pub(super) fn local_git_config_count(repo_root: &Path, key: &str) -> Result<usize, String> {
