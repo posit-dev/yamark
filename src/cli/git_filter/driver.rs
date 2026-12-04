@@ -1,16 +1,15 @@
 //! Git's v2 process filter supplies the tree being checked out for each smudge.
 //! Keep the configured single-file commands authoritative, including -c overrides.
 
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::ffi::OsStr;
 use std::io::{self, BufRead, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 
 use super::checkout::{CheckoutConfigs, IndexSnapshot};
-use crate::config::{Config, discover_config_path};
+use crate::config::Config;
 use crate::core::document::{FileKind, MarkdownWrap};
+use crate::workspace::load_config_for_formatted_path;
 
 pub(super) const UNVERIFIED_SOURCE_ENV: &str = "YAMARK_GIT_FILTER_UNVERIFIED_SOURCE";
 pub(super) const SOURCE_TREE_ENV: &str = "YAMARK_GIT_FILTER_SOURCE_TREE";
@@ -100,7 +99,6 @@ enum Driver {
 
 #[derive(Default)]
 struct FilterConfigs {
-    worktree: HashMap<PathBuf, Config>,
     checkout: CheckoutConfigs,
     index: Option<IndexSnapshot>,
 }
@@ -126,18 +124,7 @@ impl FilterConfigs {
         if let Some(tree) = tree {
             return self.checkout.for_path(Path::new("."), tree, path);
         }
-        let parent = path.parent().unwrap_or_else(|| Path::new("."));
-        let base = match self.worktree.entry(parent.to_owned()) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => {
-                let config = discover_config_path(path)
-                    .map(|path| Config::from_path(&path))
-                    .transpose()?
-                    .unwrap_or_default();
-                entry.insert(config)
-            }
-        };
-        Ok(base.for_formatted_path(path))
+        load_config_for_formatted_path(path, None)
     }
 }
 
