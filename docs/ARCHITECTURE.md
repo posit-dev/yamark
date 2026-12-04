@@ -98,6 +98,8 @@ Workspace traversal owns configuration discovery and writes. Format stdin uses i
 
 `[format] exclude` applies to each path after configuration discovery, so it covers explicit paths and stdin as well as directory walks. Excluded files are skipped before reading; excluded stdin is returned as bytes without decoding for editors and Git filters. Ignore files only prune directory walks. Patterns match names below the config directory as written, so a symbolic link matches by its own name, not its target's. They never exclude paths outside the config directory. `[paths]` keys match a file's resolved location.
 
+The Git process filter delegates each request to the configured clean or smudge command, including per-invocation Git overrides. Smudge finds the nearest tracked `yamark.toml` in the tree supplied by Git or in the index when Git omits the tree. Reading this configuration before decoding the blob keeps exclusions independent of checkout order. Clean and direct smudge invocations without `--source-tree` discover configuration in the working tree.
+
 The plugin registry selects embedded formatters. External process code owns stdin/stdout exchange and diagnostics; recursive emitters own dedenting, reindenting, and restoring structural delimiters. Keep these responsibilities separate when changing an external formatter contract.
 
 The editor extension passes text to the CLI and applies returned edits. It does not maintain an independent Markdown or YAML formatter.

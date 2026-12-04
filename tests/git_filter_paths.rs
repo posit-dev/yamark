@@ -5,7 +5,7 @@ use tempfile::tempdir;
 
 #[test]
 fn git_filter_adopts_quoted_names() {
-    check_git_filter_paths(&["café.md", "with space.md"]);
+    check_git_filter_paths(&["café.md", "with space.md", "-it's $5!.md"]);
 }
 
 // Windows filenames cannot contain line feeds, tabs, quotes, or backslashes.
@@ -192,6 +192,44 @@ fn git_filter_adopts_a_repository_with_an_excluded_non_utf8_file() {
     );
     git(&["commit", "-q", "-m", "adopt"]);
 
+    let copy = tempdir().unwrap();
+    git(&[
+        "worktree",
+        "add",
+        "-q",
+        "--detach",
+        copy.path().to_str().unwrap(),
+        "HEAD",
+    ]);
+    assert_eq!(fs::read(copy.path().join("NEWS.md")).unwrap(), utf16);
+    assert_eq!(
+        fs::read(copy.path().join("post.md")).unwrap(),
+        b"First sentence. Second sentence?\n"
+    );
+    assert!(git(&["-C", copy.path().to_str().unwrap(), "status", "--porcelain"]).is_empty());
+
+    // checkout-index supplies a blob without a source tree. Select its staged
+    // config even while both files are absent from the working directory.
+    fs::remove_file(copy.path().join("NEWS.md")).unwrap();
+    fs::remove_file(copy.path().join("yamark.toml")).unwrap();
+    Command::cargo_bin("yamark")
+        .unwrap()
+        .current_dir(dir.path())
+        .args(["git-filter", "check", "--repo"])
+        .arg(copy.path())
+        .assert()
+        .success()
+        .stderr("");
+    git(&[
+        "-C",
+        copy.path().to_str().unwrap(),
+        "checkout-index",
+        "--",
+        "NEWS.md",
+        "yamark.toml",
+    ]);
+    assert_eq!(fs::read(copy.path().join("NEWS.md")).unwrap(), utf16);
+
     Command::cargo_bin("yamark")
         .unwrap()
         .current_dir(dir.path())
@@ -206,6 +244,126 @@ fn git_filter_adopts_a_repository_with_an_excluded_non_utf8_file() {
     fs::write(dir.path().join("NEWS.md"), revised).unwrap();
     git(&["add", "NEWS.md"]);
     assert_eq!(git(&["show", ":NEWS.md"]), revised);
+
+    // Switch both ways across a change to a nested config.
+    fs::create_dir(dir.path().join("docs")).unwrap();
+    let ordinary = b"First sentence. Second sentence?\n";
+    fs::write(dir.path().join("docs/notes.md"), ordinary).unwrap();
+    git(&["add", "docs"]);
+    git(&["commit", "-q", "-m", "selected notes"]);
+    let select = String::from_utf8(git(&["rev-parse", "HEAD"])).unwrap();
+    let copy_path = copy.path().to_str().unwrap();
+    git(&["-C", copy_path, "checkout", "-q", "--detach", select.trim()]);
+    assert_eq!(
+        fs::read(copy.path().join("docs/notes.md")).unwrap(),
+        ordinary
+    );
+    fs::write(
+        dir.path().join("docs/yamark.toml"),
+        "[format]\nexclude = [\"notes.md\"]\n",
+    )
+    .unwrap();
+    let excluded = b"#   New\n\nFirst sentence. Second sentence.\n";
+    fs::write(dir.path().join("docs/notes.md"), excluded).unwrap();
+    git(&["add", "docs"]);
+    git(&["commit", "-q", "-m", "excluded notes"]);
+    let skip = String::from_utf8(git(&["rev-parse", "HEAD"])).unwrap();
+    git(&["-C", copy_path, "checkout", "-q", "--detach", skip.trim()]);
+    assert_eq!(
+        fs::read(copy.path().join("docs/notes.md")).unwrap(),
+        excluded
+    );
+    assert!(git(&["-C", copy_path, "status", "--porcelain"]).is_empty());
+    git(&["-C", copy_path, "checkout", "-q", "--detach", select.trim()]);
+    assert_eq!(
+        fs::read(copy.path().join("docs/notes.md")).unwrap(),
+        ordinary
+    );
+    assert!(git(&["-C", copy_path, "status", "--porcelain"]).is_empty());
+
+    let unstaged = b"#   This spelling is intentional\n";
+    fs::write(copy.path().join("docs/notes.md"), unstaged).unwrap();
+    git(&[
+        "-C",
+        copy_path,
+        "-c",
+        "filter.yamark-md.clean=cat",
+        "add",
+        "docs/notes.md",
+    ]);
+    assert_eq!(git(&["-C", copy_path, "show", ":docs/notes.md"]), unstaged);
+}
+
+#[test]
+fn smudge_anchors_a_stored_config_symlink_beside_its_name() {
+    let dir = tempdir().unwrap();
+    let repo = dir.path();
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .current_dir(repo)
+            .args(args)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone()
+    };
+    git(&["init", "-q"]);
+    fs::create_dir(repo.join("project")).unwrap();
+    fs::create_dir(repo.join("shared")).unwrap();
+    fs::write(repo.join("project/keep.md"), "#   Keep\n").unwrap();
+    fs::write(
+        repo.join("shared/settings.toml"),
+        "[format]\nexclude = [\"/keep.md\"]\n",
+    )
+    .unwrap();
+    git(&["add", "shared", "project"]);
+    // Stage a Git symlink without requiring the operating system to create one.
+    let link = Command::new("git")
+        .current_dir(repo)
+        .args(["hash-object", "-w", "--stdin"])
+        .write_stdin("../shared/settings.toml")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let oid = std::str::from_utf8(&link).unwrap().trim();
+    git(&[
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        "120000",
+        oid,
+        "project/yamark.toml",
+    ]);
+    let tree = git(&["write-tree"]);
+    Command::cargo_bin("yamark")
+        .unwrap()
+        .current_dir(repo)
+        .args([
+            "git-filter",
+            "smudge",
+            "--source-tree",
+            std::str::from_utf8(&tree).unwrap().trim(),
+            "--stdin-filename",
+            "project/keep.md",
+        ])
+        .write_stdin("#   Keep\n")
+        .assert()
+        .success()
+        .stdout("#   Keep\n")
+        .stderr("");
+    Command::cargo_bin("yamark")
+        .unwrap()
+        .current_dir(repo)
+        .args(["git-filter", "setup"])
+        .assert()
+        .success();
+    assert_eq!(
+        git(&["cat-file", "--filters", ":project/keep.md"]),
+        b"#   Keep\n"
+    );
 }
 
 fn check_git_filter_paths(paths: &[&str]) {

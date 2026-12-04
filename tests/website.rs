@@ -1578,6 +1578,8 @@ fn website_documents_editor_and_git_filter_integrations() {
         "yamark git-filter check",
         "filter.yamark-md.clean",
         "filter.yamark-md.smudge",
+        "filter.yamark-md.process",
+        "--source-tree",
         ".gitattributes",
         "git add --renormalize .",
         "clean(smudge(blob)) == blob",

@@ -1,0 +1,20 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {
+    "incoming/docs/yamark.toml": "[format]\nexclude = [\"NEWS.md\"]\n"
+  }
+}
+-- args
+git-filter smudge --source-tree HEAD:incoming --stdin-filename docs/NEWS.md
+-- stdin
+#   News
+
+First sentence. Second sentence.
+-- stdout
+#   News
+
+First sentence. Second sentence.
+-- stderr
+-- status
+0

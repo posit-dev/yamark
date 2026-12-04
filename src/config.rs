@@ -136,8 +136,11 @@ impl Config {
         if self.path_configs.is_empty() {
             return self.clone();
         }
+        self.for_relative_path(&self.relative_formatted_path(path))
+    }
+
+    pub(crate) fn for_relative_path(&self, relative: &Path) -> Self {
         let mut config = self.clone();
-        let relative = self.relative_formatted_path(path);
         let mut matching = self
             .path_configs
             .iter()

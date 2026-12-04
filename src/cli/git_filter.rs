@@ -1,6 +1,8 @@
 //! Git clean/smudge commands and repository adoption lifecycle.
 
 mod attributes;
+mod checkout;
+mod driver;
 mod process;
 
 use std::env;
@@ -13,9 +15,10 @@ use std::process::{Command as ProcessCommand, ExitCode};
 use clap::Subcommand;
 
 use super::{parse_positive_usize, run_stdin};
+use crate::config::Config;
 use crate::core::document::{FormatOptions, MarkdownWrap};
 use crate::workspace::{
-    FormatExecutionOptions, format_source_for_path_with_overrides, load_config_for_formatted_path,
+    FormatExecutionOptions, format_source_with_config, load_config_for_formatted_path,
 };
 use attributes::{
     append_missing_attribute_lines, count_yamark_filter_attribute_lines,
@@ -36,9 +39,13 @@ pub(super) enum GitFilterCommand {
     Smudge {
         #[arg(long, allow_hyphen_values = true)]
         stdin_filename: PathBuf,
+        #[arg(long, help = "Read configuration from this Git tree during checkout")]
+        source_tree: Option<String>,
         #[arg(long, default_value_t = 72, value_parser = parse_positive_usize)]
         markdown_wrap_at_column: usize,
     },
+    #[command(about = "Serve Git's process filter protocol for checkout-aware smudging")]
+    Process,
     #[command(about = "Adopt the yamark Git filter for a shared repository")]
     Adopt {
         #[arg(
@@ -145,15 +152,18 @@ pub(super) enum GitFilterCommand {
 pub(super) fn run(command: GitFilterCommand) -> ExitCode {
     match command {
         GitFilterCommand::Clean { stdin_filename } => {
-            run_git_filter(stdin_filename, MarkdownWrap::Sentence)
+            run_git_filter(stdin_filename, MarkdownWrap::Sentence, None)
         }
         GitFilterCommand::Smudge {
             stdin_filename,
             markdown_wrap_at_column,
+            source_tree,
         } => run_git_filter(
             stdin_filename,
             MarkdownWrap::Column(markdown_wrap_at_column),
+            source_tree.or_else(|| env::var(driver::SOURCE_TREE_ENV).ok()),
         ),
+        GitFilterCommand::Process => driver::run(),
         GitFilterCommand::Adopt {
             repo,
             yamark,
@@ -179,7 +189,7 @@ pub(super) fn run(command: GitFilterCommand) -> ExitCode {
     }
 }
 
-fn run_git_filter(path: PathBuf, wrap: MarkdownWrap) -> ExitCode {
+fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source_tree: Option<String>) -> ExitCode {
     if crate::core::document::FileKind::for_path(&path) != crate::core::document::FileKind::Markdown
     {
         eprintln!("{}:1:1: error: unsupported Git filter path", path.display());
@@ -193,7 +203,10 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap) -> ExitCode {
     };
     run_stdin(
         path,
-        None,
+        |path| match source_tree {
+            Some(tree) => checkout::config_for_path(Path::new("."), &tree, path),
+            None => load_config_for_formatted_path(path, None),
+        },
         options,
         FormatExecutionOptions {
             markdown_wrap_override: Some(wrap),
@@ -413,11 +426,16 @@ enum BlobSource {
 }
 
 impl BlobSource {
+    fn tree(self) -> &'static str {
+        match self {
+            Self::Head => "HEAD",
+            Self::Index => "",
+        }
+    }
+
     fn spec(self, path: &Path) -> OsString {
-        let mut spec = OsString::from(match self {
-            Self::Head => "HEAD:",
-            Self::Index => ":",
-        });
+        let mut spec = OsString::from(self.tree());
+        spec.push(":");
         spec.push(path);
         spec
     }
@@ -448,6 +466,11 @@ fn configure_git_filter(
         ),
     )?;
     run_git_config(repo_root, "filter.yamark-md.required", "true")?;
+    run_git_config(
+        repo_root,
+        "filter.yamark-md.process",
+        &format!("{yamark} git-filter process"),
+    )?;
     run_git_config(repo_root, "merge.renormalize", "true")
 }
 
@@ -480,6 +503,7 @@ fn ensure_no_local_yamark_filter_setup(
     for key in [
         "filter.yamark-md.clean",
         "filter.yamark-md.smudge",
+        "filter.yamark-md.process",
         "filter.yamark-md.required",
         "merge.renormalize",
     ] {
@@ -598,20 +622,21 @@ fn verify_roundtrip(
 ) -> Result<(), String> {
     let mut failures = Vec::new();
     for path in paths {
-        // Discover configuration beside the target file even when --repo
-        // selects a repository outside the caller's working directory.
         let source_path = repo_root.join(path);
-        // Excluded files pass through the filters byte for byte.
-        let excluded = load_config_for_formatted_path(&source_path, None)
-            .map_err(|err| err.diagnostic.render())?
-            .excludes(&source_path);
-        if excluded {
+        let config = checkout::config_for_path(repo_root, source.tree(), path)
+            .map_err(|err| err.diagnostic.render())?;
+        if config.excludes(&source_path) {
             continue;
         }
         let blob = git_blob(repo_root, source, path)?;
-        let smudged =
-            format_git_filter_text(&source_path, blob.clone(), MarkdownWrap::Column(width))?;
-        let cleaned = format_git_filter_text(&source_path, smudged, MarkdownWrap::Sentence)?;
+        let smudged = format_git_filter_text(
+            &source_path,
+            blob.clone(),
+            MarkdownWrap::Column(width),
+            &config,
+        )?;
+        let cleaned =
+            format_git_filter_text(&source_path, smudged, MarkdownWrap::Sentence, &config)?;
         if cleaned != blob {
             failures.push(format!(
                 "{}: roundtrip failure: clean(smudge(blob)) != blob",
@@ -664,6 +689,7 @@ fn format_git_filter_text(
     path: &Path,
     input: String,
     wrap: MarkdownWrap,
+    config: &Config,
 ) -> Result<String, String> {
     let options = FormatOptions {
         markdown_wrap: wrap,
@@ -671,11 +697,11 @@ fn format_git_filter_text(
         respect_frontmatter_markdown_options: false,
         ..FormatOptions::default()
     };
-    format_source_for_path_with_overrides(
+    format_source_with_config(
         path,
         input,
         options,
-        None,
+        config,
         FormatExecutionOptions {
             markdown_wrap_override: Some(wrap),
             ..FormatExecutionOptions::default()
@@ -746,6 +772,7 @@ fn unset_git_filter_config(repo_root: &Path) -> Result<usize, String> {
     [
         "filter.yamark-md.clean",
         "filter.yamark-md.smudge",
+        "filter.yamark-md.process",
         "filter.yamark-md.required",
         "merge.renormalize",
     ]
