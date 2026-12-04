@@ -63,6 +63,7 @@ def test_git_filter_help_explains_git_config_and_attributes() -> None:
                 '"yamark git-filter smudge --stdin-filename %f '
                 '--markdown-wrap-at-column 72"'
             ),
+            'git config filter.yamark-md.process "yamark git-filter process"',
             "Git only runs the filter for paths matched by attributes",
             "*.md filter=yamark-md",
             "*.qmd filter=yamark-md",
@@ -431,7 +432,7 @@ def test_git_filter_teardown_removes_local_setup() -> None:
         result = run_yamark(repo, "git-filter", "teardown")
 
         assert "Removed yamark Git filter setup" in result.stdout
-        assert "Unset 4 local Git config value(s)" in result.stdout
+        assert "Unset 5 local Git config value(s)" in result.stdout
         assert "Removed 1 yamark attribute pattern(s)" in result.stdout
         assert attributes_path.read_text(encoding="utf-8") == (
             "NEWS.md -filter\n"
@@ -445,6 +446,7 @@ def test_git_filter_teardown_removes_local_setup() -> None:
         for key in [
             "filter.yamark-md.clean",
             "filter.yamark-md.smudge",
+            "filter.yamark-md.process",
             "filter.yamark-md.required",
             "merge.renormalize",
         ]:

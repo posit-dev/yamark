@@ -1,0 +1,200 @@
+//! Git's v2 process filter supplies the tree being checked out for each smudge.
+//! Keep the configured single-file commands authoritative, including -c overrides.
+
+use std::ffi::OsStr;
+use std::io::{self, BufRead, Read, Write};
+use std::process::{Command, ExitCode, Stdio};
+
+pub(super) const SOURCE_TREE_ENV: &str = "YAMARK_GIT_FILTER_SOURCE_TREE";
+
+pub(super) fn run() -> ExitCode {
+    match serve() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("error: Git filter process: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn serve() -> io::Result<()> {
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    let hello = read_section(&mut input)?;
+    if hello.first().map(Vec::as_slice) != Some(b"git-filter-client\n")
+        || !hello.iter().any(|line| line == b"version=2\n")
+    {
+        return Err(io::Error::other("expected git-filter-client version 2"));
+    }
+    write_section(&mut output, &[b"git-filter-server\n", b"version=2\n"])?;
+    let caps = read_section(&mut input)?;
+    let accepted: Vec<_> = caps
+        .iter()
+        .map(Vec::as_slice)
+        .filter(|&cap| cap == b"capability=clean\n" || cap == b"capability=smudge\n")
+        .collect();
+    write_section(&mut output, &accepted)?;
+
+    let clean = driver_command("filter.yamark-md.clean")?;
+    let smudge = driver_command("filter.yamark-md.smudge")?;
+    while !input.fill_buf()?.is_empty() {
+        let fields = read_section(&mut input)?;
+        let mut contents = Vec::new();
+        while read_packet(&mut input, &mut contents)? {}
+        match filter_file(&fields, &contents, &clean, &smudge) {
+            Ok(bytes) => {
+                write_section(&mut output, &[b"status=success\n"])?;
+                for chunk in bytes.chunks(65516) {
+                    write_packet(&mut output, chunk)?;
+                }
+                output.write_all(b"00000000")?;
+                output.flush()?;
+            }
+            Err(err) => {
+                eprintln!("error: Git filter process: {err}");
+                write_section(&mut output, &[b"status=error\n"])?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn filter_file(
+    fields: &[Vec<u8>],
+    contents: &[u8],
+    clean: &str,
+    smudge: &str,
+) -> io::Result<Vec<u8>> {
+    let field = |prefix: &[u8]| {
+        fields.iter().find_map(|line| {
+            line.strip_suffix(b"\n")
+                .unwrap_or(line)
+                .strip_prefix(prefix)
+        })
+    };
+    let path = field(b"pathname=").ok_or_else(|| io::Error::other("missing pathname"))?;
+    let (command, tree) = match field(b"command=") {
+        Some(b"clean") => (clean, None),
+        // Without a tree (e.g. checkout-index), Git smudges from the index.
+        Some(b"smudge") => (smudge, Some(field(b"treeish=").unwrap_or(b""))),
+        _ => return Err(io::Error::other("unknown filter command")),
+    };
+    let mut child = Command::new("git");
+    // Git supplies the shell on every platform. Keep native path bytes
+    // out of shell source and expand them as one quoted argument.
+    child
+        .arg("-c")
+        .arg(command)
+        .arg("yamark-single-file")
+        .env("YAMARK_GIT_FILTER_PATH", native_path(path)?)
+        .env_remove(SOURCE_TREE_ENV);
+    if let Some(tree) = tree {
+        child.env(
+            SOURCE_TREE_ENV,
+            std::str::from_utf8(tree).map_err(io::Error::other)?,
+        );
+    }
+    let result = run_with_input(&mut child, contents)?;
+    if !result.status.success() {
+        return Err(io::Error::other(format!(
+            "single-file filter exited with {}",
+            result.status
+        )));
+    }
+    Ok(result.stdout)
+}
+
+fn driver_command(key: &str) -> io::Result<String> {
+    let text = super::git_stdout(std::path::Path::new("."), ["config", "--get", key])
+        .map_err(io::Error::other)?;
+    let mut chars = text.trim_end_matches('\n').chars().peekable();
+    let mut alias = String::from("alias.yamark-single-file=!");
+    while let Some(ch) = chars.next() {
+        if ch == '%' && chars.next_if_eq(&'f').is_some() {
+            alias.push_str("\"$YAMARK_GIT_FILTER_PATH\"");
+        } else if ch == '%' && chars.next_if_eq(&'%').is_some() {
+            alias.push('%');
+        } else {
+            alias.push(ch);
+        }
+    }
+    Ok(alias)
+}
+
+pub(super) fn native_path(bytes: &[u8]) -> io::Result<&OsStr> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        Ok(OsStr::from_bytes(bytes))
+    }
+    #[cfg(not(unix))]
+    {
+        std::str::from_utf8(bytes)
+            .map(OsStr::new)
+            .map_err(io::Error::other)
+    }
+}
+
+pub(super) fn run_with_input(
+    command: &mut Command,
+    bytes: &[u8],
+) -> io::Result<std::process::Output> {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(move || stdin.write_all(bytes));
+        let output = child.wait_with_output()?;
+        let written = writer.join().expect("stdin writer panicked");
+        if let Err(err) = written
+            && err.kind() != io::ErrorKind::BrokenPipe
+        {
+            return Err(err);
+        }
+        Ok(output)
+    })
+}
+
+fn read_section(reader: &mut impl Read) -> io::Result<Vec<Vec<u8>>> {
+    let mut packets = Vec::new();
+    loop {
+        let mut bytes = Vec::new();
+        if !read_packet(reader, &mut bytes)? {
+            return Ok(packets);
+        }
+        packets.push(bytes);
+    }
+}
+
+/// Append one payload, or report the flush that terminates this section.
+fn read_packet(reader: &mut impl Read, bytes: &mut Vec<u8>) -> io::Result<bool> {
+    let mut header = [0; 4];
+    reader.read_exact(&mut header)?;
+    if &header == b"0000" {
+        return Ok(false);
+    }
+    let len = std::str::from_utf8(&header)
+        .ok()
+        .and_then(|s| usize::from_str_radix(s, 16).ok())
+        .filter(|len| (4..=65520).contains(len))
+        .ok_or_else(|| io::Error::other("invalid Git packet length"))?;
+    let start = bytes.len();
+    bytes.resize(start + (len - 4), 0);
+    reader.read_exact(&mut bytes[start..])?;
+    Ok(true)
+}
+
+fn write_packet(writer: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
+    write!(writer, "{:04x}", bytes.len() + 4)?;
+    writer.write_all(bytes)
+}
+
+fn write_section(writer: &mut impl Write, lines: &[&[u8]]) -> io::Result<()> {
+    for line in lines {
+        write_packet(writer, line)?;
+    }
+    writer.write_all(b"0000")?;
+    writer.flush()
+}

@@ -116,6 +116,7 @@ Configure the filter driver with:
   yamark git-filter teardown
   git config filter.yamark-md.clean \"yamark git-filter clean --stdin-filename %f\"
   git config filter.yamark-md.smudge \"yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72\"
+  git config filter.yamark-md.process \"yamark git-filter process\"
 
 Git only runs the filter for paths matched by attributes. Put these patterns in
 .git/info/attributes for personal use or .gitattributes for a shared repo:
@@ -362,7 +363,12 @@ fn run_format(
     };
 
     if let Some(path) = stdin_file_path {
-        return run_stdin(path, config, options, execution);
+        return run_stdin(
+            path,
+            |path| load_config_for_formatted_path(path, config.as_deref()),
+            options,
+            execution,
+        );
     }
 
     let mode = if diff {
@@ -417,7 +423,7 @@ fn run_format(
 
 fn run_stdin(
     path: PathBuf,
-    config: Option<PathBuf>,
+    load_config: impl FnOnce(&Path) -> crate::diagnostic::Result<crate::config::Config>,
     options: FormatOptions,
     execution: FormatExecutionOptions,
 ) -> ExitCode {
@@ -428,7 +434,7 @@ fn run_stdin(
             return ExitCode::from(1);
         }
     };
-    let config = match load_config_for_formatted_path(&path, config.as_deref()) {
+    let config = match load_config(&path) {
         Ok(config) => config,
         Err(err) => {
             eprintln!("{}", err.diagnostic.render());
