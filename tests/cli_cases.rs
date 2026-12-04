@@ -277,6 +277,8 @@ fn flush(case: &mut Case, section: &str, body: &str) {
         "args" => case.args = value.to_owned(),
         "stdin" => case.stdin = body.to_owned(),
         "stdout" => case.stdout = body.to_owned(),
+        "stderr" => case.stderr = body.to_owned(),
+        "status" => case.status = value.trim().parse().unwrap(),
         "stdout-from-help" => {
             let help = Command::cargo_bin("yamark")
                 .unwrap()
@@ -287,8 +289,6 @@ fn flush(case: &mut Case, section: &str, body: &str) {
                 .stderr("");
             case.stdout = String::from_utf8(help.get_output().stdout.clone()).unwrap();
         }
-        "stderr" => case.stderr = body.to_owned(),
-        "status" => case.status = value.trim().parse().unwrap(),
         "git-fixture" => case.git_fixture = Some(serde_json::from_str(value).unwrap()),
         "git-status" => case.git_status = Some(body.to_owned()),
         "git-index" => case.git_index = Some(serde_json::from_str(value).unwrap()),
