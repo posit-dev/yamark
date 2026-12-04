@@ -1,7 +1,7 @@
 //! Resolve checkout configuration from the incoming Git tree or stage-zero index.
 //! Git may invoke smudge before materializing the configuration in the worktree.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -17,23 +17,44 @@ struct Entry {
 }
 
 pub(super) fn config_for_path(repo_root: &Path, tree: &str, path: &Path) -> Result<Config> {
-    let path = path.strip_prefix(".").unwrap_or(path);
-    if path.as_os_str().is_empty()
-        || !path
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)))
-    {
-        return Err(YamarkError::new(
-            "Git checkout requires a repository-relative filename",
-        ));
+    CheckoutConfigs::default().for_path(repo_root, tree, path)
+}
+
+#[derive(Default)]
+pub(super) struct CheckoutConfigs {
+    directories: HashMap<(String, PathBuf), (PathBuf, Config)>,
+}
+
+impl CheckoutConfigs {
+    pub(super) fn for_path(&mut self, repo: &Path, tree: &str, path: &Path) -> Result<Config> {
+        let path = path.strip_prefix(".").unwrap_or(path);
+        if path.as_os_str().is_empty()
+            || !path
+                .components()
+                .all(|part| matches!(part, Component::Normal(_)))
+        {
+            return Err(YamarkError::new(
+                "Git checkout requires a repository-relative filename",
+            ));
+        }
+        let parent = path.parent().expect("nonempty relative path");
+        let key = (tree.to_owned(), parent.to_owned());
+        use std::collections::hash_map::Entry;
+        let (dir, config) = match self.directories.entry(key) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(config_for_directory(repo, tree, parent)?),
+        };
+        Ok(config.for_relative_path(path.strip_prefix(dir).expect("config is an ancestor")))
     }
-    let candidates: Vec<_> = path
+}
+
+fn config_for_directory(repo_root: &Path, tree: &str, parent: &Path) -> Result<(PathBuf, Config)> {
+    let candidates: Vec<_> = parent
         .ancestors()
-        .skip(1)
         .map(|dir| dir.join("yamark.toml"))
         .collect();
     let Some((config_path, entry)) = nearest_entry(repo_root, tree, &candidates)? else {
-        return Ok(Config::default());
+        return Ok((PathBuf::new(), Config::default()));
     };
     let bytes = if entry.symlink && !tree.is_empty() {
         tree_symlink_contents(repo_root, tree, &config_path)
@@ -50,7 +71,7 @@ pub(super) fn config_for_path(repo_root: &Path, tree: &str, path: &Path) -> Resu
     let root = std::fs::canonicalize(repo_root).map_err(|err| YamarkError::new(err.to_string()))?;
     let dir = config_path.parent().expect("a config has a parent");
     config.config_dir = Some(root.join(dir));
-    Ok(config.for_relative_path(path.strip_prefix(dir).expect("config is an ancestor")))
+    Ok((dir.to_owned(), config))
 }
 
 /// Candidates are ordered nearest first. Use literal pathspecs and NUL-delimited

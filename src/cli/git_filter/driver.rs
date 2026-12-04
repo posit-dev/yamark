@@ -1,9 +1,16 @@
 //! Git's v2 process filter supplies the tree being checked out for each smudge.
 //! Keep the configured single-file commands authoritative, including -c overrides.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::ffi::OsStr;
 use std::io::{self, BufRead, Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+
+use super::checkout::CheckoutConfigs;
+use crate::config::{Config, discover_config_path};
+use crate::core::document::{FileKind, MarkdownWrap};
 
 pub(super) const SOURCE_TREE_ENV: &str = "YAMARK_GIT_FILTER_SOURCE_TREE";
 
@@ -27,8 +34,25 @@ fn serve() -> io::Result<()> {
         return Err(io::Error::other("expected git-filter-client version 2"));
     }
     write_section(&mut output, &[b"git-filter-server\n", b"version=2\n"])?;
-    let clean = driver_command("filter.yamark-md.clean")?;
-    let smudge = driver_command("filter.yamark-md.smudge")?;
+    let exe = super::shell_quote_path(&std::env::current_exe()?).map_err(io::Error::other)?;
+    let clean = driver_command("filter.yamark-md.clean")?.map(|command| {
+        if command == super::default_clean_command(&exe) {
+            Driver::Yamark(MarkdownWrap::Sentence)
+        } else {
+            Driver::Custom(custom_alias(&command))
+        }
+    });
+    let smudge_prefix = super::default_smudge_prefix(&exe);
+    let smudge = driver_command("filter.yamark-md.smudge")?.map(|command| {
+        if let Some(width) = command.strip_prefix(&smudge_prefix)
+            && let Ok(width) = super::super::parse_positive_usize(width)
+        {
+            Driver::Yamark(MarkdownWrap::Column(width))
+        } else {
+            Driver::Custom(custom_alias(&command))
+        }
+    });
+    let mut configs = FilterConfigs::default();
     let caps = read_section(&mut input)?;
     let accepted: Vec<_> = caps
         .iter()
@@ -44,7 +68,13 @@ fn serve() -> io::Result<()> {
         let fields = read_section(&mut input)?;
         let mut contents = Vec::new();
         while read_packet(&mut input, &mut contents)? {}
-        match filter_file(&fields, &contents, clean.as_deref(), smudge.as_deref()) {
+        match filter_file(
+            &fields,
+            contents,
+            clean.as_ref(),
+            smudge.as_ref(),
+            &mut configs,
+        ) {
             Ok(bytes) => {
                 write_section(&mut output, &[b"status=success\n"])?;
                 for chunk in bytes.chunks(65516) {
@@ -62,11 +92,43 @@ fn serve() -> io::Result<()> {
     Ok(())
 }
 
+enum Driver {
+    Yamark(MarkdownWrap),
+    Custom(String),
+}
+
+#[derive(Default)]
+struct FilterConfigs {
+    worktree: HashMap<PathBuf, Config>,
+    checkout: CheckoutConfigs,
+}
+
+impl FilterConfigs {
+    fn for_path(&mut self, path: &Path, tree: Option<&str>) -> crate::diagnostic::Result<Config> {
+        if let Some(tree) = tree {
+            return self.checkout.for_path(Path::new("."), tree, path);
+        }
+        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        let base = match self.worktree.entry(parent.to_owned()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let config = discover_config_path(path)
+                    .map(|path| Config::from_path(&path))
+                    .transpose()?
+                    .unwrap_or_default();
+                entry.insert(config)
+            }
+        };
+        Ok(base.for_formatted_path(path))
+    }
+}
+
 fn filter_file(
     fields: &[Vec<u8>],
-    contents: &[u8],
-    clean: Option<&str>,
-    smudge: Option<&str>,
+    contents: Vec<u8>,
+    clean: Option<&Driver>,
+    smudge: Option<&Driver>,
+    configs: &mut FilterConfigs,
 ) -> io::Result<Vec<u8>> {
     let field = |prefix: &[u8]| {
         fields.iter().find_map(|line| {
@@ -83,6 +145,32 @@ fn filter_file(
         _ => return Err(io::Error::other("unknown filter command")),
     };
     let command = command.ok_or_else(|| io::Error::other("filter command is not configured"))?;
+    let path = Path::new(native_path(path)?);
+    let tree = tree
+        .map(std::str::from_utf8)
+        .transpose()
+        .map_err(io::Error::other)?;
+    let command = match command {
+        Driver::Yamark(wrap) => {
+            if FileKind::for_path(path) != FileKind::Markdown {
+                return Err(io::Error::other(format!(
+                    "{}: unsupported Git filter path",
+                    path.display()
+                )));
+            }
+            let config = configs.for_path(path, tree).map_err(io::Error::other)?;
+            if config.excludes(path) {
+                return Ok(contents);
+            }
+            let input = super::super::decode_utf8(contents).map_err(|message| {
+                io::Error::other(format!("{}:1:1: error: {message}", path.display()))
+            })?;
+            return super::format_git_filter_text(path, input, *wrap, &config)
+                .map(String::into_bytes)
+                .map_err(io::Error::other);
+        }
+        Driver::Custom(alias) => alias,
+    };
     let mut child = Command::new("git");
     // Git supplies the shell on every platform. Keep native path bytes
     // out of shell source and expand them as one quoted argument.
@@ -90,15 +178,12 @@ fn filter_file(
         .arg("-c")
         .arg(command)
         .arg("yamark-single-file")
-        .env("YAMARK_GIT_FILTER_PATH", native_path(path)?)
+        .env("YAMARK_GIT_FILTER_PATH", path)
         .env_remove(SOURCE_TREE_ENV);
     if let Some(tree) = tree {
-        child.env(
-            SOURCE_TREE_ENV,
-            std::str::from_utf8(tree).map_err(io::Error::other)?,
-        );
+        child.env(SOURCE_TREE_ENV, tree);
     }
-    let result = run_with_input(&mut child, contents)?;
+    let result = run_with_input(&mut child, &contents)?;
     if !result.status.success() {
         return Err(io::Error::other(format!(
             "single-file filter exited with {}",
@@ -122,7 +207,10 @@ fn driver_command(key: &str) -> io::Result<Option<String>> {
     if text == "\n" {
         return Ok(None);
     }
-    let mut template = text.trim_end_matches('\n');
+    Ok(Some(text.trim_end_matches('\n').to_owned()))
+}
+
+fn custom_alias(mut template: &str) -> String {
     let mut alias = String::from("alias.yamark-single-file=!");
     // Keep path bytes in the environment. A filter may already surround its
     // standalone %f with single quotes; replace the entire word in that case.
@@ -142,7 +230,7 @@ fn driver_command(key: &str) -> io::Result<Option<String>> {
             template = &template[ch.len_utf8()..];
         }
     }
-    Ok(Some(alias))
+    alias
 }
 
 pub(super) fn native_path(bytes: &[u8]) -> io::Result<&OsStr> {

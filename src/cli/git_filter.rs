@@ -462,14 +462,12 @@ fn configure_git_filter(
     run_git_config(
         repo_root,
         "filter.yamark-md.clean",
-        &format!("{yamark} git-filter clean --stdin-filename %f"),
+        &default_clean_command(&yamark),
     )?;
     run_git_config(
         repo_root,
         "filter.yamark-md.smudge",
-        &format!(
-            "{yamark} git-filter smudge --stdin-filename %f --markdown-wrap-at-column {width}"
-        ),
+        &format!("{}{width}", default_smudge_prefix(&yamark)),
     )?;
     run_git_config(repo_root, "filter.yamark-md.required", "true")?;
     run_git_config(
@@ -478,6 +476,14 @@ fn configure_git_filter(
         &format!("{yamark} git-filter process"),
     )?;
     run_git_config(repo_root, "merge.renormalize", "true")
+}
+
+fn default_clean_command(yamark: &str) -> String {
+    format!("{yamark} git-filter clean --stdin-filename %f")
+}
+
+fn default_smudge_prefix(yamark: &str) -> String {
+    format!("{yamark} git-filter smudge --stdin-filename %f --markdown-wrap-at-column ")
 }
 
 fn ensure_clean_worktree(repo_root: &Path) -> Result<(), String> {
