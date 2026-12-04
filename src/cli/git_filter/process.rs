@@ -72,7 +72,24 @@ impl TreeIndex {
             tempfile::tempdir()
                 .map_err(|err| format!("failed to create temporary index directory: {err}"))?,
         );
-        checked_stdout(index.git(repo).args(["read-tree", tree]).output())?;
+        // Loading a private index is not a change to the user's index. Older
+        // Git discovers hooks by directory; newer Git can also configure
+        // hook commands directly for the event.
+        let mut hooks_path = OsString::from("core.hooksPath=");
+        hooks_path.push(index.0.path());
+        checked_stdout(
+            index
+                .git(repo)
+                .arg("-c")
+                .arg(hooks_path)
+                .args([
+                    "-c",
+                    "hook.post-index-change.enabled=false",
+                    "read-tree",
+                    tree,
+                ])
+                .output(),
+        )?;
         Ok(index)
     }
 
