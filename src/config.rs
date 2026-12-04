@@ -220,24 +220,30 @@ impl Config {
     }
 }
 
-/// Resolves an absolute `path` through its last `..` component using the
-/// filesystem when possible, keeping later names as written.
-///
-/// The filesystem resolves `..` after following symlinks, so collapsing it
-/// lexically could name a different file.
+/// Preserve written symlink names while resolving each `..` to its filesystem
+/// parent. A missing directory in a virtual stdin path has only a lexical parent.
 fn resolve_parent_components(path: &Path) -> PathBuf {
-    let components = path.components().collect::<Vec<_>>();
-    let Some(last_parent) = components
-        .iter()
-        .rposition(|component| *component == Component::ParentDir)
-    else {
-        return push_normalized(PathBuf::new(), path);
-    };
-    let (resolved, written) = components.split_at(last_parent + 1);
-    push_normalized(
-        absolute_normalized_path(&resolved.iter().collect::<PathBuf>()),
-        &written.iter().collect::<PathBuf>(),
-    )
+    let mut written = PathBuf::new();
+    for component in path.components() {
+        if component != Component::ParentDir {
+            written.push(component.as_os_str());
+            continue;
+        }
+        let parent = fs::canonicalize(written.join(".."));
+        written.pop();
+        if let Ok(parent) = parent {
+            // A symlink followed by `..` can land elsewhere. Keep the deepest
+            // written prefix that still leads to this parent.
+            written = written
+                .ancestors()
+                .find_map(|prefix| {
+                    let resolved = fs::canonicalize(prefix).ok()?;
+                    Some(prefix.join(parent.strip_prefix(resolved).ok()?))
+                })
+                .unwrap_or(parent);
+        }
+    }
+    written
 }
 
 fn absolute_normalized_path(path: &Path) -> PathBuf {
