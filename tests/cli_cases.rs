@@ -292,7 +292,9 @@ fn flush(case: &mut Case, section: &str, body: &str) {
         "args" => case.args = value.to_owned(),
         "env" => case.env = serde_json::from_str(value).unwrap(),
         "stdin" => case.stdin = body.to_owned(),
+        "stdin-packets" => case.stdin = packet_stream(value),
         "stdout" => case.stdout = body.to_owned(),
+        "stdout-packets" => case.stdout = packet_stream(value),
         "stderr" => case.stderr = body.to_owned(),
         "status" => case.status = value.trim().parse().unwrap(),
         "git-fixture" => case.git_fixture = Some(serde_json::from_str(value).unwrap()),
@@ -306,4 +308,16 @@ fn flush(case: &mut Case, section: &str, body: &str) {
 
 fn split_args(input: &str) -> Vec<String> {
     input.split_whitespace().map(ToOwned::to_owned).collect()
+}
+
+fn packet_stream(json: &str) -> String {
+    use std::fmt::Write;
+    let mut stream = String::new();
+    for packet in serde_json::from_str::<Vec<Option<String>>>(json).unwrap() {
+        match packet {
+            Some(payload) => write!(stream, "{:04x}{payload}", payload.len() + 4).unwrap(),
+            None => stream.push_str("0000"),
+        }
+    }
+    stream
 }

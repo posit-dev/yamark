@@ -27,21 +27,24 @@ fn serve() -> io::Result<()> {
         return Err(io::Error::other("expected git-filter-client version 2"));
     }
     write_section(&mut output, &[b"git-filter-server\n", b"version=2\n"])?;
+    let clean = driver_command("filter.yamark-md.clean")?;
+    let smudge = driver_command("filter.yamark-md.smudge")?;
     let caps = read_section(&mut input)?;
     let accepted: Vec<_> = caps
         .iter()
         .map(Vec::as_slice)
-        .filter(|&cap| cap == b"capability=clean\n" || cap == b"capability=smudge\n")
+        .filter(|&cap| {
+            (cap == b"capability=clean\n" && clean.is_some())
+                || (cap == b"capability=smudge\n" && smudge.is_some())
+        })
         .collect();
     write_section(&mut output, &accepted)?;
 
-    let clean = driver_command("filter.yamark-md.clean")?;
-    let smudge = driver_command("filter.yamark-md.smudge")?;
     while !input.fill_buf()?.is_empty() {
         let fields = read_section(&mut input)?;
         let mut contents = Vec::new();
         while read_packet(&mut input, &mut contents)? {}
-        match filter_file(&fields, &contents, &clean, &smudge) {
+        match filter_file(&fields, &contents, clean.as_deref(), smudge.as_deref()) {
             Ok(bytes) => {
                 write_section(&mut output, &[b"status=success\n"])?;
                 for chunk in bytes.chunks(65516) {
@@ -62,8 +65,8 @@ fn serve() -> io::Result<()> {
 fn filter_file(
     fields: &[Vec<u8>],
     contents: &[u8],
-    clean: &str,
-    smudge: &str,
+    clean: Option<&str>,
+    smudge: Option<&str>,
 ) -> io::Result<Vec<u8>> {
     let field = |prefix: &[u8]| {
         fields.iter().find_map(|line| {
@@ -79,6 +82,7 @@ fn filter_file(
         Some(b"smudge") => (smudge, Some(field(b"treeish=").unwrap_or(b""))),
         _ => return Err(io::Error::other("unknown filter command")),
     };
+    let command = command.ok_or_else(|| io::Error::other("filter command is not configured"))?;
     let mut child = Command::new("git");
     // Git supplies the shell on every platform. Keep native path bytes
     // out of shell source and expand them as one quoted argument.
@@ -104,9 +108,20 @@ fn filter_file(
     Ok(result.stdout)
 }
 
-fn driver_command(key: &str) -> io::Result<String> {
-    let text = super::git_stdout(std::path::Path::new("."), ["config", "--get", key])
-        .map_err(io::Error::other)?;
+fn driver_command(key: &str) -> io::Result<Option<String>> {
+    let result = Command::new("git")
+        .args(["config", "--get", key])
+        .output()?;
+    if result.status.code() == Some(1) {
+        return Ok(None);
+    }
+    if !result.status.success() {
+        return Err(io::Error::other(String::from_utf8_lossy(&result.stderr)));
+    }
+    let text = String::from_utf8(result.stdout).map_err(io::Error::other)?;
+    if text == "\n" {
+        return Ok(None);
+    }
     let mut chars = text.trim_end_matches('\n').chars().peekable();
     let mut alias = String::from("alias.yamark-single-file=!");
     while let Some(ch) = chars.next() {
@@ -118,7 +133,7 @@ fn driver_command(key: &str) -> io::Result<String> {
             alias.push(ch);
         }
     }
-    Ok(alias)
+    Ok(Some(alias))
 }
 
 pub(super) fn native_path(bytes: &[u8]) -> io::Result<&OsStr> {
