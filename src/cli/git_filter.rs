@@ -370,7 +370,7 @@ fn adopt_git_filter_inner(
     configure_git_filter(repo_root, yamark, width)?;
     let patterns = git_filter_attribute_patterns(repo_root, paths)?;
     let added = append_missing_attribute_lines(attributes_path, &patterns)?;
-    let targets = tracked_yamark_filter_paths(repo_root)?;
+    let targets = tracked_yamark_filter_paths(repo_root, BlobSource::Index)?;
     if targets.is_empty() {
         return Err("no tracked Markdown files match filter=yamark-md".to_owned());
     }
@@ -406,7 +406,7 @@ fn join_git_filter(
     ensure_shared_yamark_attributes(&repo_root)?;
     configure_git_filter(&repo_root, yamark, width)?;
 
-    let targets = tracked_yamark_filter_paths(&repo_root)?;
+    let targets = tracked_yamark_filter_paths(&repo_root, BlobSource::Index)?;
     if targets.is_empty() {
         return Err("no tracked Markdown files match filter=yamark-md".to_owned());
     }
@@ -424,7 +424,7 @@ fn join_git_filter(
 fn check_git_filter(repo: Option<PathBuf>, width: usize) -> Result<String, String> {
     let (repo_root, _) = git_filter_repo_paths(repo)?;
     ensure_shared_yamark_attributes(&repo_root)?;
-    let targets = tracked_yamark_filter_paths(&repo_root)?;
+    let targets = tracked_yamark_filter_paths(&repo_root, BlobSource::Head)?;
     if targets.is_empty() {
         return Err("no tracked Markdown files match filter=yamark-md".to_owned());
     }
@@ -580,57 +580,66 @@ fn ensure_not_behind_upstream(repo_root: &Path) -> Result<(), String> {
 }
 
 fn ensure_shared_yamark_attributes(repo_root: &Path) -> Result<(), String> {
-    let attributes_path = repo_root.join(".gitattributes");
-    let attributes = fs::read_to_string(&attributes_path).map_err(|err| {
-        format!(
-            "{}: failed to read shared Git attributes: {err}",
-            attributes_path.display()
-        )
-    })?;
+    let attributes = git_stdout(repo_root, ["cat-file", "blob", "HEAD:.gitattributes"])?;
     if attributes.lines().any(line_has_yamark_filter_attribute) {
         Ok(())
     } else {
-        Err(format!(
-            "{} does not contain filter=yamark-md; run yamark git-filter adopt in the maintainer checkout first",
-            attributes_path.display()
-        ))
+        Err("HEAD:.gitattributes does not contain filter=yamark-md; run yamark git-filter adopt in the maintainer checkout first".to_owned())
     }
 }
 
-fn tracked_yamark_filter_paths(repo_root: &Path) -> Result<Vec<PathBuf>, String> {
+fn tracked_yamark_filter_paths(
+    repo_root: &Path,
+    source: BlobSource,
+) -> Result<Vec<PathBuf>, String> {
     // NUL records contain native filename bytes, not UTF-8 text or Git's
     // presentation quoting. Each check-attr response is path, name, then value.
-    let tracked = git_stdout_bytes(repo_root, ["ls-files", "--stage", "-z"])?;
-    let mut paths = Vec::new();
+    let index = match source {
+        BlobSource::Head => Some(process::TreeIndex::read_tree(repo_root, "HEAD")?),
+        BlobSource::Index => None,
+    };
+    let git = || match &index {
+        Some(snapshot) => snapshot.git(repo_root),
+        None => process::git_query(repo_root),
+    };
+    let tracked = process::checked_stdout(git().args(["ls-files", "--stage", "-z"]).output())?;
+    let mut names = Vec::new();
     for entry in tracked
         .split(|byte| *byte == 0)
         .filter(|entry| !entry.is_empty())
     {
-        // Only regular, stage-zero blobs belong in the worktree write set.
         let Some(blob) = process::regular_index_blob(entry)? else {
             continue;
         };
-        let path = PathBuf::from(
+        let path = Path::new(
             driver::native_path(blob.path)
                 .map_err(|err| format!("git path was not UTF-8: {err}"))?,
         );
-        if crate::core::document::FileKind::for_path(&path)
-            != crate::core::document::FileKind::Markdown
+        if crate::core::document::FileKind::for_path(path)
+            == crate::core::document::FileKind::Markdown
         {
-            continue;
+            names.extend_from_slice(blob.path);
+            names.push(0);
         }
-        let output = git_stdout_bytes(
-            repo_root,
-            [
-                OsString::from("check-attr"),
-                OsString::from("-z"),
-                OsString::from("filter"),
-                OsString::from("--"),
-                path.as_os_str().to_owned(),
-            ],
-        )?;
-        if output.split(|byte| *byte == 0).nth(2) == Some(b"yamark-md") {
-            paths.push(path);
+    }
+    let mut attr = git();
+    attr.arg("check-attr");
+    if index.is_some() {
+        attr.arg("--cached");
+    }
+    attr.args(["-z", "--stdin", "filter"])
+        .stderr(std::process::Stdio::piped());
+    let output = process::checked_stdout(driver::run_with_input(&mut attr, &names))?;
+    let mut fields = output.split(|&byte| byte == 0);
+    let mut paths = Vec::new();
+    while let Some(name) = fields.next().filter(|name| !name.is_empty()) {
+        let (Some(b"filter"), Some(value)) = (fields.next(), fields.next()) else {
+            return Err("invalid git check-attr record".to_owned());
+        };
+        if value == b"yamark-md" {
+            paths.push(PathBuf::from(
+                driver::native_path(name).map_err(|err| err.to_string())?,
+            ));
         }
     }
     Ok(paths)

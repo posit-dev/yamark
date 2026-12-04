@@ -121,7 +121,9 @@ contract:
 yamark git-filter check
 ```
 
-It fails if any tracked Markdown file selected by `.gitattributes` violates:
+It checks the regular Markdown files in `HEAD`, using the committed versions of
+`.gitattributes` and `yamark.toml`. Staged edits, removals, and replacements do
+not change what the command checks. It fails if any selected file violates:
 
 ```text
 clean(smudge(blob)) == blob

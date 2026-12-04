@@ -253,6 +253,17 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
         }
     }
     git(&["commit", "-q", "-m", "fixture"]);
+    if let Some(commands) = fixture.get("git-after-commit") {
+        for args in commands.as_array().unwrap() {
+            let args: Vec<&str> = args
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|arg| arg.as_str().unwrap())
+                .collect();
+            git(&args);
+        }
+    }
     if fixture["setup-filter"].as_bool() == Some(true) {
         Command::cargo_bin("yamark")
             .unwrap()

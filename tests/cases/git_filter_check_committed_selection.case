@@ -1,0 +1,24 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {
+    ".gitattributes": "*.md filter=yamark-md\n",
+    "staged-attributes": "good.md filter=yamark-md\n",
+    "bad.md": "#    Bad\n",
+    "good.md": "# Good\n",
+    "other.md": "#    Also bad\n"
+  },
+  "git-after-commit": [
+    ["rm", "--cached", "--", "bad.md"],
+    ["mv", "-f", "staged-attributes", ".gitattributes"]
+  ]
+}
+-- args
+git-filter check
+-- stdin
+-- stdout
+-- stderr
+error: bad.md: roundtrip failure: clean(smudge(blob)) != blob
+other.md: roundtrip failure: clean(smudge(blob)) != blob
+-- status
+1
