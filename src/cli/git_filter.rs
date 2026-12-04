@@ -151,27 +151,28 @@ pub(super) enum GitFilterCommand {
 
 pub(super) fn run(command: GitFilterCommand) -> ExitCode {
     match command {
-        GitFilterCommand::Clean { stdin_filename } => {
-            run_git_filter(stdin_filename, MarkdownWrap::Sentence, None)
-        }
+        GitFilterCommand::Clean { stdin_filename } => run_git_filter(
+            stdin_filename,
+            MarkdownWrap::Sentence,
+            FilterSource::Worktree,
+        ),
         GitFilterCommand::Smudge {
             stdin_filename,
             markdown_wrap_at_column,
             source_tree,
         } => {
-            if source_tree.is_none() && env::var_os(driver::UNVERIFIED_SOURCE_ENV).is_some() {
-                return match io::copy(&mut io::stdin().lock(), &mut io::stdout().lock()) {
-                    Ok(_) => ExitCode::SUCCESS,
-                    Err(err) => {
-                        eprintln!("{}:1:1: error: {err}", stdin_filename.display());
-                        ExitCode::FAILURE
-                    }
-                };
-            }
+            let source = match source_tree {
+                Some(tree) => FilterSource::Checkout(tree),
+                None if env::var_os(driver::UNVERIFIED_SOURCE_ENV).is_some() => {
+                    FilterSource::Unverified
+                }
+                None => env::var(driver::SOURCE_TREE_ENV)
+                    .map_or(FilterSource::Worktree, FilterSource::Checkout),
+            };
             run_git_filter(
                 stdin_filename,
                 MarkdownWrap::Column(markdown_wrap_at_column),
-                source_tree.or_else(|| env::var(driver::SOURCE_TREE_ENV).ok()),
+                source,
             )
         }
         GitFilterCommand::Process => driver::run(),
@@ -212,7 +213,13 @@ fn filter_options(wrap: MarkdownWrap) -> FormatOptions {
     }
 }
 
-fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source_tree: Option<String>) -> ExitCode {
+enum FilterSource {
+    Worktree,
+    Checkout(String),
+    Unverified,
+}
+
+fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> ExitCode {
     if crate::core::document::FileKind::for_path(&path) != crate::core::document::FileKind::Markdown
     {
         eprintln!("{}:1:1: error: unsupported Git filter path", path.display());
@@ -220,9 +227,12 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source_tree: Option<String>
     }
     run_stdin(
         path,
-        |path| match source_tree {
-            Some(tree) => checkout::config_for_path(Path::new("."), &tree, path),
-            None => load_config_for_formatted_path(path, None),
+        |path| match source {
+            FilterSource::Worktree => load_config_for_formatted_path(path, None).map(Some),
+            FilterSource::Checkout(tree) => {
+                checkout::config_for_path(Path::new("."), &tree, path).map(Some)
+            }
+            FilterSource::Unverified => Ok(None),
         },
         filter_options(wrap),
         FormatExecutionOptions {

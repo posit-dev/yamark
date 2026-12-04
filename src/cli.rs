@@ -365,7 +365,7 @@ fn run_format(
     if let Some(path) = stdin_file_path {
         return run_stdin(
             path,
-            |path| load_config_for_formatted_path(path, config.as_deref()),
+            |path| load_config_for_formatted_path(path, config.as_deref()).map(Some),
             options,
             execution,
         );
@@ -423,7 +423,7 @@ fn run_format(
 
 fn run_stdin(
     path: PathBuf,
-    load_config: impl FnOnce(&Path) -> crate::diagnostic::Result<crate::config::Config>,
+    load_config: impl FnOnce(&Path) -> crate::diagnostic::Result<Option<crate::config::Config>>,
     options: FormatOptions,
     execution: FormatExecutionOptions,
 ) -> ExitCode {
@@ -435,7 +435,9 @@ fn run_stdin(
         }
     };
     let config = match load_config(&path) {
-        Ok(config) => config,
+        Ok(Some(config)) => config,
+        // Git could not identify the configuration that belongs to these bytes.
+        Ok(None) => return write_stdout(&path, &input),
         Err(err) => {
             eprintln!("{}", err.diagnostic.render());
             return ExitCode::from(1);
