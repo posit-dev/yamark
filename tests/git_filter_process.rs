@@ -4,6 +4,9 @@ use std::path::Path;
 use assert_cmd::Command;
 use tempfile::tempdir;
 
+#[path = "support/symlink.rs"]
+mod symlink;
+
 #[test]
 fn default_filters_reuse_configuration_for_files_in_one_directory() {
     let repo = tempdir().unwrap();
@@ -30,16 +33,19 @@ fn default_filters_reuse_configuration_for_files_in_one_directory() {
         .assert()
         .success();
 
-    let trace_dir = tempdir().unwrap();
-    let checkout = |files: &[&str], trace: &Path| {
-        for name in files {
-            fs::remove_file(root.join(name)).unwrap();
-        }
-        Command::new("git")
+    let exe = Path::new(env!("CARGO_BIN_EXE_yamark"));
+    let git_starts = |command: &mut Command, bin_directory: &Path| {
+        let trace_dir = tempdir().unwrap();
+        let trace = trace_dir.path().join("events.jsonl");
+        let inherited = std::env::var_os("PATH").unwrap();
+        let path = std::env::join_paths(
+            std::iter::once(bin_directory.to_owned()).chain(std::env::split_paths(&inherited)),
+        )
+        .unwrap();
+        command
             .current_dir(root)
-            .env("GIT_TRACE2_EVENT", trace)
-            .args(["checkout-index", "--"])
-            .args(files)
+            .env("GIT_TRACE2_EVENT", &trace)
+            .env("PATH", path)
             .assert()
             .success();
         fs::read_to_string(trace)
@@ -49,13 +55,58 @@ fn default_filters_reuse_configuration_for_files_in_one_directory() {
             .filter(|event| event["event"] == "start")
             .count()
     };
-    let single = checkout(&names[..1], &trace_dir.path().join("single.jsonl"));
-    let multiple = checkout(&names, &trace_dir.path().join("multiple.jsonl"));
-    assert!(single > 0);
-    assert_eq!(
-        multiple, single,
-        "extra Git processes for files sharing a config"
-    );
+    let checkout = |files: &[&str], bin: &Path| {
+        for name in files {
+            fs::remove_file(root.join(name)).unwrap();
+        }
+        git_starts(
+            Command::new("git")
+                .args(["checkout-index", "--"])
+                .args(files),
+            bin,
+        )
+    };
+    let hash = |files: &[&str], bin: &Path| {
+        git_starts(
+            Command::new("git")
+                .args(["hash-object", "--stdin-paths"])
+                .write_stdin(format!("{}\n", files.join("\n"))),
+            bin,
+        )
+    };
+    let assert_reuse = |bin: &Path| {
+        let single = checkout(&names[..1], bin);
+        let multiple = checkout(&names, bin);
+        assert!(single > 0);
+        assert_eq!(
+            multiple, single,
+            "extra Git processes for files sharing a config"
+        );
+        assert_eq!(
+            hash(&names, bin),
+            hash(&names[..1], bin),
+            "extra Git processes for clean"
+        );
+    };
+    assert_reuse(exe.parent().unwrap());
+    git(&[
+        "config",
+        "filter.yamark-md.clean",
+        "yamark git-filter clean --stdin-filename %f",
+    ]);
+    git(&[
+        "config",
+        "filter.yamark-md.smudge",
+        "yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72",
+    ]);
+    assert_reuse(exe.parent().unwrap());
+    let links = tempfile::Builder::new()
+        .prefix("yamark bin ")
+        .tempdir()
+        .unwrap();
+    if symlink::make_symlink(exe, &links.path().join(exe.file_name().unwrap())) {
+        assert_reuse(links.path());
+    }
     for name in names {
         let expected = if name == "two.md" {
             "First sentence.\nSecond sentence?\n"
@@ -64,6 +115,18 @@ fn default_filters_reuse_configuration_for_files_in_one_directory() {
         };
         assert_eq!(fs::read_to_string(root.join(name)).unwrap(), expected);
     }
+
+    // The same command spelling can resolve to a local wrapper.
+    let alternate = tempdir().unwrap();
+    let wrapper = alternate.path().join("yamark");
+    fs::write(&wrapper, "#!/bin/sh\nprintf 'Separate driver\\n'\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    checkout(&names[..1], alternate.path());
+    assert_eq!(fs::read(root.join("one.md")).unwrap(), b"Separate driver\n");
 }
 
 #[test]
