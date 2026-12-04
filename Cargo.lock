@@ -799,6 +799,7 @@ dependencies = [
  "ignore",
  "json-five",
  "jsonc-parser",
+ "libc",
  "memchr",
  "num-bigint",
  "serde_json",
@@ -807,6 +808,8 @@ dependencies = [
  "toml",
  "unicode-general-category",
  "unicode-width",
+ "winapi-util",
+ "windows-sys",
 ]
 
 [[package]]

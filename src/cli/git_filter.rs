@@ -4,6 +4,7 @@ mod attributes;
 mod checkout;
 mod driver;
 mod process;
+mod worktree;
 
 use std::env;
 use std::ffi::OsString;
@@ -409,8 +410,7 @@ fn adopt_git_filter_inner(
     )?;
     run_git_with_paths(repo_root, &["add", "--renormalize", "--"], &targets)?;
     verify_index_roundtrip(repo_root, &targets, width)?;
-    write_smudged_worktree(repo_root, &targets)?;
-    ensure_no_unstaged_changes(repo_root)?;
+    worktree::Checkout::Adopt.install(repo_root, &targets)?;
 
     Ok(format!(
         "Adopted yamark Git filter in {}\nUpdated .gitattributes with {added} new attribute pattern(s)\nStaged .gitattributes and {} normalized Markdown file(s).\n\nReview and commit with:\n  git diff --cached\n  git commit -m \"Normalize Markdown with yamark Git filter\"",
@@ -435,8 +435,7 @@ fn join_git_filter(
         return Err("no tracked Markdown files match filter=yamark-md".to_owned());
     }
     verify_head_roundtrip(&repo_root, &targets, width)?;
-    write_smudged_worktree(&repo_root, &targets)?;
-    ensure_clean_worktree(&repo_root)?;
+    worktree::Checkout::Join.install(&repo_root, &targets)?;
 
     Ok(format!(
         "Joined yamark Git filter in {}\nConfigured local filter driver and checked {} committed Markdown file(s).",
@@ -726,63 +725,6 @@ fn verify_roundtrip(
     }
 }
 
-fn write_smudged_worktree(repo_root: &Path, paths: &[PathBuf]) -> Result<(), String> {
-    // Even --force can skip stat-clean files. Check out all targets to a fresh
-    // prefix so Git applies its conversions and leaves originals intact if
-    // one of the filters fails.
-    let converted = process::private_tempdir().map_err(|err| err.to_string())?;
-    let mut prefix = OsString::from("--prefix=");
-    prefix.push(converted.path());
-    prefix.push("/");
-    let mut names = Vec::new();
-    for path in paths {
-        names.extend_from_slice(path.as_os_str().as_encoded_bytes());
-        names.push(0);
-    }
-    let checkout = |option: OsString| {
-        let mut git = process::git_query(repo_root);
-        git.arg("checkout-index")
-            .arg(option)
-            .args(["--force", "-z", "--stdin"])
-            .stderr(std::process::Stdio::piped());
-        process::checked_stdout(driver::run_with_input(&mut git, &names))
-    };
-    checkout(prefix)?;
-
-    let install = || {
-        paths.iter().try_for_each(|path| {
-            let target = repo_root.join(path);
-            replace_with_checkout_file(&converted.path().join(path), &target).map_err(|err| {
-                format!(
-                    "{}: failed to install smudged file: {err}",
-                    target.display()
-                )
-            })
-        })
-    };
-    install()?;
-    // Refresh the real index as part of checkout so CRLF files also acquire
-    // their correct worktree stat data.
-    if let Err(error) = checkout(OsString::from("--index")) {
-        // Git can unlink a path before reporting a failed smudge. Restore the
-        // entire known-good batch, including paths already visited by Git.
-        install()
-            .map_err(|restore| format!("{error}\nFailed to restore converted files: {restore}"))?;
-        return Err(error);
-    }
-    Ok(())
-}
-
-/// Install the complete regular file without writing through a link. Stage
-/// the replacement beside its target, which can be on a different filesystem.
-fn replace_with_checkout_file(source: &Path, target: &Path) -> io::Result<()> {
-    let pending =
-        tempfile::NamedTempFile::new_in(target.parent().expect("tracked file has a parent"))?;
-    fs::copy(source, pending.path())?;
-    pending.persist(target)?;
-    Ok(())
-}
-
 fn git_blob(repo_root: &Path, source: BlobSource, path: &Path) -> Result<String, String> {
     git_stdout(repo_root, [OsString::from("show"), source.spec(path)])
 }
@@ -833,23 +775,8 @@ fn rollback_adopt(
     previous_attributes: Option<String>,
 ) -> Result<(), String> {
     let mut errors = Vec::new();
-    for args in [
-        vec![
-            OsString::from("reset"),
-            OsString::from("-q"),
-            OsString::from("--mixed"),
-            OsString::from("HEAD"),
-        ],
-        vec![
-            OsString::from("checkout"),
-            OsString::from("-q"),
-            OsString::from("--"),
-            OsString::from("."),
-        ],
-    ] {
-        if let Err(err) = run_git_os(repo_root, &args) {
-            errors.push(err);
-        }
+    if let Err(err) = git_stdout(repo_root, ["reset", "-q", "--mixed", "HEAD"]) {
+        errors.push(err);
     }
     if let Err(err) = restore_optional_file(attributes_path, previous_attributes) {
         errors.push(err);
