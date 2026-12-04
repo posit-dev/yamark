@@ -8,7 +8,6 @@ use std::process::{Command, ExitCode, Stdio};
 
 use super::checkout::CheckoutConfigs;
 use crate::core::document::{FileKind, MarkdownWrap};
-use crate::workspace::load_config_for_formatted_path;
 
 pub(super) const SOURCE_BLOB_ENV: &str = "YAMARK_GIT_FILTER_SOURCE_BLOB";
 pub(super) const SOURCE_TREE_ENV: &str = "YAMARK_GIT_FILTER_SOURCE_TREE";
@@ -127,7 +126,7 @@ fn filter_file(
             let config = match tree {
                 Some("") => configs.for_staged_blob(Path::new("."), path, field(b"blob=")),
                 Some(tree) => configs.for_path(Path::new("."), tree, path),
-                None => load_config_for_formatted_path(path, None).map(Some),
+                None => super::worktree_config(path, Some(&std::env::current_dir()?)).map(Some),
             }
             .map_err(io::Error::other)?;
             let Some(config) = config else {

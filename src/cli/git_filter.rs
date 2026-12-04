@@ -15,11 +15,9 @@ use std::process::{Command as ProcessCommand, ExitCode};
 use clap::Subcommand;
 
 use super::{parse_positive_usize, run_stdin};
-use crate::config::Config;
+use crate::config::{Config, discover_config_within};
 use crate::core::document::{FormatOptions, MarkdownWrap};
-use crate::workspace::{
-    FormatExecutionOptions, format_source_with_config, load_config_for_formatted_path,
-};
+use crate::workspace::{FormatExecutionOptions, format_source_with_config};
 use attributes::{
     append_missing_attribute_lines, count_yamark_filter_attribute_lines,
     git_filter_attribute_patterns, line_has_yamark_filter_attribute,
@@ -236,7 +234,17 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
                 path,
                 blob.as_ref().map(String::as_bytes),
             ),
-            FilterSource::Worktree => load_config_for_formatted_path(path, None).map(Some),
+            FilterSource::Worktree => {
+                // Direct invocations may start in a subdirectory, or outside Git.
+                let cwd = env::current_dir()
+                    .map_err(|err| crate::diagnostic::YamarkError::new(err.to_string()))?;
+                let cdup = git_stdout(Path::new("."), ["rev-parse", "--show-cdup"]).ok();
+                let root = cdup.as_ref().and_then(|up| {
+                    cwd.ancestors()
+                        .nth(Path::new(up.trim_end()).components().count())
+                });
+                worktree_config(path, root).map(Some)
+            }
         },
         filter_options(wrap),
         FormatExecutionOptions {
@@ -244,6 +252,15 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
             ..FormatExecutionOptions::default()
         },
     )
+}
+
+fn worktree_config(path: &Path, root: Option<&Path>) -> crate::diagnostic::Result<Config> {
+    match discover_config_within(path, root) {
+        Some(candidate) => {
+            Config::from_path(&candidate).map(|config| config.for_formatted_path(path))
+        }
+        None => Ok(Config::default()),
+    }
 }
 
 fn run_git_filter_adopt(
