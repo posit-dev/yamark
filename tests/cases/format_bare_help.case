@@ -1,6 +1,6 @@
 -- git-fixture
 {
-  "config": {"core.autocrlf": "false"},
+  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
   "files": {
     ".gitignore": "!/docs/\n!/docs/input.md\n",
     "docs/input.md": "#   Title\n"
