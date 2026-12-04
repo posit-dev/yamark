@@ -122,15 +122,24 @@ fn driver_command(key: &str) -> io::Result<Option<String>> {
     if text == "\n" {
         return Ok(None);
     }
-    let mut chars = text.trim_end_matches('\n').chars().peekable();
+    let mut template = text.trim_end_matches('\n');
     let mut alias = String::from("alias.yamark-single-file=!");
-    while let Some(ch) = chars.next() {
-        if ch == '%' && chars.next_if_eq(&'f').is_some() {
+    // Keep path bytes in the environment. A filter may already surround its
+    // standalone %f with single quotes; replace the entire word in that case.
+    while !template.is_empty() {
+        if let Some(rest) = template
+            .strip_prefix("'%f'")
+            .or_else(|| template.strip_prefix("%f"))
+        {
             alias.push_str("\"$YAMARK_GIT_FILTER_PATH\"");
-        } else if ch == '%' && chars.next_if_eq(&'%').is_some() {
+            template = rest;
+        } else if let Some(rest) = template.strip_prefix("%%") {
             alias.push('%');
+            template = rest;
         } else {
+            let ch = template.chars().next().expect("nonempty template");
             alias.push(ch);
+            template = &template[ch.len_utf8()..];
         }
     }
     Ok(Some(alias))
