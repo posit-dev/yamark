@@ -158,11 +158,22 @@ pub(super) fn run(command: GitFilterCommand) -> ExitCode {
             stdin_filename,
             markdown_wrap_at_column,
             source_tree,
-        } => run_git_filter(
-            stdin_filename,
-            MarkdownWrap::Column(markdown_wrap_at_column),
-            source_tree.or_else(|| env::var(driver::SOURCE_TREE_ENV).ok()),
-        ),
+        } => {
+            if source_tree.is_none() && env::var_os(driver::UNVERIFIED_SOURCE_ENV).is_some() {
+                return match io::copy(&mut io::stdin().lock(), &mut io::stdout().lock()) {
+                    Ok(_) => ExitCode::SUCCESS,
+                    Err(err) => {
+                        eprintln!("{}:1:1: error: {err}", stdin_filename.display());
+                        ExitCode::FAILURE
+                    }
+                };
+            }
+            run_git_filter(
+                stdin_filename,
+                MarkdownWrap::Column(markdown_wrap_at_column),
+                source_tree.or_else(|| env::var(driver::SOURCE_TREE_ENV).ok()),
+            )
+        }
         GitFilterCommand::Process => driver::run(),
         GitFilterCommand::Adopt {
             repo,

@@ -12,6 +12,7 @@ use super::checkout::{CheckoutConfigs, IndexSnapshot};
 use crate::config::{Config, discover_config_path};
 use crate::core::document::{FileKind, MarkdownWrap};
 
+pub(super) const UNVERIFIED_SOURCE_ENV: &str = "YAMARK_GIT_FILTER_UNVERIFIED_SOURCE";
 pub(super) const SOURCE_TREE_ENV: &str = "YAMARK_GIT_FILTER_SOURCE_TREE";
 
 pub(super) fn run() -> ExitCode {
@@ -166,6 +167,10 @@ fn filter_file(
         .map(std::str::from_utf8)
         .transpose()
         .map_err(io::Error::other)?;
+    let unverified_source = tree == Some("")
+        && !configs
+            .index_matches(path, field(b"blob="))
+            .map_err(io::Error::other)?;
     let command = match command {
         Driver::Yamark(wrap) => {
             if FileKind::for_path(path) != FileKind::Markdown {
@@ -174,11 +179,7 @@ fn filter_file(
                     path.display()
                 )));
             }
-            if tree == Some("")
-                && !configs
-                    .index_matches(path, field(b"blob="))
-                    .map_err(io::Error::other)?
-            {
+            if unverified_source {
                 return Ok(contents);
             }
             let config = configs.for_path(path, tree).map_err(io::Error::other)?;
@@ -202,7 +203,13 @@ fn filter_file(
         .arg(command)
         .arg("yamark-single-file")
         .env("YAMARK_GIT_FILTER_PATH", path)
-        .env_remove(SOURCE_TREE_ENV);
+        .env_remove(SOURCE_TREE_ENV)
+        .env_remove(UNVERIFIED_SOURCE_ENV);
+    // A custom command may delegate to Yamark. Give it the same checkout
+    // context as the in-process driver while still running the custom command.
+    if unverified_source {
+        child.env(UNVERIFIED_SOURCE_ENV, "1");
+    }
     if let Some(tree) = tree {
         child.env(SOURCE_TREE_ENV, tree);
     }
