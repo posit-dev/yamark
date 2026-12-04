@@ -211,6 +211,7 @@ fn git_filter_adopts_a_repository_with_an_excluded_non_utf8_file() {
     // checkout-index supplies a blob without a source tree. Select its staged
     // config even while both files are absent from the working directory.
     fs::remove_file(copy.path().join("NEWS.md")).unwrap();
+    fs::remove_file(copy.path().join("post.md")).unwrap();
     fs::remove_file(copy.path().join("yamark.toml")).unwrap();
     Command::cargo_bin("yamark")
         .unwrap()
@@ -226,9 +227,14 @@ fn git_filter_adopts_a_repository_with_an_excluded_non_utf8_file() {
         "checkout-index",
         "--",
         "NEWS.md",
+        "post.md",
         "yamark.toml",
     ]);
     assert_eq!(fs::read(copy.path().join("NEWS.md")).unwrap(), utf16);
+    assert_eq!(
+        fs::read(copy.path().join("post.md")).unwrap(),
+        b"First sentence. Second sentence?\n"
+    );
 
     Command::cargo_bin("yamark")
         .unwrap()
@@ -337,6 +343,61 @@ fn restores_under_pathspec_flags_use_literal_filter_config_paths() {
         git(&[flag, "restore", "--source=HEAD", "--worktree", "--", "."]);
         assert_eq!(fs::read(&path).unwrap(), original, "{flag}");
     }
+}
+
+#[test]
+fn non_fast_forward_merge_preserves_newly_excluded_bytes() {
+    check_incoming_exclusion(&["merge", "--no-ff", "--no-edit", "incoming"]);
+}
+
+#[test]
+fn cherry_pick_preserves_newly_excluded_bytes() {
+    check_incoming_exclusion(&["cherry-pick", "incoming"]);
+}
+
+fn check_incoming_exclusion(integrate: &[&str]) {
+    let dir = tempdir().unwrap();
+    let repo = dir.path();
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .current_dir(repo)
+            .args(args)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone()
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Git Filter Test"]);
+    git(&["config", "user.email", "git-filter@example.test"]);
+    git(&["config", "commit.gpgSign", "false"]);
+    git(&["config", "core.autocrlf", "false"]);
+    fs::write(repo.join("doc.md"), "# Base\n").unwrap();
+    git(&["add", "doc.md"]);
+    git(&["commit", "-qm", "base"]);
+    Command::cargo_bin("yamark")
+        .unwrap()
+        .current_dir(repo)
+        .args(["git-filter", "setup"])
+        .assert()
+        .success();
+    git(&["branch", "local"]);
+    git(&["checkout", "-qb", "incoming"]);
+    let incoming = b"#   Leave this heading alone\n";
+    fs::write(repo.join("yamark.toml"), "[format]\nexclude = ['doc.md']\n").unwrap();
+    fs::write(repo.join("doc.md"), incoming).unwrap();
+    git(&["add", "doc.md", "yamark.toml"]);
+    git(&["commit", "-qm", "exclude doc"]);
+    assert_eq!(git(&["show", "HEAD:doc.md"]), incoming);
+    git(&["checkout", "-q", "local"]);
+    fs::write(repo.join("other.txt"), "unrelated\n").unwrap();
+    git(&["add", "other.txt"]);
+    git(&["commit", "-qm", "diverge"]);
+
+    git(integrate);
+    assert_eq!(fs::read(repo.join("doc.md")).unwrap(), incoming);
+    assert_eq!(git(&["status", "--porcelain"]), b"");
 }
 
 #[test]
