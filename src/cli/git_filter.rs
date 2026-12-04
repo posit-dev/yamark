@@ -724,18 +724,27 @@ fn write_smudged_worktree(repo_root: &Path, paths: &[PathBuf]) -> Result<(), Str
     };
     checkout(prefix)?;
 
-    for path in paths {
-        let target = repo_root.join(path);
-        replace_with_checkout_file(&converted.path().join(path), &target).map_err(|err| {
-            format!(
-                "{}: failed to install smudged file: {err}",
-                target.display()
-            )
-        })?;
-    }
+    let install = || {
+        paths.iter().try_for_each(|path| {
+            let target = repo_root.join(path);
+            replace_with_checkout_file(&converted.path().join(path), &target).map_err(|err| {
+                format!(
+                    "{}: failed to install smudged file: {err}",
+                    target.display()
+                )
+            })
+        })
+    };
+    install()?;
     // Refresh the real index as part of checkout so CRLF files also acquire
     // their correct worktree stat data.
-    checkout(OsString::from("--index"))?;
+    if let Err(error) = checkout(OsString::from("--index")) {
+        // Git can unlink a path before reporting a failed smudge. Restore the
+        // entire known-good batch, including paths already visited by Git.
+        install()
+            .map_err(|restore| format!("{error}\nFailed to restore converted files: {restore}"))?;
+        return Err(error);
+    }
     Ok(())
 }
 
