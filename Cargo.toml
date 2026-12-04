@@ -26,6 +26,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4.6.6", features = ["derive"] }
+gix-glob = "0.30.0"
 ignore = "0.4.33"
 json-five = { version = "=0.3.1", default-features = false }
 jsonc-parser = { version = "0.33.2", default-features = false }

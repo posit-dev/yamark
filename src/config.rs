@@ -2,9 +2,10 @@ use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
 
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
+mod exclude;
+
+pub use exclude::ExcludePatterns;
 
 use crate::core::directives::TemplateDelimiter;
 use crate::core::document::{AbbreviationOverrides, MarkdownTableWidths, MarkdownWrap};
@@ -41,11 +42,6 @@ pub struct FormatConfig {
     pub abbreviations: AbbreviationOverrides,
     pub exclude: Option<ExcludePatterns>,
 }
-
-/// Exclusion patterns parsed from `[format] exclude` and matched relative to
-/// the config directory.
-#[derive(Debug, Clone)]
-pub struct ExcludePatterns(Arc<Gitignore>);
 
 #[derive(Debug, Clone)]
 pub struct PathConfig {
@@ -167,20 +163,13 @@ impl Config {
     /// Whether `[format] exclude` matches `path`. Patterns are relative to the
     /// config directory, so they never match a path outside it.
     pub fn excludes(&self, path: &Path) -> bool {
-        let Some(ExcludePatterns(exclude)) = &self.format.exclude else {
+        let Some(exclude) = &self.format.exclude else {
             return false;
         };
         let Some(relative) = self.written_path_below_config_dir(path) else {
             return false;
         };
-        // As in Git, a `!` pattern cannot re-include a file below an excluded
-        // directory. Check ancestors before matching the file itself.
-        relative
-            .ancestors()
-            .skip(1)
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .any(|dir| exclude.matched(dir, true).is_ignore())
-            || exclude.matched(&relative, false).is_ignore()
+        exclude.excludes(&relative)
     }
 
     /// Returns the path below the config directory, or `None` outside it.
@@ -407,89 +396,9 @@ fn apply_format_layer(value: &toml::Value, format: &mut FormatConfig) -> Result<
         format.abbreviations = parse_abbreviations(value)?;
     }
     if let Some(value) = table.get("exclude") {
-        format.exclude = Some(ExcludePatterns(Arc::new(parse_exclude(value)?)));
+        format.exclude = Some(ExcludePatterns::parse(value)?);
     }
     Ok(())
-}
-
-fn parse_exclude(value: &toml::Value) -> Result<Gitignore> {
-    let patterns = value
-        .as_array()
-        .and_then(|patterns| {
-            patterns
-                .iter()
-                .map(toml::Value::as_str)
-                .collect::<Option<Vec<_>>>()
-        })
-        .ok_or_else(|| YamarkError::new("format.exclude must be an array of strings"))?;
-    // The empty root matches patterns against paths that are already relative
-    // to the config directory, which is unknown while parsing TOML text.
-    let mut builder = GitignoreBuilder::new("");
-    for pattern in patterns {
-        builder
-            .add_line(None, &gitignore_pattern(pattern)?)
-            .map_err(|err| YamarkError::new(format!("format.exclude: {err}")))?;
-    }
-    builder
-        .build()
-        .map_err(|err| YamarkError::new(format!("format.exclude: {err}")))
-}
-
-/// Adapt Git's literal braces and diagnose named classes the glob matcher
-/// would silently interpret as ordinary bracket expressions.
-fn gitignore_pattern(pattern: &str) -> Result<String> {
-    if pattern.starts_with('#') {
-        return Ok(pattern.to_owned());
-    }
-    let mut out = String::with_capacity(pattern.len());
-    let mut chars = pattern.chars();
-    let mut may_have_class = true;
-    while let Some(c) = chars.next() {
-        if matches!(c, '{' | '}') {
-            out.push('\\');
-        }
-        out.push(c);
-        match c {
-            '\\' => out.extend(chars.next()),
-            '[' if may_have_class => {
-                // Braces inside a character class already match literally.
-                // A leading ']' (after optional negation) is a class member.
-                let rest = chars.as_str();
-                let members = rest.strip_prefix(['!', '^']).unwrap_or(rest);
-                let members = members.strip_prefix(']').unwrap_or(members);
-                let mut scan = members.chars();
-                let end = loop {
-                    match scan.next() {
-                        Some(']') => break Some(scan.as_str()),
-                        Some('\\') => {
-                            scan.next();
-                        }
-                        Some('[') => {
-                            if let Some(name) = scan.as_str().strip_prefix(':')
-                                && let Some((name, _)) = name.split_once(":]")
-                                && !name.is_empty()
-                                && name.bytes().all(|b| b.is_ascii_alphabetic())
-                            {
-                                return Err(YamarkError::new(format!(
-                                    "format.exclude: POSIX character class [:{name}:] is unsupported in '{pattern}'"
-                                )));
-                            }
-                        }
-                        Some(_) => {}
-                        None => break None,
-                    }
-                };
-                if let Some(after) = end {
-                    out.push_str(&rest[..rest.len() - after.len()]);
-                    chars = after.chars();
-                } else {
-                    may_have_class = false;
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(out)
 }
 
 fn parse_abbreviations(value: &toml::Value) -> Result<AbbreviationOverrides> {
