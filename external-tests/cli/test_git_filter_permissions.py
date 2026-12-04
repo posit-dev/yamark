@@ -29,6 +29,10 @@ def test_filter_uses_private_scratch_directory(
 import os, sys
 from pathlib import Path
 
+# Git before 2.40 reads committed attributes from a private index.
+if 'check-attr' in sys.argv and '-h' in sys.argv:
+    print('usage: git check-attr [--cached] [--stdin]', file=sys.stderr)
+    sys.exit(129)
 if 'read-tree' in sys.argv and 'GIT_INDEX_FILE' in os.environ:
     directory = Path(os.environ['GIT_INDEX_FILE']).parent
     print('read-tree', oct(directory.stat().st_mode & 0o777), file=open(os.environ['MODE_LOG'], 'a'))
