@@ -347,11 +347,16 @@ def test_git_filter_join_installs_local_config_and_keeps_checkout_clean(
         ).encode("utf-8")
 
 
-@pytest.mark.parametrize("direction", ["clean", "smudge"])
-def test_persistent_git_filter_observes_config_changes(tmp_path: Path, direction: str) -> None:
+@pytest.mark.parametrize(
+    ("direction", "skip_hash"), [("clean", False), ("smudge", False), ("smudge", True)]
+)
+def test_persistent_git_filter_observes_config_changes(
+    tmp_path: Path, direction: str, skip_hash: bool,
+) -> None:
     repo = tmp_path
     init_repo(repo)
     run_git(repo, "config", "core.autocrlf", "false")
+    run_git(repo, "config", "index.skipHash", str(skip_hash).lower())
     original = b"#   Keep\n"
     formatted = b"# Keep\n"
     (repo / "doc.md").write_bytes(original)

@@ -1,7 +1,8 @@
 -- git-fixture
 {
   "config": {
-    "core.autocrlf": "false"
+    "core.autocrlf": "false",
+    "index.skipHash": "true"
   },
   "files": {
     "also.md": "#   Keep\n",
