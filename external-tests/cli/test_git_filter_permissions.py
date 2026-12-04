@@ -22,6 +22,13 @@ def test_filter_uses_private_scratch_directory(
     (repo / "doc.md").write_bytes(b"# Fixture\n")
     run_git(repo, "add", ".")
     run_git(repo, "commit", "-qm", "fixture")
+    if action == "check":
+        hooks = repo / "hooks"
+        hooks.mkdir()
+        hook = hooks / "post-index-change"
+        hook.write_text("#!/bin/sh\necho changed >>index-events\n")
+        hook.chmod(0o700)
+        run_git(repo, "config", "core.hooksPath", "hooks")
     # Observe the directory at the Git invocation that will populate it.
     program = tmp_path / "git"
     program.write_text(
@@ -57,6 +64,8 @@ os.execv(os.environ['REAL_GIT'], [os.environ['REAL_GIT'], *sys.argv[1:]])
              "PATH": os.pathsep.join([str(tmp_path), os.environ["PATH"]])},
     )
     assert log.read_text().splitlines() == [f"{operation} 0o700"]
+    if action == "check":
+        assert not (repo / "index-events").exists()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Unix file access modes")
