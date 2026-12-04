@@ -55,17 +55,23 @@ fn cli_cases() {
         }
         command.args(split_args(&case.args));
         command.write_stdin(case.stdin);
+        command.env("NO_COLOR", "1");
         let assert = command.assert().code(case.status);
         let output = assert.get_output();
+        let exe = Path::new(command.get_program())
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap();
         assert_eq!(
             redact_repo(&output.stdout, repo.as_ref()),
-            case.stdout,
+            case.stdout.replace("{{exe}}", exe),
             "stdout mismatch in {}",
             path.display()
         );
         assert_eq!(
             redact_repo(&output.stderr, repo.as_ref()),
-            case.stderr,
+            case.stderr.replace("{{exe}}", exe),
             "stderr mismatch in {}",
             path.display()
         );

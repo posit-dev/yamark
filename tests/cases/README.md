@@ -1,6 +1,6 @@
 # CLI case files
 
-Each `.case` file is executed through the compiled `yamark` binary. The format is:
+Each `.case` file runs the compiled `yamark` binary with `NO_COLOR=1`. In expected stdout and stderr, `{{exe}}` expands to the executable's basename (for example, `yamark.exe` on Windows). The format is:
 
 ```text
 -- args
