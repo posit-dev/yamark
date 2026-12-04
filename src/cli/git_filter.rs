@@ -26,8 +26,8 @@ use attributes::{
     remove_yamark_filter_attribute_lines,
 };
 use process::{
-    git_stdout, git_stdout_bytes, local_git_config_count, run_git_config, run_git_os,
-    run_git_with_paths, unset_git_config_key,
+    git_stdout, local_git_config_count, run_git_config, run_git_os, run_git_with_paths,
+    unset_git_config_key,
 };
 
 #[derive(Debug, Subcommand)]
@@ -702,33 +702,51 @@ fn verify_roundtrip(
 }
 
 fn write_smudged_worktree(repo_root: &Path, paths: &[PathBuf]) -> Result<(), String> {
-    // Let Git apply text/eol attributes and core.autocrlf before the configured
-    // smudge filter. Writing formatted blob bytes directly bypasses that step.
+    // Even --force can skip stat-clean files. Check out all targets to a fresh
+    // prefix so Git applies its conversions and leaves originals intact if
+    // one of the filters fails.
+    let converted = tempfile::tempdir().map_err(|err| err.to_string())?;
+    let mut prefix = OsString::from("--prefix=");
+    prefix.push(converted.path());
+    prefix.push("/");
+    let mut names = Vec::new();
     for path in paths {
-        // Excluded files returned by the smudge filter may not be UTF-8.
-        let smudged = git_stdout_bytes(
-            repo_root,
-            [
-                OsString::from("cat-file"),
-                OsString::from("--filters"),
-                BlobSource::Index.spec(path),
-            ],
-        )?;
-        let worktree_path = repo_root.join(path);
-        fs::write(&worktree_path, smudged).map_err(|err| {
+        names.extend_from_slice(path.as_os_str().as_encoded_bytes());
+        names.push(0);
+    }
+    let checkout = |option: OsString| {
+        let mut git = process::git_query(repo_root);
+        git.arg("checkout-index")
+            .arg(option)
+            .args(["--force", "-z", "--stdin"])
+            .stderr(std::process::Stdio::piped());
+        process::checked_stdout(driver::run_with_input(&mut git, &names))
+    };
+    checkout(prefix)?;
+
+    for path in paths {
+        let target = repo_root.join(path);
+        replace_with_checkout_file(&converted.path().join(path), &target).map_err(|err| {
             format!(
-                "{}: failed to write smudged working-tree file: {err}",
-                worktree_path.display()
+                "{}: failed to install smudged file: {err}",
+                target.display()
             )
         })?;
     }
-    // Refresh Git's cached file metadata as part of checkout. A plain write can
-    // leave a CRLF file marked dirty even when its cleaned blob is unchanged.
-    run_git_with_paths(
-        repo_root,
-        &["checkout-index", "--force", "--index", "--"],
-        paths,
-    )
+    // Refresh the real index as part of checkout so CRLF files also acquire
+    // their correct worktree stat data.
+    checkout(OsString::from("--index"))?;
+    Ok(())
+}
+
+/// Install the complete regular file without writing through a link. Stage
+/// the replacement beside its target, which can be on a different filesystem.
+fn replace_with_checkout_file(source: &Path, target: &Path) -> io::Result<()> {
+    let pending =
+        tempfile::NamedTempFile::new_in(target.parent().expect("tracked file has a parent"))?;
+    fs::copy(source, pending.path())?;
+    pending.persist(target)?;
+    Ok(())
 }
 
 fn git_blob(repo_root: &Path, source: BlobSource, path: &Path) -> Result<String, String> {
