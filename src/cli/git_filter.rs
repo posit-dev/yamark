@@ -30,11 +30,11 @@ use process::{
 #[derive(Debug, Subcommand)]
 pub(super) enum GitFilterCommand {
     Clean {
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         stdin_filename: PathBuf,
     },
     Smudge {
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         stdin_filename: PathBuf,
         #[arg(long, default_value_t = 72, value_parser = parse_positive_usize)]
         markdown_wrap_at_column: usize,
