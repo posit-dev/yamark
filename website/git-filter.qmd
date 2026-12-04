@@ -163,6 +163,8 @@ git config filter.yamark-md.required true
 git config merge.renormalize true
 ```
 
+Use Git's usual unquoted `%f` as a separate filename argument in a custom clean or smudge command. Yamark's process filter also accepts `'%f'` and `"%f"` as whole arguments and passes a filename with spaces as one argument in all three forms. If a command relies on Git's substitution within a larger quoted shell expression, use Git's single-file drivers by running `git config --local --unset filter.yamark-md.process`. The configured clean and smudge commands then handle each file directly.
+
 For personal use, add attributes to `.git/info/attributes`. For shared project
 storage, use `yamark git-filter adopt` so the attributes and normalized blobs
 land in the same commit. The shared attributes look like:

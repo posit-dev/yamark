@@ -235,11 +235,12 @@ fn driver_command(key: &str) -> io::Result<Option<String>> {
 
 fn custom_alias(mut template: &str) -> String {
     let mut alias = String::from("alias.yamark-single-file=!");
-    // Keep path bytes in the environment. A filter may already surround its
-    // standalone %f with single quotes; replace the entire word in that case.
+    // Replace a standalone filename argument together with its optional quotes
+    // so the environment expansion always has exactly one layer of quoting.
     while !template.is_empty() {
         if let Some(rest) = template
             .strip_prefix("'%f'")
+            .or_else(|| template.strip_prefix("\"%f\""))
             .or_else(|| template.strip_prefix("%f"))
         {
             alias.push_str("\"$YAMARK_GIT_FILTER_PATH\"");

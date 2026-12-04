@@ -1,0 +1,23 @@
+-- git-fixture
+{
+  "config": {"filter.yamark-md.clean": "printf '%%s\\n' \"%f\""},
+  "files": {"two notes.md": "Notes\n"}
+}
+-- args
+git-filter process
+-- stdin-packets
+[
+  "git-filter-client\n", "version=2\n", null,
+  "capability=clean\n", "capability=smudge\n", null,
+  "command=clean\n", "pathname=two notes.md\n", null,
+  "Notes\n", null
+]
+-- stdout-packets
+[
+  "git-filter-server\n", "version=2\n", null,
+  "capability=clean\n", null,
+  "status=success\n", null, "two notes.md\n", null, null
+]
+-- stderr
+-- status
+0
