@@ -347,6 +347,49 @@ def test_git_filter_join_installs_local_config_and_keeps_checkout_clean(
         ).encode("utf-8")
 
 
+@pytest.mark.parametrize("direction", ["clean", "smudge"])
+def test_persistent_git_filter_observes_config_changes(tmp_path: Path, direction: str) -> None:
+    repo = tmp_path
+    init_repo(repo)
+    run_git(repo, "config", "core.autocrlf", "false")
+    original = b"#   Keep\n"
+    formatted = b"# Keep\n"
+    (repo / "doc.md").write_bytes(original)
+    run_git(repo, "add", "doc.md")
+    run_yamark(repo, "git-filter", "setup")
+    if direction == "clean":
+        args = ["hash-object", "--stdin-paths"]
+        request = b"doc.md\n"
+    else:
+        args = ["cat-file", "--batch=%(objecttype)", "--filters"]
+        oid = run_git(repo, "rev-parse", ":doc.md").stdout.strip()
+        request = f"{oid} doc.md\n".encode()
+
+    with subprocess.Popen(
+        ["git", *args], cwd=repo, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as git:
+        def check_response(expected: bytes) -> None:
+            assert git.stdin is not None and git.stdout is not None
+            git.stdin.write(request)
+            git.stdin.flush()
+            if direction == "clean":
+                digest = subprocess.check_output(
+                    ["git", "hash-object", "--stdin"], cwd=repo, input=expected
+                )
+                assert git.stdout.readline() == digest
+            else:
+                assert git.stdout.readline() == b"blob\n"
+                assert git.stdout.readline() == expected
+                assert git.stdout.readline() == b"\n"
+
+        check_response(formatted)
+        (repo / "yamark.toml").write_bytes(b"[format]\nexclude = ['doc.md']\n")
+        if direction == "smudge":
+            run_git(repo, "add", "yamark.toml")
+        check_response(original)
+    assert git.returncode == 0
+
+
 def test_delegated_smudge_rejects_unsupported_index_path(tmp_path: Path) -> None:
     repo = tmp_path
     init_repo(repo)

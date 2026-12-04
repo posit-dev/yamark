@@ -801,6 +801,7 @@ dependencies = [
  "jsonc-parser",
  "memchr",
  "num-bigint",
+ "same-file",
  "serde_json",
  "tempfile",
  "thiserror",

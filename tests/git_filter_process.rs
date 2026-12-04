@@ -65,3 +65,55 @@ fn default_filters_reuse_configuration_for_files_in_one_directory() {
         assert_eq!(fs::read_to_string(root.join(name)).unwrap(), expected);
     }
 }
+
+#[test]
+fn an_unmerged_config_preserves_utf16_on_checkout_from_the_index() {
+    let repo = tempdir().unwrap();
+    let root = repo.path();
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .current_dir(root)
+            .args(args)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone()
+    };
+    git(&["init", "-q"]);
+    git(&["config", "core.autocrlf", "false"]);
+    let original = [0xff, 0xfe, b'#', 0, b' ', 0, b'1', 0, b'\n', 0];
+    fs::write(root.join("doc.md"), original).unwrap();
+    fs::write(root.join("yamark.toml"), "[format]\nexclude = ['doc.md']\n").unwrap();
+    git(&["add", "."]);
+    let oid = String::from_utf8(git(&["rev-parse", ":yamark.toml"])).unwrap();
+    git(&["update-index", "--force-remove", "yamark.toml"]);
+    // An add/add conflict has no stage zero for the config. Both stages
+    // exclude doc.md, even though they differ on a second path.
+    let theirs = Command::new("git")
+        .current_dir(root)
+        .args(["hash-object", "-w", "--stdin"])
+        .write_stdin("[format]\nexclude = ['doc.md', 'also.md']\n")
+        .assert()
+        .success();
+    let theirs = std::str::from_utf8(&theirs.get_output().stdout).unwrap();
+    Command::new("git")
+        .current_dir(root)
+        .args(["update-index", "--index-info"])
+        .write_stdin(format!(
+            "100644 {} 2\tyamark.toml\n100644 {} 3\tyamark.toml\n",
+            oid.trim(),
+            theirs.trim()
+        ))
+        .assert()
+        .success();
+    Command::cargo_bin("yamark")
+        .unwrap()
+        .current_dir(root)
+        .args(["git-filter", "setup"])
+        .assert()
+        .success();
+    let output = String::from_utf8(git(&["checkout-index", "--temp", "--", "doc.md"])).unwrap();
+    let temporary = output.strip_suffix("\tdoc.md\n").unwrap();
+    assert_eq!(fs::read(root.join(temporary)).unwrap(), original);
+}

@@ -1,7 +1,7 @@
 -- args
 git-filter smudge --stdin-filename file.txt
 -- env
-{"YAMARK_GIT_FILTER_UNVERIFIED_SOURCE": "1"}
+{"YAMARK_GIT_FILTER_SOURCE_TREE": ""}
 -- stdin
 Original content.
 -- stdout

@@ -6,12 +6,11 @@ use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 
-use super::checkout::{CheckoutConfigs, IndexSnapshot};
-use crate::config::Config;
+use super::checkout::CheckoutConfigs;
 use crate::core::document::{FileKind, MarkdownWrap};
 use crate::workspace::load_config_for_formatted_path;
 
-pub(super) const UNVERIFIED_SOURCE_ENV: &str = "YAMARK_GIT_FILTER_UNVERIFIED_SOURCE";
+pub(super) const SOURCE_BLOB_ENV: &str = "YAMARK_GIT_FILTER_SOURCE_BLOB";
 pub(super) const SOURCE_TREE_ENV: &str = "YAMARK_GIT_FILTER_SOURCE_TREE";
 
 pub(super) fn run() -> ExitCode {
@@ -52,7 +51,7 @@ fn serve() -> io::Result<()> {
             Driver::Custom(custom_alias(&command))
         }
     });
-    let mut configs = FilterConfigs::default();
+    let mut configs = CheckoutConfigs::default();
     let caps = read_headers(&mut input)?;
     let accepted: Vec<_> = caps
         .iter()
@@ -97,43 +96,12 @@ enum Driver {
     Custom(String),
 }
 
-#[derive(Default)]
-struct FilterConfigs {
-    checkout: CheckoutConfigs,
-    index: Option<IndexSnapshot>,
-}
-
-impl FilterConfigs {
-    fn index_matches(
-        &mut self,
-        path: &Path,
-        blob: Option<&[u8]>,
-    ) -> crate::diagnostic::Result<bool> {
-        let Some(blob) = blob else { return Ok(false) };
-        if self.index.is_none() {
-            self.index = Some(IndexSnapshot::load(Path::new("."))?);
-        }
-        Ok(self
-            .index
-            .as_ref()
-            .expect("loaded index")
-            .matches_blob(path, blob))
-    }
-
-    fn for_path(&mut self, path: &Path, tree: Option<&str>) -> crate::diagnostic::Result<Config> {
-        if let Some(tree) = tree {
-            return self.checkout.for_path(Path::new("."), tree, path);
-        }
-        load_config_for_formatted_path(path, None)
-    }
-}
-
 fn filter_file(
     fields: &[Vec<u8>],
     contents: Vec<u8>,
     clean: Option<&Driver>,
     smudge: Option<&Driver>,
-    configs: &mut FilterConfigs,
+    configs: &mut CheckoutConfigs,
 ) -> io::Result<Vec<u8>> {
     let field = |prefix: &[u8]| fields.iter().find_map(|line| line.strip_prefix(prefix));
     let path = field(b"pathname=").ok_or_else(|| io::Error::other("missing pathname"))?;
@@ -148,10 +116,6 @@ fn filter_file(
         .map(std::str::from_utf8)
         .transpose()
         .map_err(io::Error::other)?;
-    let unverified_source = tree == Some("")
-        && !configs
-            .index_matches(path, field(b"blob="))
-            .map_err(io::Error::other)?;
     let command = match command {
         Driver::Yamark(wrap) => {
             if FileKind::for_path(path) != FileKind::Markdown {
@@ -160,10 +124,15 @@ fn filter_file(
                     path.display()
                 )));
             }
-            if unverified_source {
-                return Ok(contents);
+            let config = match tree {
+                Some("") => configs.for_staged_blob(Path::new("."), path, field(b"blob=")),
+                Some(tree) => configs.for_path(Path::new("."), tree, path),
+                None => load_config_for_formatted_path(path, None).map(Some),
             }
-            let config = configs.for_path(path, tree).map_err(io::Error::other)?;
+            .map_err(io::Error::other)?;
+            let Some(config) = config else {
+                return Ok(contents);
+            };
             if config.excludes(path) {
                 return Ok(contents);
             }
@@ -185,11 +154,16 @@ fn filter_file(
         .arg("yamark-single-file")
         .env("YAMARK_GIT_FILTER_PATH", path)
         .env_remove(SOURCE_TREE_ENV)
-        .env_remove(UNVERIFIED_SOURCE_ENV);
+        .env_remove(SOURCE_BLOB_ENV);
     // A custom command may delegate to Yamark. Give it the same checkout
     // context as the in-process driver while still running the custom command.
-    if unverified_source {
-        child.env(UNVERIFIED_SOURCE_ENV, "1");
+    if tree == Some("")
+        && let Some(blob) = field(b"blob=")
+    {
+        child.env(
+            SOURCE_BLOB_ENV,
+            std::str::from_utf8(blob).map_err(io::Error::other)?,
+        );
     }
     if let Some(tree) = tree {
         child.env(SOURCE_TREE_ENV, tree);

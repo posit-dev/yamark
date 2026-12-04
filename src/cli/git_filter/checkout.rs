@@ -1,64 +1,128 @@
 //! Resolve checkout configuration from the incoming Git tree or stage-zero index.
 //! Git may invoke smudge before materializing the configuration in the worktree.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use super::driver::{native_path, run_with_input};
-use super::process::{entry_fields, git_query, git_stdout, git_stdout_bytes, regular_index_blob};
+use super::process::{entry_fields, git_stdout, git_stdout_bytes};
 use crate::config::Config;
-use crate::core::document::FileKind;
 use crate::diagnostic::{Result, YamarkError};
 
-struct Entry {
-    oid: String,
-    symlink: bool,
+/// A Git index update replaces the file atomically. Keep its handle open
+/// while caching the entries so its identity cannot be reused.
+struct IndexSnapshot {
+    handle: Option<same_file::Handle>,
+    entries: BTreeMap<PathBuf, Entry>,
 }
 
-/// Git may report a blob but no tree during checkout-index, merges, and
-/// cherry-picks. Only use staged settings for a file whose staged blob agrees.
-pub(super) struct IndexSnapshot {
-    markdown: HashMap<PathBuf, Vec<u8>>,
+#[derive(Clone)]
+enum Entry {
+    File(String),
+    Link(String),
+    Conflict,
 }
 
 impl IndexSnapshot {
-    pub(super) fn load(repo: &Path) -> Result<Self> {
+    fn load(repo: &Path, handle: Option<same_file::Handle>) -> Result<Self> {
         let records = git_stdout_bytes(repo, ["ls-files", "--stage", "--full-name", "-z"])
             .map_err(YamarkError::new)?;
-        let mut markdown = HashMap::new();
+        let mut entries = BTreeMap::new();
         for record in records.split(|&byte| byte == 0).filter(|r| !r.is_empty()) {
-            let Some(blob) = regular_index_blob(record).map_err(YamarkError::new)? else {
+            let (name, [mode, oid, stage]) = entry_fields(record).map_err(YamarkError::new)?;
+            let Ok(name) = native_path(name) else {
                 continue;
             };
-            // The rest of the index may include paths this OS cannot represent.
-            if let Ok(filename) = native_path(blob.path) {
-                let path = Path::new(filename);
-                if FileKind::for_path(path) == FileKind::Markdown {
-                    markdown.insert(path.to_owned(), blob.oid.to_vec());
-                }
-            }
+            let oid = std::str::from_utf8(oid).map_err(|err| YamarkError::new(err.to_string()))?;
+            let entry = match (stage, mode) {
+                (b"0", b"100644" | b"100755") => Entry::File(oid.to_owned()),
+                (b"0", b"120000") => Entry::Link(oid.to_owned()),
+                (b"0", _) => continue,
+                _ => Entry::Conflict,
+            };
+            entries.insert(PathBuf::from(name), entry);
         }
-        Ok(Self { markdown })
-    }
-
-    pub(super) fn matches_blob(&self, path: &Path, blob: &[u8]) -> bool {
-        self.markdown.get(path).map(Vec::as_slice) == Some(blob)
+        Ok(Self { handle, entries })
     }
 }
 
-pub(super) fn config_for_path(repo_root: &Path, tree: &str, path: &Path) -> Result<Config> {
+pub(super) fn config_for_path(repo_root: &Path, tree: &str, path: &Path) -> Result<Option<Config>> {
     CheckoutConfigs::default().for_path(repo_root, tree, path)
 }
 
+type DirectoryConfig = Option<(PathBuf, Config)>;
+
 #[derive(Default)]
 pub(super) struct CheckoutConfigs {
-    directories: HashMap<(String, PathBuf), (PathBuf, Config)>,
+    directories: HashMap<(String, PathBuf), DirectoryConfig>,
+    index_path: Option<PathBuf>,
+    index: Option<IndexSnapshot>,
 }
 
 impl CheckoutConfigs {
-    pub(super) fn for_path(&mut self, repo: &Path, tree: &str, path: &Path) -> Result<Config> {
+    fn refresh_index(&mut self, repo: &Path) -> Result<()> {
+        let index_path = match &self.index_path {
+            Some(path) => path,
+            None => {
+                let bytes = git_stdout_bytes(repo, ["rev-parse", "--git-path", "index"])
+                    .map_err(YamarkError::new)?;
+                let path = native_path(bytes.strip_suffix(b"\n").unwrap_or(&bytes))
+                    .map_err(|err| YamarkError::new(err.to_string()))?;
+                self.index_path.insert(repo.join(path))
+            }
+        };
+        let handle = match same_file::Handle::from_path(index_path) {
+            Ok(handle) => Some(handle),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(err) => return Err(YamarkError::new(err.to_string()).with_path(index_path)),
+        };
+        if self
+            .index
+            .as_ref()
+            .is_none_or(|index| index.handle != handle)
+        {
+            self.index = Some(IndexSnapshot::load(repo, handle)?);
+            self.directories.retain(|(tree, _), _| !tree.is_empty());
+        }
+        Ok(())
+    }
+
+    pub(super) fn for_staged_blob(
+        &mut self,
+        repo: &Path,
+        path: &Path,
+        blob: Option<&[u8]>,
+    ) -> Result<Option<Config>> {
+        let Some(blob) = blob else { return Ok(None) };
+        self.refresh_index(repo)?;
+        let index = self.index.as_ref().expect("refreshed index");
+        if matches!(index.entries.get(path), Some(Entry::File(oid)) if oid.as_bytes() == blob) {
+            self.for_selected_source(repo, "", path)
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub(super) fn for_path(
+        &mut self,
+        repo: &Path,
+        tree: &str,
+        path: &Path,
+    ) -> Result<Option<Config>> {
+        if tree.is_empty() {
+            self.refresh_index(repo)?;
+        }
+        self.for_selected_source(repo, tree, path)
+    }
+
+    fn for_selected_source(
+        &mut self,
+        repo: &Path,
+        tree: &str,
+        path: &Path,
+    ) -> Result<Option<Config>> {
         let path = path.strip_prefix(".").unwrap_or(path);
         if path.as_os_str().is_empty()
             || !path
@@ -72,112 +136,95 @@ impl CheckoutConfigs {
         let parent = path.parent().expect("nonempty relative path");
         let key = (tree.to_owned(), parent.to_owned());
         use std::collections::hash_map::Entry;
-        let (dir, config) = match self.directories.entry(key) {
+        let base = match self.directories.entry(key) {
             Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => entry.insert(config_for_directory(repo, tree, parent)?),
+            Entry::Vacant(entry) => entry.insert(config_for_directory(
+                repo,
+                tree,
+                parent,
+                self.index.as_ref(),
+            )?),
         };
-        Ok(config.for_relative_path(path.strip_prefix(dir).expect("config is an ancestor")))
+        Ok(base.as_ref().map(|(dir, config)| {
+            config.for_relative_path(path.strip_prefix(dir).expect("config is an ancestor"))
+        }))
     }
 }
 
-fn config_for_directory(repo_root: &Path, tree: &str, parent: &Path) -> Result<(PathBuf, Config)> {
-    let candidates: Vec<_> = parent
-        .ancestors()
-        .map(|dir| dir.join("yamark.toml"))
-        .collect();
-    let Some((config_path, entry)) = nearest_entry(repo_root, tree, &candidates)? else {
-        return Ok((PathBuf::new(), Config::default()));
-    };
-    let bytes = if entry.symlink && !tree.is_empty() {
-        tree_symlink_contents(repo_root, tree, &config_path)
+fn config_for_directory(
+    repo: &Path,
+    tree: &str,
+    parent: &Path,
+    index: Option<&IndexSnapshot>,
+) -> Result<DirectoryConfig> {
+    let mut candidates = parent.ancestors().map(|dir| dir.join("yamark.toml"));
+    let selected = if tree.is_empty() {
+        let index = index.expect("staged configuration needs an index snapshot");
+        candidates.find_map(|path| index.entries.get(&path).cloned().map(|entry| (path, entry)))
     } else {
-        blob_contents(repo_root, &config_path, entry)
+        nearest_tree_entry(repo, tree, &candidates.collect::<Vec<_>>())?
+    };
+    let Some((config_path, entry)) = selected else {
+        return Ok(Some((PathBuf::new(), Config::default())));
+    };
+    let bytes = match entry {
+        Entry::Conflict => return Ok(None),
+        Entry::File(oid) => git_stdout_bytes(repo, ["cat-file", "blob", &oid])
+            .map(Some)
+            .map_err(YamarkError::new),
+        Entry::Link(oid) if tree.is_empty() => {
+            index_link_contents(repo, index.expect("staged config"), &config_path, &oid)
+        }
+        Entry::Link(_) => tree_symlink_contents(repo, tree, &config_path).map(Some),
     }
     .map_err(|err| err.with_path(&config_path))?;
+    let Some(bytes) = bytes else { return Ok(None) };
     let input = std::str::from_utf8(&bytes).map_err(|err| {
         YamarkError::new(format!("invalid config encoding: {err}")).with_path(&config_path)
     })?;
     let mut config = Config::from_toml_str(input).map_err(|err| err.with_path(&config_path))?;
     // Git paths start at the worktree root. The nested directory itself may
     // still be absent, or contain a symlink from the checkout being replaced.
-    let root = std::fs::canonicalize(repo_root).map_err(|err| YamarkError::new(err.to_string()))?;
+    let root = std::fs::canonicalize(repo).map_err(|err| YamarkError::new(err.to_string()))?;
     let dir = config_path.parent().expect("a config has a parent");
     config.config_dir = Some(root.join(dir));
-    Ok((dir.to_owned(), config))
+    Ok(Some((dir.to_owned(), config)))
 }
 
-/// Candidates are ordered nearest first. Use literal pathspecs and NUL-delimited
-/// Git records so filenames are never treated as globs or display-quoted text.
-fn nearest_entry(
+fn nearest_tree_entry(
     repo: &Path,
     tree: &str,
     candidates: &[PathBuf],
 ) -> Result<Option<(PathBuf, Entry)>> {
-    let mut args = Vec::new();
-    if tree.is_empty() {
-        args.extend(
-            ["--no-literal-pathspecs", "ls-files", "--stage", "-z", "--"].map(OsString::from),
-        );
-        for path in candidates {
-            let mut literal = OsString::from(":(top,literal)");
-            literal.push(git_path(path));
-            args.push(literal);
-            if !candidates
-                .iter()
-                .any(|other| other != path && other.starts_with(path))
-            {
-                // An exact directory argument to ls-files would list every
-                // tracked descendant. We need only a stage-zero file entry.
-                let mut descendants = OsString::from(":(top,exclude,literal)");
-                descendants.push(git_path(path));
-                descendants.push("/");
-                args.push(descendants);
-            }
-        }
-    } else {
-        args.extend(
-            [
-                "--literal-pathspecs",
-                "ls-tree",
-                "--full-tree",
-                "-z",
-                "--end-of-options",
-                tree,
-                "--",
-            ]
-            .map(OsString::from),
-        );
-        args.extend(candidates.iter().map(|path| git_path(path)));
-    }
+    let mut args = [
+        "--literal-pathspecs",
+        "ls-tree",
+        "--full-tree",
+        "-z",
+        "--end-of-options",
+        tree,
+        "--",
+    ]
+    .map(OsString::from)
+    .to_vec();
+    args.extend(candidates.iter().map(|path| git_path(path)));
     let records = git_stdout_bytes(repo, args).map_err(YamarkError::new)?;
     let mut nearest = None;
     for record in records.split(|&byte| byte == 0).filter(|r| !r.is_empty()) {
-        let (filename, [mode, second, third]) = entry_fields(record).map_err(YamarkError::new)?;
+        let (filename, [mode, _, oid]) = entry_fields(record).map_err(YamarkError::new)?;
         let path =
             Path::new(native_path(filename).map_err(|err| YamarkError::new(err.to_string()))?);
         let Some(rank) = candidates.iter().position(|candidate| candidate == path) else {
             continue;
         };
-        let oid = if tree.is_empty() {
-            if third != b"0" {
-                continue;
-            }
-            second
-        } else {
-            third
+        let oid = std::str::from_utf8(oid).map_err(|err| YamarkError::new(err.to_string()))?;
+        let entry = match mode {
+            b"100644" | b"100755" => Entry::File(oid.to_owned()),
+            b"120000" => Entry::Link(oid.to_owned()),
+            _ => continue,
         };
-        if !matches!(mode, b"100644" | b"100755" | b"120000") {
-            continue;
-        }
         if nearest.as_ref().is_none_or(|(best, _)| rank < *best) {
-            let oid = std::str::from_utf8(oid).map_err(|err| YamarkError::new(err.to_string()))?;
-            nearest = Some((
-                rank,
-                Entry {
-                    oid: oid.to_owned(),
-                    symlink: mode == b"120000",
-                },
-            ));
+            nearest = Some((rank, entry));
         }
     }
     Ok(nearest.map(|(rank, entry)| (candidates[rank].clone(), entry)))
@@ -223,22 +270,17 @@ fn tree_symlink_contents(repo: &Path, tree: &str, path: &Path) -> Result<Vec<u8>
         .ok_or_else(|| YamarkError::new("config symlink has no file target in checkout"))
 }
 
-fn blob_contents(repo: &Path, path: &Path, mut entry: Entry) -> Result<Vec<u8>> {
-    // cat-file --follow-symlinks handles tree paths, but :path returns the
-    // link blob itself. Resolve staged links exclusively against the index.
+fn index_link_contents<'a>(
+    repo: &Path,
+    index: &'a IndexSnapshot,
+    path: &Path,
+    mut oid: &'a str,
+) -> Result<Option<Vec<u8>>> {
     let mut current = path.to_path_buf();
     let mut pending = VecDeque::new();
     let mut links = 0;
     loop {
-        let bytes =
-            git_stdout_bytes(repo, ["cat-file", "blob", &entry.oid]).map_err(YamarkError::new)?;
-        if !entry.symlink {
-            return if pending.is_empty() {
-                Ok(bytes)
-            } else {
-                Err(YamarkError::new("config symlink traverses a regular file"))
-            };
-        }
+        let bytes = git_stdout_bytes(repo, ["cat-file", "blob", oid]).map_err(YamarkError::new)?;
         links += 1;
         if links > 40 {
             return Err(YamarkError::new("too many config symlinks in checkout"));
@@ -256,21 +298,16 @@ fn blob_contents(repo: &Path, path: &Path, mut entry: Entry) -> Result<Vec<u8>> 
             match Path::new(&next).components().next() {
                 Some(Component::CurDir) => continue,
                 Some(Component::ParentDir) if !current.as_os_str().is_empty() => {
-                    // A directory removed by '..' must exist too. Ancestors of
-                    // the staged config already have a tracked descendant.
-                    if !path.starts_with(&current) {
-                        let status = git_query(repo)
-                            .args(["--literal-pathspecs", "ls-files", "--error-unmatch", "--"])
-                            .arg(git_path(&current))
-                            .stdout(Stdio::null())
-                            .stderr(Stdio::null())
-                            .status()
-                            .map_err(|err| YamarkError::new(err.to_string()))?;
-                        if !status.success() {
-                            return Err(YamarkError::new(
-                                "config symlink traverses a missing directory",
-                            ));
-                        }
+                    // An index represents a directory by its tracked descendants.
+                    if !index
+                        .entries
+                        .range(current.clone()..)
+                        .next()
+                        .is_some_and(|(path, _)| path.starts_with(&current))
+                    {
+                        return Err(YamarkError::new(
+                            "config symlink traverses a missing directory",
+                        ));
                     }
                     current.pop();
                     continue;
@@ -282,9 +319,21 @@ fn blob_contents(repo: &Path, path: &Path, mut entry: Entry) -> Result<Vec<u8>> 
                     ));
                 }
             }
-            if let Some((_, found)) = nearest_entry(repo, "", std::slice::from_ref(&current))? {
-                entry = found;
-                break;
+            match index.entries.get(&current) {
+                Some(Entry::Conflict) => return Ok(None),
+                Some(Entry::File(oid)) if pending.is_empty() => {
+                    return git_stdout_bytes(repo, ["cat-file", "blob", oid])
+                        .map(Some)
+                        .map_err(YamarkError::new);
+                }
+                Some(Entry::File(_)) => {
+                    return Err(YamarkError::new("config symlink traverses a regular file"));
+                }
+                Some(Entry::Link(next)) => {
+                    oid = next;
+                    break;
+                }
+                None => {}
             }
         }
     }

@@ -37,8 +37,10 @@ filter. Yamark looks up the nearest tracked `yamark.toml` in that tree, so an ex
 no tree, smudge uses the staged configuration if Git identifies the file's
 staged blob. If the blob is missing or differs from the staged blob, as can
 happen during a merge or cherry-pick, smudge returns the incoming bytes
-unchanged. If `yamark.toml` is a symbolic link, its target must also be present
-in the selected tree or index. Clean reads the working-tree config.
+unchanged. A merge conflict in the nearest staged config or its symlink target
+also preserves the bytes until you resolve the conflict. If `yamark.toml` is a
+symbolic link, its target must be present in the selected tree or index. Clean
+reads the current working-tree config on each request.
 
 Invoking `yamark git-filter smudge` directly uses the working-tree config.
 Pass `--source-tree <tree-ish>` to read configuration from a particular tree.
