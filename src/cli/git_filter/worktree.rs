@@ -64,7 +64,9 @@ impl Checkout {
                 let source = converted.path().join(path);
                 install_checkout_file(&source, &target, |current| {
                     if matches!(self, Self::Adopt) {
-                        fs::write(&source, current)?;
+                        // Save the backup in a new regular file owned by us.
+                        fs::remove_file(&source)?;
+                        fs::File::create_new(&source)?.write_all(current)?;
                     }
                     // A write can fail partway, so record the backup before touching the file.
                     changed.push(path.as_path());
@@ -114,7 +116,11 @@ fn install_checkout_file(
     target: &Path,
     before_write: impl FnOnce(&[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
-    let converted = fs::read(source)?;
+    if !fs::symlink_metadata(source)?.is_file() {
+        return Err(io::Error::other(
+            "expected a regular file in the temporary checkout",
+        ));
+    }
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -127,19 +133,21 @@ fn install_checkout_file(
         use std::os::windows::fs::OpenOptionsExt;
         options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
     }
-    let open = |options: &fs::OpenOptions| -> io::Result<fs::File> {
-        let file = options.open(target)?;
+    let open = |options: &fs::OpenOptions, path: &Path| -> io::Result<fs::File> {
+        let file = options.open(path)?;
         if !file.metadata()?.is_file() {
             return Err(io::Error::other("expected a regular file"));
         }
         Ok(file)
     };
+    let mut converted = Vec::new();
+    open(&options, source)?.read_to_end(&mut converted)?;
     let mut current = Vec::new();
-    open(&options)?.read_to_end(&mut current)?;
+    open(&options, target)?.read_to_end(&mut current)?;
     if current == converted {
         return Ok(());
     }
-    let mut file = open(options.write(true))?;
+    let mut file = open(options.write(true), target)?;
     #[cfg(unix)]
     let links = std::os::unix::fs::MetadataExt::nlink(&file.metadata()?);
     #[cfg(windows)]
