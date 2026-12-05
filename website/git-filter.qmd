@@ -96,7 +96,7 @@ the path so you can separate the links before trying again. If another Git
 operation changes or locks the index during the final refresh, adoption
 leaves the staged changes available for review.
 
-Adoption stages `.gitattributes` and the normalized files together, using a private copy of the index. These updates skip `post-index-change` hooks. If adoption fails, rollback preserves independently staged edits and reports any working files it could not restore.
+Adoption stages `.gitattributes` and the normalized files together, using a private copy of the index. These updates skip `post-index-change` hooks. If adoption fails, rollback preserves independently staged edits. For each working file it cannot restore, the error lists the path and gives a backup directory where the original bytes are saved under the same repository-relative name.
 
 Use `--markdown-wrap-at-column <n>` to change the working-tree wrap width. Pass
 paths to adopt only specific Markdown files:

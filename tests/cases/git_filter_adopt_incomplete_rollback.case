@@ -1,9 +1,10 @@
 -- git-fixture
 {
-  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
+  "config": {"core.autocrlf": "false", "core.safecrlf": "false", "core.hooksPath": ".git/no-hooks"},
   "files": {
-    ".gitignore": "!/*.md\n",
-    "a.md": "# A\n",
+    ".gitignore": "!/*.md\n!/.gitattributes\n",
+    ".gitattributes": "*.md text eol=lf\n",
+    "a.md": "# A\r\n\nBody.\n",
     "b.md": "# B\n",
     "c.md": "# C\n"
   }
@@ -13,6 +14,7 @@ git-filter adopt
 -- env
 {
   "LC_ALL": "C",
+  "TMPDIR": ".git", "TMP": ".git", "TEMP": ".git",
   "GIT_CONFIG_COUNT": "3",
   "GIT_CONFIG_KEY_0": "filter.yamark-md.process",
   "GIT_CONFIG_VALUE_0": "\"$YAMARK_CASE_BIN\" git-filter process 2>/dev/null",
@@ -27,13 +29,16 @@ git-filter adopt
 error: git failed: fatal: a.md: clean filter 'yamark-md' failed
 Failed to restore {{repo}}/a.md: cannot rewrite a file with multiple hard links
 Failed to restore {{repo}}/c.md: cannot rewrite a file with multiple hard links
+Backups for these paths are in {{backups}}
 Rollback incomplete. Review the repository before continuing.
 -- git-status
  M a.md
  M c.md
 -- git-index
-{"a.md": "# A\n", "b.md": "# B\n", "c.md": "# C\n"}
+{"a.md": "# A\n\nBody.\n", "b.md": "# B\n", "c.md": "# C\n"}
 -- git-worktree
-{"a.md": "#   A\n", "b.md": "# B\n", "c.md": "#   C\n"}
+{"a.md": "#   A\n\nBody.\n", "b.md": "# B\n", "c.md": "#   C\n"}
+-- git-backups
+{"a.md": "# A\r\n\nBody.\n", "c.md": "# C\n"}
 -- status
 1

@@ -111,9 +111,11 @@ impl Checkout {
                 }
             }
             if !failures.is_empty() {
+                let backups = converted.keep();
                 return Err(InstallError::IncompleteRollback(format!(
-                    "{err}\n{}",
-                    failures.join("\n")
+                    "{err}\n{}\nBackups for these paths are in {}",
+                    failures.join("\n"),
+                    backups.display()
                 )));
             }
         }
