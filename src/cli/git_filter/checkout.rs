@@ -13,6 +13,11 @@ use super::process::{entry_fields, git_stdout, git_stdout_bytes};
 use crate::config::Config;
 use crate::diagnostic::{Result, YamarkError};
 
+/// Git accepts `./file` as a filter pathname but stores `file` in trees and the index.
+pub(super) fn lookup_path(path: &Path) -> &Path {
+    path.strip_prefix(".").unwrap_or(path)
+}
+
 struct IndexSnapshot {
     version: IndexVersion,
     entries: BTreeMap<PathBuf, Entry>,
@@ -215,7 +220,6 @@ impl CheckoutConfigs {
         tree: &str,
         path: &'a Path,
     ) -> Result<Option<CheckoutPath<'a>>> {
-        let path = path.strip_prefix(".").unwrap_or(path);
         if path.as_os_str().is_empty()
             || !path
                 .components()

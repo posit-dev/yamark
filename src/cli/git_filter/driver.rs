@@ -165,7 +165,9 @@ fn filter_file(
     delayed: Option<&mut BTreeMap<Vec<u8>, DelayedFile>>,
 ) -> io::Result<Option<Vec<u8>>> {
     let field = |prefix: &[u8]| fields.iter().find_map(|line| line.strip_prefix(prefix));
-    let path = field(b"pathname=").ok_or_else(|| io::Error::other("missing pathname"))?;
+    let pathname = field(b"pathname=").ok_or_else(|| io::Error::other("missing pathname"))?;
+    let filename = native_path(pathname)?;
+    let path = super::checkout::lookup_path(Path::new(filename));
     let (command, tree) = match field(b"command=") {
         Some(b"clean") => (clean, None),
         Some(b"smudge") => (smudge, Some(field(b"treeish=").unwrap_or(b""))),
@@ -176,13 +178,13 @@ fn filter_file(
     if tree == Some(b"")
         && let Some(delayed) = delayed
     {
-        if let Some(file) = delayed.remove(path) {
+        if let Some(file) = delayed.remove(pathname) {
             contents = std::fs::read(file.input)?;
             replay = true;
         } else if field(b"can-delay=") == Some(b"1")
             && let Some(blob) = field(b"blob=")
             && !configs
-                .staged_blob_matches(Path::new("."), Path::new(native_path(path)?), blob)
+                .staged_blob_matches(Path::new("."), path, blob)
                 .map_err(io::Error::other)?
         {
             // Git has not installed the incoming config yet. Keep its exact
@@ -190,7 +192,7 @@ fn filter_file(
             let mut input = tempfile::NamedTempFile::new()?;
             input.write_all(&contents)?;
             delayed.insert(
-                path.to_vec(),
+                pathname.to_vec(),
                 DelayedFile {
                     input: input.into_temp_path(),
                     announced: false,
@@ -199,7 +201,6 @@ fn filter_file(
             return Ok(None);
         }
     }
-    let path = Path::new(native_path(path)?);
     let tree = tree
         .map(std::str::from_utf8)
         .transpose()
@@ -237,7 +238,7 @@ fn filter_file(
         .arg("-c")
         .arg(command)
         .arg("yamark-single-file")
-        .env("YAMARK_GIT_FILTER_PATH", path)
+        .env("YAMARK_GIT_FILTER_PATH", filename)
         .env_remove(SOURCE_TREE_ENV)
         .env_remove(DELAYED_ENV)
         .env_remove(SOURCE_BLOB_ENV);

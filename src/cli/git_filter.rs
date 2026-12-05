@@ -230,6 +230,7 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
     run_stdin(
         path,
         |path| {
+            let path = checkout::lookup_path(path);
             let mut configs = checkout::CheckoutConfigs::default();
             match source {
                 FilterSource::Delayed => Ok(delayed_config(path)),

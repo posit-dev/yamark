@@ -1,8 +1,11 @@
 -- git-fixture
 {
   "object-format": "sha1",
-  "config": {"core.autocrlf": "false"},
-  "files": {"doc.md": "# Base\n"},
+  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/doc.md\n",
+    "doc.md": "First sentence.\nSecond sentence.\n"
+  },
   "setup-filter": true
 }
 -- args
@@ -11,6 +14,10 @@ git-filter process
 [
   "git-filter-client\n", "version=2\n", null,
   "capability=smudge\n", null,
+  "command=smudge\n", "pathname=doc.md\n", "blob=b0faa3c5e6643bd160ddf3578829509bf129991a\n", null,
+  "First sentence.\nSecond sentence.\n", null,
+  "command=smudge\n", "pathname=./doc.md\n", "blob=b0faa3c5e6643bd160ddf3578829509bf129991a\n", null,
+  "First sentence.\nSecond sentence.\n", null,
   "command=smudge\n", "pathname=doc.md\n", "blob=18facc4e56a8bce5e46541f709ee6f884bb0350c\n", null,
   "#   Incoming\n", null,
   "command=smudge\n", "pathname=doc.md\n", null,
@@ -20,6 +27,8 @@ git-filter process
 [
   "git-filter-server\n", "version=2\n", null,
   "capability=smudge\n", null,
+  "status=success\n", null, "First sentence. Second sentence.\n", null, null,
+  "status=success\n", null, "First sentence. Second sentence.\n", null, null,
   "status=success\n", null, "#   Incoming\n", null, null,
   "status=success\n", null, "#   Incoming\n", null, null
 ]
