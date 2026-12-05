@@ -2,9 +2,10 @@
 {
   "config": {"core.hooksPath": ".git/no-hooks", "core.autocrlf": "false"},
   "files": {
-    ".gitignore": "!/doc.md\n/yamark.toml\n",
+    ".gitignore": "!/*.md\n/yamark.toml\n",
     "yamark.toml": "[format]\nexclude = ['doc.md']\n",
-    "doc.md": "#   Keep\n"
+    "doc.md": "#   Keep\n",
+    "other.md": "#   Original\n"
   }
 }
 -- args
@@ -15,9 +16,9 @@ git-filter adopt
 error: doc.md: roundtrip failure: clean(smudge(blob)) != blob
 Rolled back yamark Git filter adoption.
 -- git-worktree
-{"doc.md": "#   Keep\n"}
+{"doc.md": "#   Keep\n", "other.md": "#   Original\n"}
 -- git-index
-{"doc.md": "#   Keep\n"}
+{"doc.md": "#   Keep\n", "other.md": "#   Original\n"}
 -- git-status
 -- status
 1

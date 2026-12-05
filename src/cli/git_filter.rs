@@ -412,9 +412,26 @@ fn adopt_git_filter(
 
     let attributes_path = repo_root.join(".gitattributes");
     let previous_attributes = read_optional_file(&attributes_path)?;
-    let result = adopt_git_filter_inner(&repo_root, yamark, width, paths, &attributes_path);
+    let mut install_targets = Vec::new();
+    let result = stage_adoption(&repo_root, yamark, width, paths, &attributes_path).and_then(
+        |(added, targets)| {
+            install_targets = targets;
+            write_smudged_worktree(&repo_root, &install_targets)?;
+            ensure_no_unstaged_changes(&repo_root)?;
+            Ok(format!(
+                "Adopted yamark Git filter in {}\nUpdated .gitattributes with {added} new attribute pattern(s)\nStaged .gitattributes and {} normalized Markdown file(s).\n\nReview and commit with:\n  git diff --cached\n  git commit -m \"Normalize Markdown with yamark Git filter\"",
+                repo_root.display(),
+                install_targets.len(),
+            ))
+        },
+    );
     if let Err(err) = result {
-        let rollback = rollback_adopt(&repo_root, &attributes_path, previous_attributes);
+        let rollback = rollback_adopt(
+            &repo_root,
+            &attributes_path,
+            previous_attributes,
+            &install_targets,
+        );
         return match rollback {
             Ok(()) => Err(format!("{err}\nRolled back yamark Git filter adoption.")),
             Err(rollback_err) => Err(format!(
@@ -425,13 +442,13 @@ fn adopt_git_filter(
     result
 }
 
-fn adopt_git_filter_inner(
+fn stage_adoption(
     repo_root: &Path,
     yamark: Option<PathBuf>,
     width: usize,
     paths: Vec<PathBuf>,
     attributes_path: &Path,
-) -> Result<String, String> {
+) -> Result<(usize, Vec<PathBuf>), String> {
     configure_git_filter(repo_root, yamark, width)?;
     let patterns = git_filter_attribute_patterns(repo_root, paths)?;
     let added = append_missing_attribute_lines(attributes_path, &patterns)?;
@@ -450,14 +467,7 @@ fn adopt_git_filter_inner(
     )?;
     run_git_with_paths(repo_root, &["add", "--renormalize", "--"], &targets)?;
     verify_roundtrip(repo_root, &targets, BlobSource::Index, width)?;
-    write_smudged_worktree(repo_root, &targets)?;
-    ensure_no_unstaged_changes(repo_root)?;
-
-    Ok(format!(
-        "Adopted yamark Git filter in {}\nUpdated .gitattributes with {added} new attribute pattern(s)\nStaged .gitattributes and {} normalized Markdown file(s).\n\nReview and commit with:\n  git diff --cached\n  git commit -m \"Normalize Markdown with yamark Git filter\"",
-        repo_root.display(),
-        targets.len(),
-    ))
+    Ok((added, targets))
 }
 
 fn join_git_filter(
@@ -818,30 +828,28 @@ fn rollback_adopt(
     repo_root: &Path,
     attributes_path: &Path,
     previous_attributes: Option<String>,
+    install_targets: &[PathBuf],
 ) -> Result<(), String> {
     let mut errors = Vec::new();
-    for args in [
-        vec![
-            OsString::from("reset"),
-            OsString::from("-q"),
-            OsString::from("--mixed"),
-            OsString::from("HEAD"),
-        ],
-        vec![
-            OsString::from("checkout"),
-            OsString::from("-q"),
-            OsString::from("--"),
-            OsString::from("."),
-        ],
-    ] {
-        if let Err(err) = run_git_os(repo_root, &args) {
-            errors.push(err);
-        }
-    }
     if let Err(err) = restore_optional_file(attributes_path, previous_attributes) {
         errors.push(err);
     }
     if let Err(err) = unset_git_filter_config(repo_root) {
+        errors.push(err);
+    }
+    if let Err(err) = git_stdout_bytes(repo_root, ["reset", "-q", "--mixed", "HEAD"]) {
+        errors.push(err);
+    }
+    // Verification only changed the index. After installation starts, restore
+    // its targets with the original attributes and driver configuration.
+    if !install_targets.is_empty()
+        && errors.is_empty()
+        && let Err(err) = run_git_with_paths(
+            repo_root,
+            &["checkout-index", "--force", "--"],
+            install_targets,
+        )
+    {
         errors.push(err);
     }
     if errors.is_empty() {
