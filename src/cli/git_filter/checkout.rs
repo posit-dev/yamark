@@ -160,12 +160,7 @@ impl CheckoutConfigs {
         Ok(())
     }
 
-    pub(super) fn staged_blob_matches(
-        &mut self,
-        repo: &Path,
-        path: &Path,
-        blob: &[u8],
-    ) -> Result<bool> {
+    fn staged_blob_matches(&mut self, repo: &Path, path: &Path, blob: &[u8]) -> Result<bool> {
         self.refresh_index(repo)?;
         let index = self.index.as_ref().expect("refreshed index");
         Ok(matches!(index.entries.get(path), Some(Entry::File(oid)) if oid.as_bytes() == blob))
@@ -208,6 +203,7 @@ impl CheckoutConfigs {
             .then(Config::default)
     }
 
+    /// For a treeless smudge the blob and its config must come from the same index read.
     pub(super) fn for_smudge(
         &mut self,
         repo: &Path,
@@ -221,16 +217,6 @@ impl CheckoutConfigs {
                 return Ok(None);
             }
         }
-        self.for_verified_smudge(repo, tree, path)
-    }
-
-    /// For a treeless smudge the blob and its config must come from the same index read.
-    pub(super) fn for_verified_smudge(
-        &mut self,
-        repo: &Path,
-        tree: &str,
-        path: &Path,
-    ) -> Result<Option<Config>> {
         let selected = self.nearest_config(repo, tree, path)?;
         let tracked_dir = selected.as_ref().and_then(|(path, _)| path.parent());
         // Personal configurations can live outside Git. A tracked config in

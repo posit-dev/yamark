@@ -544,6 +544,38 @@ def test_merge_preserves_incoming_bytes_when_the_config_conflicts(tmp_path: Path
     assert news.read_bytes() == incoming
 
 
+def test_mode_only_merge_preserves_newly_excluded_blob(tmp_path: Path) -> None:
+    repo = tmp_path
+    init_repo(repo)
+    run_git(repo, "config", "commit.gpgSign", "false")
+    run_git(repo, "config", "core.hooksPath", ".git/no-hooks")
+    run_git(repo, "config", "core.autocrlf", "false")
+    run_git(repo, "config", "core.filemode", "false")
+    run_git(repo, "config", "merge.renormalize", "false")
+    config, doc = repo / "yamark.toml", repo / "z.md"
+    original = b"First sentence.\nSecond sentence.\n"
+    doc.write_bytes(original)
+    config.write_bytes(b"[format]\nexclude = ['other.md']\n")
+    run_git(repo, "add", "-f", "--", config.name, doc.name)
+    run_git(repo, "commit", "-qm", "base")
+    run_git(repo, "checkout", "-qb", "incoming")
+    config.write_bytes(b"[format]\nexclude = ['z.md']\n")
+    run_git(repo, "add", "--", config.name)
+    run_git(repo, "update-index", "--chmod=+x", "--", doc.name)
+    run_git(repo, "commit", "-qm", "exclude executable document")
+    run_git(repo, "checkout", "-q", "main")
+    run_git(repo, "commit", "--allow-empty", "-qm", "diverge")
+    run_yamark(repo, "git-filter", "setup")
+
+    doc.unlink()
+    run_git(repo, "restore", "--source=HEAD", "--", doc.name)
+    assert doc.read_bytes() == b"First sentence. Second sentence.\n"
+    run_git(repo, "merge", "--no-edit", "incoming")
+    assert run_git(repo, "ls-files", "--stage", "--", doc.name).stdout.startswith("100755 ")
+    assert doc.read_bytes() == original
+    assert run_git(repo, "status", "--porcelain").stdout == ""
+
+
 def test_merge_preserves_newly_excluded_heading_and_local_paragraph(tmp_path: Path) -> None:
     repo = tmp_path
     init_repo(repo)

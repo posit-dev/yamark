@@ -35,9 +35,9 @@ During checkout, Git 2.27 and later can tell Yamark which tree it is checking ou
 
 Name the config file exactly `yamark.toml` in lowercase. Git stores filenames case-sensitively. If the working filesystem finds a differently capitalized config, the filter reports an error before staging the Markdown file. To record a case-only rename in Git, use `git mv` to move the config to a temporary name, then to `yamark.toml`.
 
-When Git omits the tree, Yamark uses the staged settings if the incoming file matches the staged blob. A conflict in the staged config or its symlink target preserves the incoming bytes.
+For an index read such as `git cat-file --filters :doc.md`, Git supplies the blob without a source tree or a delay request. Yamark uses the staged settings if the incoming file matches the staged blob. A conflict in the staged config or its symlink target preserves the incoming bytes.
 
-During a merge or cherry-pick, Git can supply a different blob and delay writing the file. A sparse checkout can hide a tracked config, and a conflict can leave one side’s valid `yamark.toml` on disk. Yamark applies default column wrapping only in a full checkout when both the index and the working tree show no config for that path. Otherwise it leaves the incoming bytes unchanged, so even ordinary Markdown can appear one sentence per line. Git requests that cannot be verified or delayed also keep the incoming bytes.
+A merge can change a file’s mode and exclusions while keeping its blob. When Git offers to delay a checkout without supplying the source tree, Yamark waits for Git to materialize the files. A sparse checkout can hide a tracked config, and a conflict can leave one side’s valid `yamark.toml` on disk. Yamark applies default column wrapping only in a full checkout when both the index and the working tree show no config for that path. Otherwise it preserves the incoming bytes. Git can make the same request for `git restore -- doc.md`, so this command can leave a file in its sentence-per-line storage form. To restore from a particular commit with its settings, specify the source, for example `git restore --source=HEAD -- doc.md`.
 
 Invoking `yamark git-filter smudge` directly uses the working-tree config.
 Pass `--source-tree <tree-ish>` to read configuration from a particular tree.

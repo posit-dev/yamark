@@ -6,8 +6,9 @@
     "core.hooksPath": ".git/no-hooks"
   },
   "files": {
-    ".gitignore": "!/doc.md\n!/covered/\n!/covered/yamark.toml\n",
+    ".gitignore": "!/doc.md\n!/covered/\n!/covered/other.md\n!/covered/yamark.toml\n",
     "doc.md": "# Base\n",
+    "covered/other.md": "#   Keep\n",
     "covered/yamark.toml": "[format]\nexclude = ['NEWS.md']\n"
   },
   "setup-filter": true

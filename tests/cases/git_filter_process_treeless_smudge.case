@@ -24,7 +24,7 @@ git-filter process
   "#   Keep\n", null,
   "command=smudge\n", "pathname=docs/./file.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null,
   "#   Keep\n", null,
-  "command=smudge\n", "pathname=docs//file.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", "can-delay=1\n", null,
+  "command=smudge\n", "pathname=docs//file.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null,
   "#   Keep\n", null,
   "command=smudge\n", "pathname=doc.md\n", "blob=18facc4e56a8bce5e46541f709ee6f884bb0350c\n", null,
   "#   Incoming\n", null,

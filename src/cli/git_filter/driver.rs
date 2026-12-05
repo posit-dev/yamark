@@ -176,33 +176,25 @@ fn filter_file(
     };
     let command = command.ok_or_else(|| io::Error::other("filter command is not configured"))?;
     let mut replay = false;
-    let mut verified_index = false;
     if tree == Some(b"")
         && let Some(delayed) = delayed
     {
         if let Some(file) = delayed.remove(pathname) {
             contents = std::fs::read(file.input)?;
             replay = true;
-        } else if field(b"can-delay=") == Some(b"1")
-            && let Some(blob) = field(b"blob=")
-        {
-            verified_index = configs
-                .staged_blob_matches(Path::new("."), path, blob)
-                .map_err(io::Error::other)?;
-            if !verified_index {
-                // Git has not installed the incoming config yet. Keep its exact
-                // filter input (it may already contain CRLF/ident conversions).
-                let mut input = tempfile::NamedTempFile::new()?;
-                input.write_all(&contents)?;
-                delayed.insert(
-                    pathname.to_vec(),
-                    DelayedFile {
-                        input: input.into_temp_path(),
-                        announced: false,
-                    },
-                );
-                return Ok(None);
-            }
+        } else if field(b"can-delay=") == Some(b"1") && field(b"blob=").is_some() {
+            // A mode-only merge can change the config while retaining the
+            // staged blob. Save Git's exact input until checkout reaches replay.
+            let mut input = tempfile::NamedTempFile::new()?;
+            input.write_all(&contents)?;
+            delayed.insert(
+                pathname.to_vec(),
+                DelayedFile {
+                    input: input.into_temp_path(),
+                    announced: false,
+                },
+            );
+            return Ok(None);
         }
     }
     let tree = tree
@@ -219,9 +211,6 @@ fn filter_file(
             }
             let config = match tree {
                 _ if replay => Ok(configs.for_delayed(Path::new("."), path)),
-                Some(tree) if verified_index => {
-                    configs.for_verified_smudge(Path::new("."), tree, path)
-                }
                 Some(tree) => configs.for_smudge(Path::new("."), tree, path, field(b"blob=")),
                 None => configs
                     .worktree(Path::new("."))
