@@ -1,0 +1,20 @@
+-- git-fixture
+{
+  "config": {"core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/docs/\n!/docs/post.md\n!/yamark.toml\n",
+    "yamark.toml": "[format]\nexclude = ['/docs/post.md']\n",
+    "docs/post.md": "#   Keep\n"
+  }
+}
+-- args
+git-filter clean --stdin-filename docs/post.md
+-- env
+{"GIT_WORK_TREE": "."}
+-- stdin
+#   Keep
+-- stdout
+#   Keep
+-- stderr
+-- status
+0

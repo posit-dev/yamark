@@ -240,20 +240,7 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
                     path,
                     blob.as_deref().map(str::as_bytes),
                 ),
-                FilterSource::Worktree => {
-                    // A direct filter can receive a virtual path in another worktree.
-                    let path = std::path::absolute(path)
-                        .map_err(|err| crate::diagnostic::YamarkError::new(err.to_string()))?;
-                    let root = path
-                        .ancestors()
-                        .skip(1)
-                        .find(|dir| dir.is_dir())
-                        .and_then(|dir| {
-                            let up = git_stdout(dir, ["rev-parse", "--show-cdup"]).ok()?;
-                            dir.join(up.trim_end()).canonicalize().ok()
-                        });
-                    worktree_config(&path, root.as_deref())
-                }
+                FilterSource::Worktree => direct_worktree_config(path),
             }
         },
         filter_options(wrap),
@@ -262,6 +249,46 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
             ..FormatExecutionOptions::default()
         },
     )
+}
+
+fn direct_worktree_config(path: &Path) -> crate::diagnostic::Result<Option<Config>> {
+    if env::var_os("GIT_DIR").is_some() || env::var_os("GIT_WORK_TREE").is_some() {
+        // Git supplies a worktree-relative %f. Resolve its environment from
+        // the directory in which it launched the filter.
+        let root =
+            process::worktree_root(Path::new(".")).map_err(crate::diagnostic::YamarkError::new)?;
+        return match root {
+            Some(root) => worktree_config(&root.join(path), Some(&root)),
+            None => Ok(Some(Config::default())),
+        };
+    }
+
+    let absolute = std::path::absolute(path)
+        .map_err(|err| crate::diagnostic::YamarkError::new(err.to_string()))?;
+    let path = crate::config::resolve_parent_components(&absolute);
+    // A virtual file may exist only on stdin. A directory link may enter a
+    // different checkout. Keep the written owner's boundary while respecting
+    // nested repositories that are still inside it.
+    let probe = |dir: &Path| process::worktree_root(dir).ok().flatten();
+    let mut root = path
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.is_dir())
+        .and_then(probe);
+    for dir in path.ancestors().skip(1) {
+        if root.as_ref().is_some_and(|root| path.starts_with(root)) {
+            break;
+        }
+        if dir.is_symlink()
+            && let Some(owner) = dir.parent().and_then(probe)
+            && root
+                .as_ref()
+                .is_none_or(|target| !target.starts_with(&owner))
+        {
+            root = Some(owner);
+        }
+    }
+    worktree_config(&path, root.as_deref())
 }
 
 fn worktree_config(path: &Path, root: Option<&Path>) -> crate::diagnostic::Result<Option<Config>> {

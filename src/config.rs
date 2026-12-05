@@ -216,7 +216,7 @@ fn written_path_below(path: &Path, directory: &Path) -> Option<PathBuf> {
 
 /// Preserve written symlink names while resolving each `..` to its filesystem
 /// parent. A missing directory in a virtual stdin path has only a lexical parent.
-fn resolve_parent_components(path: &Path) -> PathBuf {
+pub(crate) fn resolve_parent_components(path: &Path) -> PathBuf {
     let mut written = PathBuf::new();
     for component in path.components() {
         if component != Component::ParentDir {

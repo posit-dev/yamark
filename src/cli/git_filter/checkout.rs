@@ -129,14 +129,7 @@ impl CheckoutConfigs {
         if let Some(root) = self.worktree.get() {
             return Ok(root.as_deref());
         }
-        let up = git_stdout_bytes(repo, ["rev-parse", "--show-cdup"]).map_err(YamarkError::new)?;
-        // Git emits no record for a bare repo, an empty line at the root,
-        // and an absolute path when invoked from outside the worktree.
-        let root = up
-            .strip_suffix(b"\n")
-            .map(|up| repo.join(native_path(up)?).canonicalize())
-            .transpose()
-            .map_err(|err| YamarkError::new(err.to_string()))?;
+        let root = super::process::worktree_root(repo).map_err(YamarkError::new)?;
         Ok(self.worktree.get_or_init(|| root).as_deref())
     }
 

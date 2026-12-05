@@ -1,7 +1,7 @@
 //! Git subprocess invocation and local configuration access.
 
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command as ProcessCommand;
 
 // Git exports its caller's pathspec flags to filters. Each internal query
@@ -23,6 +23,16 @@ pub(super) fn git_stdout_bytes(
     args: impl IntoIterator<Item = impl AsRef<OsStr>>,
 ) -> Result<Vec<u8>, String> {
     checked_stdout(git_query(repo_root).args(args).output())
+}
+
+pub(super) fn worktree_root(dir: &Path) -> Result<Option<PathBuf>, String> {
+    let up = git_stdout_bytes(dir, ["rev-parse", "--show-cdup"])?;
+    // Git emits no record for a bare repo, an empty line at the root,
+    // and an absolute path when invoked from outside the worktree.
+    up.strip_suffix(b"\n")
+        .map(|up| dir.join(super::driver::native_path(up)?).canonicalize())
+        .transpose()
+        .map_err(|err| err.to_string())
 }
 
 pub(super) fn checked_stdout(
