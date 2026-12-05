@@ -1,0 +1,54 @@
+-- git-fixture
+{
+  "object-format": "sha1",
+  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/doc.md\n!/docs/\n!/docs/file.md\n!/docs/yamark.toml/\n!/docs/yamark.toml/*.md\n!/yamark.toml\n",
+    "doc.md": "First sentence.\nSecond sentence.\n",
+    "docs/yamark.toml/first.md": "#   Keep\n",
+    "docs/yamark.toml/second.md": "#   Keep\n",
+    "docs/file.md": "#   Keep\n",
+    "yamark.toml": "[format]\nexclude = ['/docs/file.md']\n"
+  },
+  "setup-filter": true
+}
+-- args
+git-filter process
+-- stdin-packets
+[
+  "git-filter-client\n", "version=2\n", null,
+  "capability=smudge\n", "capability=delay\n", null,
+  "command=smudge\n", "pathname=doc.md\n", "blob=b0faa3c5e6643bd160ddf3578829509bf129991a\n", null,
+  "First sentence.\nSecond sentence.\n", null,
+  "command=smudge\n", "pathname=./doc.md\n", "blob=b0faa3c5e6643bd160ddf3578829509bf129991a\n", null,
+  "First sentence.\nSecond sentence.\n", null,
+  "command=smudge\n", "pathname=docs/file.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null,
+  "#   Keep\n", null,
+  "command=smudge\n", "pathname=docs/./file.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null,
+  "#   Keep\n", null,
+  "command=smudge\n", "pathname=docs//file.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null,
+  "#   Keep\n", null,
+  "command=smudge\n", "pathname=docs/yamark.toml/first.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null, "#   Keep\n", null,
+  "command=smudge\n", "pathname=docs/yamark.toml/second.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null, "#   Keep\n", null,
+  "command=smudge\n", "pathname=doc.md\n", "blob=18facc4e56a8bce5e46541f709ee6f884bb0350c\n", null,
+  "#   Incoming\n", null,
+  "command=smudge\n", "pathname=doc.md\n", null,
+  "#   Incoming\n", null
+]
+-- stdout-packets
+[
+  "git-filter-server\n", "version=2\n", null,
+  "capability=smudge\n", "capability=delay\n", null,
+  "status=success\n", null, "First sentence. Second sentence.\n", null, null,
+  "status=success\n", null, "First sentence. Second sentence.\n", null, null,
+  "status=success\n", null, "#   Keep\n", null, null,
+  "status=success\n", null, "#   Keep\n", null, null,
+  "status=success\n", null, "#   Keep\n", null, null,
+  "status=success\n", null, "# Keep\n", null, null,
+  "status=success\n", null, "# Keep\n", null, null,
+  "status=success\n", null, "#   Incoming\n", null, null,
+  "status=success\n", null, "#   Incoming\n", null, null
+]
+-- stderr
+-- status
+0

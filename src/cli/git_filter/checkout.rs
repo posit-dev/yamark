@@ -1,4 +1,5 @@
-//! Read filter settings from the worktree and round-trip settings from the tree or index being verified.
+//! Resolve checkout configuration from the incoming Git tree or stage-zero index.
+//! Git may invoke smudge before materializing the configuration in the worktree.
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, VecDeque, hash_map::Entry as Slot};
@@ -141,6 +142,7 @@ pub(super) struct CheckoutConfigs {
     repository: OnceCell<Repository>,
     index_path: Option<PathBuf>,
     index: Option<IndexSnapshot>,
+    delayed_full_worktree: Option<bool>,
 }
 
 impl CheckoutConfigs {
@@ -236,6 +238,94 @@ impl CheckoutConfigs {
             .included());
         }
         Ok(Some(config))
+    }
+
+    fn staged_blob_matches(&mut self, repo: &Path, path: &Path, blob: &[u8]) -> Result<bool> {
+        self.refresh_index(repo, path)?;
+        let index = self.index.as_ref().expect("refreshed index");
+        Ok(matches!(index.entries.get(path), Some(Entry::File(oid)) if oid.as_bytes() == blob))
+    }
+
+    pub(super) fn begin_delayed_batch(&mut self) {
+        self.delayed_full_worktree = None;
+    }
+
+    pub(super) fn for_delayed(&mut self, repo: &Path, path: &Path) -> Option<Config> {
+        // Git replays before publishing the merged index. A modify/delete
+        // conflict can leave perfectly valid TOML from one side on disk.
+        self.refresh_index(repo, path).ok()?;
+        if self.nearest_config(repo, "", path).ok()?.is_some() {
+            return None;
+        }
+        let root = self.worktree(repo).ok()??;
+        for dir in path.parent()?.ancestors() {
+            match root.join(dir).join("yamark.toml").symlink_metadata() {
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                _ => return None,
+            }
+        }
+        // A sparse checkout can omit even a newly added config. Only a full
+        // checkout can establish absence after Git has materialized the files.
+        self.delayed_full_worktree
+            .get_or_insert_with(|| {
+                super::process::git_bool(repo, "core.sparseCheckout", "false") == Ok(false)
+            })
+            .then(Config::default)
+    }
+
+    /// For a treeless smudge the blob and its config must come from the same index read.
+    pub(super) fn for_smudge(
+        &mut self,
+        repo: &Path,
+        tree: &str,
+        path: &Path,
+        blob: Option<&[u8]>,
+    ) -> Result<Option<Config>> {
+        if tree.is_empty() {
+            let Some(blob) = blob else { return Ok(None) };
+            if !self.staged_blob_matches(repo, path, blob)? {
+                return Ok(None);
+            }
+        }
+        let selected = self.nearest_config(repo, tree, path)?;
+        let tracked_dir = selected.as_ref().and_then(|(path, _)| path.parent());
+        // Personal configurations can live outside Git. A tracked config in
+        // the old worktree must never masquerade as a local override.
+        let mut needs_index = !tree.is_empty();
+        for dir in path
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| Some(*dir) != tracked_dir)
+        {
+            let candidate = dir.join("yamark.toml");
+            let Some(root) = self.worktree(repo)? else {
+                break;
+            };
+            let local = root.join(&candidate);
+            if local.is_file() {
+                let root = root.to_owned();
+                if needs_index {
+                    self.refresh_index(repo, path)?;
+                    needs_index = false;
+                }
+                let index = self.index.as_mut().expect("refreshed index");
+                if index
+                    .tracked_config_path(repo, &root, &candidate)?
+                    .is_none()
+                {
+                    super::check_config_name(&local)?;
+                    let config = Config::from_path(&local)?;
+                    return Ok(CheckoutPath {
+                        config: &config,
+                        relative: path.strip_prefix(dir).expect("config is an ancestor"),
+                    }
+                    .included());
+                }
+            }
+        }
+        Ok(self
+            .load_selected(repo, tree, path, selected)?
+            .and_then(CheckoutPath::included))
     }
 
     pub(super) fn for_path<'a>(

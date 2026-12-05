@@ -1,0 +1,49 @@
+-- git-fixture
+{
+  "object-format": "sha1",
+  "config": {
+    "core.autocrlf": "false",
+    "core.hooksPath": ".git/no-hooks"
+  },
+  "files": {
+    ".gitignore": "!/doc.md\n!/covered/\n!/covered/other.md\n!/covered/yamark.toml\n",
+    "doc.md": "# Base\n",
+    "covered/other.md": "#   Keep\n",
+    "covered/yamark.toml": "[format]\nexclude = ['NEWS.md']\n"
+  },
+  "setup-filter": true
+}
+-- args
+git-filter process
+-- stdin-packets
+[
+  "git-filter-client\n", "version=2\n", null,
+  "capability=smudge\n", "capability=delay\n", null,
+  "command=smudge\n", "pathname=doc.md\n", "blob=e464cd2f1720fec1da96d623e55dcc12f3f01dc9\n", "can-delay=1\n", null,
+  "New sentence.\nAnother sentence.\n", null,
+  "command=smudge\n", "pathname=covered/NEWS.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", "can-delay=1\n", null,
+  "#   Keep\r\n", null,
+  "command=smudge\n", "pathname=covered/other.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", "can-delay=1\n", null,
+  "#   Keep\n", null,
+  "command=list_available_blobs\n", null,
+  "command=smudge\n", "pathname=doc.md\n", null, null,
+  "command=smudge\n", "pathname=covered/NEWS.md\n", null, null,
+  "command=smudge\n", "pathname=covered/other.md\n", null, null,
+  "command=list_available_blobs\n", null
+]
+-- stdout-packets
+[
+  "git-filter-server\n", "version=2\n", null,
+  "capability=smudge\n", "capability=delay\n", null,
+  "status=delayed\n", null,
+  "status=delayed\n", null,
+  "status=delayed\n", null,
+  "pathname=covered/NEWS.md\n", "pathname=covered/other.md\n", "pathname=doc.md\n", null, "status=success\n", null,
+  "status=success\n", null, "New sentence. Another sentence.\n", null, null,
+  "status=success\n", null, "#   Keep\r\n", null, null,
+  "status=success\n", null, "#   Keep\n", null, null,
+  null, "status=success\n", null
+]
+-- stderr
+-- status
+0
