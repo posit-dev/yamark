@@ -3,12 +3,11 @@
 use std::collections::{HashMap, VecDeque, hash_map::Entry as Slot};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 use std::{fs, io};
 
 use super::FilterMode;
-use super::driver::{native_path, run_with_input};
-use super::process::{Repository, entry_fields, git_stdout, git_stdout_bytes};
+use super::driver::native_path;
+use super::process::{Repository, entry_fields, git_stdout_bytes};
 use crate::config::Config;
 use crate::diagnostic::{Result, YamarkError};
 
@@ -298,14 +297,13 @@ fn load_config(
         Entry::File(oid) => git_stdout_bytes(repo, ["cat-file", "blob", oid])
             .map(Some)
             .map_err(YamarkError::new),
-        Entry::Link(oid) => match source {
-            VerificationSource::Index(index) => {
-                linked_config_contents(repo, LinkSource::Staged(index), config_path, oid.clone())
-            }
-            VerificationSource::Tree(tree) => {
-                tree_symlink_contents(repo, tree, config_path).map(Some)
-            }
-        },
+        Entry::Link(oid) => {
+            let source = match source {
+                VerificationSource::Index(index) => LinkSource::Staged(index),
+                VerificationSource::Tree(tree) => LinkSource::Tree(tree),
+            };
+            linked_config_contents(repo, source, config_path, oid.clone())
+        }
     }
     .map_err(|err| err.with_path(config_path))?;
     let Some(bytes) = bytes else { return Ok(None) };
@@ -317,11 +315,7 @@ fn load_config(
     ))
 }
 
-fn nearest_tree_entry(
-    repo: &Path,
-    tree: &str,
-    candidates: &[PathBuf],
-) -> Result<Option<(PathBuf, Entry)>> {
+fn tree_records(repo: &Path, tree: &str, candidates: &[PathBuf]) -> Result<Vec<u8>> {
     let mut args = [
         "--literal-pathspecs",
         "ls-tree",
@@ -334,7 +328,15 @@ fn nearest_tree_entry(
     .map(OsString::from)
     .to_vec();
     args.extend(candidates.iter().map(|path| git_path(path)));
-    let records = git_stdout_bytes(repo, args).map_err(YamarkError::new)?;
+    git_stdout_bytes(repo, args).map_err(YamarkError::new)
+}
+
+fn nearest_tree_entry(
+    repo: &Path,
+    tree: &str,
+    candidates: &[PathBuf],
+) -> Result<Option<(PathBuf, Entry)>> {
+    let records = tree_records(repo, tree, candidates)?;
     let mut nearest = None;
     for record in records.split(|&byte| byte == 0).filter(|r| !r.is_empty()) {
         let (filename, [mode, _, oid]) = entry_fields(record).map_err(YamarkError::new)?;
@@ -356,49 +358,10 @@ fn nearest_tree_entry(
     Ok(nearest.map(|(rank, entry)| (candidates[rank].clone(), entry)))
 }
 
-fn tree_symlink_contents(repo: &Path, tree: &str, path: &Path) -> Result<Vec<u8>> {
-    // A tree expression can itself be a subtree, e.g. HEAD:docs. Use its OID
-    // before appending the Git path. NUL input also accepts literal newlines.
-    let tree = git_stdout(repo, ["rev-parse", "--verify", "--end-of-options", tree])
-        .map_err(YamarkError::new)?;
-    let mut query = tree.trim_end().as_bytes().to_vec();
-    query.push(b':');
-    query.extend_from_slice(git_path(path).as_encoded_bytes());
-    let mut command = Command::new("git");
-    command
-        .arg("-C")
-        .arg(repo)
-        .args(["cat-file", "--batch=%(objecttype)", "--follow-symlinks"]);
-    if query.contains(&b'\n') {
-        command.arg("-z");
-        query.push(0);
-    } else {
-        query.push(b'\n');
-    }
-    let output =
-        run_with_input(&mut command, &query).map_err(|err| YamarkError::new(err.to_string()))?;
-    if !output.status.success() {
-        return Err(YamarkError::new(format!(
-            "git cat-file failed with {}",
-            output.status
-        )));
-    }
-    if output.stdout.starts_with(b"symlink ") {
-        return Err(YamarkError::new(
-            "config symlink points outside the checkout",
-        ));
-    }
-    output
-        .stdout
-        .strip_prefix(b"blob\n")
-        .and_then(|data| data.strip_suffix(b"\n"))
-        .map(Vec::from)
-        .ok_or_else(|| YamarkError::new("config symlink has no file target in checkout"))
-}
-
 enum LinkSource<'a> {
     Working(&'a Path),
     Staged(&'a StagedIndex),
+    Tree(&'a str),
 }
 
 // Git stores the link mode in the index even when core.symlinks=false makes
@@ -411,7 +374,7 @@ fn linked_config_contents(
 ) -> Result<Option<Vec<u8>>> {
     let worktree = match source {
         LinkSource::Working(root) => Some(root),
-        LinkSource::Staged(_) => None,
+        LinkSource::Staged(_) | LinkSource::Tree(_) => None,
     };
     let read = |path: &Path, oid: &str| match worktree {
         Some(root) => fs::read(root.join(path)).map_err(|err| YamarkError::new(err.to_string())),
@@ -449,6 +412,10 @@ fn linked_config_contents(
                     let exists = match source {
                         LinkSource::Working(root) => root.join(&current).is_dir(),
                         LinkSource::Staged(index) => index.has_directory(repo, &current)?,
+                        LinkSource::Tree(tree) => {
+                            tree_records(repo, tree, std::slice::from_ref(&current))?
+                                .starts_with(b"040000 ")
+                        }
                     };
                     if !exists {
                         return Err(YamarkError::new(
@@ -478,6 +445,10 @@ fn linked_config_contents(
                 LinkSource::Staged(index) => index
                     .entries(repo, std::slice::from_ref(&current))?
                     .remove(&current),
+                LinkSource::Tree(tree) => {
+                    nearest_tree_entry(repo, tree, std::slice::from_ref(&current))?
+                        .map(|(_, entry)| entry)
+                }
             };
             match entry {
                 Some(Entry::Conflict) if worktree.is_none() => return Ok(None),
