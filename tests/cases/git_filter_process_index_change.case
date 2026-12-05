@@ -19,7 +19,7 @@
 {
   "GIT_CONFIG_COUNT": "1",
   "GIT_CONFIG_KEY_0": "filter.yamark-md.clean",
-  "GIT_CONFIG_VALUE_0": "git read-tree HEAD:next && cat"
+  "GIT_CONFIG_VALUE_0": "case %f in restore.md) git read-tree HEAD ;; *) git read-tree HEAD:next ;; esac && cat"
 }
 -- args
 git-filter process
@@ -30,7 +30,9 @@ git-filter process
   "command=smudge\n", "pathname=doc.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null, "#   Keep\n", null,
   "command=clean\n", "pathname=doc.md\n", null, "edit config\n", null,
   "command=smudge\n", "pathname=doc.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null, "#   Keep\n", null,
-  "command=smudge\n", "pathname=also.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null, "#   Keep\n", null
+  "command=smudge\n", "pathname=also.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null, "#   Keep\n", null,
+  "command=clean\n", "pathname=restore.md\n", null, "restore index\n", null,
+  "command=smudge\n", "pathname=doc.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null, "#   Keep\n", null
 ]
 -- stdout-packets
 [
@@ -39,7 +41,9 @@ git-filter process
   "status=success\n", null, "# Keep\n", null, null,
   "status=success\n", null, "edit config\n", null, null,
   "status=success\n", null, "#   Keep\n", null, null,
-  "status=success\n", null, "#   Keep\n", null, null
+  "status=success\n", null, "#   Keep\n", null, null,
+  "status=success\n", null, "restore index\n", null, null,
+  "status=success\n", null, "# Keep\n", null, null
 ]
 -- stderr
 -- status

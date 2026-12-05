@@ -783,7 +783,8 @@ def test_git_filter_setup_uses_default_markdown_patterns_for_repo_arg() -> None:
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX executable shim for Git checkpoint")
-def test_smudge_preserves_exclusion_staged_after_index_read(tmp_path: Path) -> None:
+@pytest.mark.parametrize("index_change", ["stage-after-read", "swap-during-read"])
+def test_smudge_preserves_the_index_snapshot(tmp_path: Path, index_change: str) -> None:
     repo = tmp_path / "repo"
     (repo / "docs").mkdir(parents=True)
     init_repo(repo)
@@ -796,14 +797,32 @@ def test_smudge_preserves_exclusion_staged_after_index_read(tmp_path: Path) -> N
     run_git(repo, "add", "-f", "--", "yamark.toml", "docs/NEWS.md")
     run_yamark(repo, "git-filter", "setup")
 
-    # Stage the personal config once Git has emitted the entries that verified
-    # NEWS.md. Both the original and the new settings exclude those bytes.
+    if index_change == "swap-during-read":
+        # Only this replacement index tracks a nested config that includes NEWS.md.
+        replacement = tmp_path / "replacement"
+        shutil.copyfile(repo / ".git/index", replacement)
+        oid = run_git(repo, "rev-parse", ":yamark.toml").stdout.strip()
+        subprocess.run(
+            ["git", "update-index", "--add", "--cacheinfo", "100644", oid, "docs/yamark.toml"],
+            cwd=repo, env={**os.environ, "GIT_INDEX_FILE": str(replacement)}, check=True,
+        )
+
     shim = tmp_path / "git"
     shim.write_text(
         """#!/bin/sh
 case " $* " in
-    *' ls-files --stage '*)
+    *' ls-files --stage '*|*' diff-index --cached '*)
+        touch "$SHIM_DIR/observed"
+        if test "$INDEX_CHANGE" = swap-during-read; then
+            mv .git/index "$SHIM_DIR/original" && cp "$SHIM_DIR/replacement" .git/index || exit 1
+            "$REAL_GIT" "$@"
+            status=$?
+            mv "$SHIM_DIR/original" .git/index || exit 1
+            exit $status
+        fi
+        # Stage the personal config after Git has returned the captured entries.
         "$REAL_GIT" "$@" || exit $?
+        unset GIT_INDEX_FILE
         exec "$REAL_GIT" add -f -- docs/yamark.toml ;;
 esac
 exec "$REAL_GIT" "$@"
@@ -816,15 +835,21 @@ exec "$REAL_GIT" "$@"
     )
     git = shutil.which("git")
     assert git is not None
+    oid = run_git(repo, "rev-parse", ":docs/NEWS.md").stdout.strip()
     result = subprocess.run(
-        [git, "cat-file", "--filters", ":docs/NEWS.md"],
+        [git, "cat-file", "--batch=%(objecttype)", "--filters"],
         cwd=repo,
-        env={**os.environ, "REAL_GIT": git, "SHIM_DIR": str(tmp_path)},
+        env={**os.environ, "REAL_GIT": git, "SHIM_DIR": str(tmp_path), "INDEX_CHANGE": index_change},
+        input=f"{oid} docs/NEWS.md\n".encode() * 2,
         capture_output=True,
         check=True,
     )
-    assert run_git(repo, "show", ":docs/yamark.toml").stdout == personal
-    assert result.stdout == b"#   Keep\n"
+    assert (tmp_path / "observed").exists()
+    if index_change == "stage-after-read":
+        assert run_git(repo, "show", ":docs/yamark.toml").stdout == personal
+    else:
+        assert run_git(repo, "ls-files", "--", "docs/yamark.toml").stdout == ""
+    assert result.stdout == b"blob\n#   Keep\n\n" * 2
 
 
 def test_git_filter_clean_integrates_with_git_index_and_diff() -> None:

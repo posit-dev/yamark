@@ -10,7 +10,9 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use super::driver::{native_path, run_with_input};
-use super::process::{entry_fields, git_stdout, git_stdout_bytes};
+use super::process::{
+    checked_stdout, entry_fields, git_query, git_stdout, git_stdout_bytes, private_tempdir,
+};
 use crate::config::Config;
 use crate::diagnostic::{Result, YamarkError};
 
@@ -35,10 +37,10 @@ enum IndexVersion {
 }
 
 impl IndexVersion {
-    fn read(path: &Path) -> io::Result<Self> {
+    fn open(path: &Path) -> io::Result<(Self, Option<File>)> {
         let mut index = match File::open(path) {
             Ok(file) => file,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Self::Missing),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok((Self::Missing, None)),
             Err(err) => return Err(err),
         };
         // Even an empty index has a 12-byte header and a SHA-1 or SHA-256
@@ -47,14 +49,14 @@ impl IndexVersion {
         index.seek(SeekFrom::End(-32))?;
         index.read_exact(&mut trailer)?;
         if trailer[12..] != [0; 20] {
-            return Ok(Self::Trailer(trailer));
+            return Ok((Self::Trailer(trailer), Some(index)));
         }
         // index.skipHash writes zeroes. Compare those indexes by content so
         // equal sizes and filesystem timestamps cannot conceal an edit.
         index.rewind()?;
         let mut bytes = Vec::new();
         index.read_to_end(&mut bytes)?;
-        Ok(Self::Unhashed(bytes))
+        Ok((Self::Unhashed(bytes), Some(index)))
     }
 }
 
@@ -66,13 +68,26 @@ enum Entry {
 }
 
 impl IndexSnapshot {
-    fn load(repo: &Path, version: IndexVersion) -> Result<Self> {
-        let records = git_stdout_bytes(
-            repo,
-            ["ls-files", "--stage", "--full-name", "-z", "--", ":/"],
+    fn load(repo: &Path, version: IndexVersion, file: Option<File>) -> Result<Self> {
+        let mut entries = BTreeMap::new();
+        let Some(mut file) = file else {
+            return Ok(Self { version, entries });
+        };
+        // Git replaces the index atomically. Give it the image whose checksum
+        // we read, even if a writer installs another index before this query.
+        let scratch = private_tempdir().map_err(|err| YamarkError::new(err.to_string()))?;
+        let image = scratch.path().join("index");
+        file.rewind()
+            .and_then(|()| io::copy(&mut file, &mut File::create(&image)?))
+            .map_err(|err| YamarkError::new(err.to_string()))?;
+        drop(file);
+        let records = checked_stdout(
+            git_query(repo)
+                .env("GIT_INDEX_FILE", image)
+                .args(["ls-files", "--stage", "--full-name", "-z", "--", ":/"])
+                .output(),
         )
         .map_err(YamarkError::new)?;
-        let mut entries = BTreeMap::new();
         for record in records.split(|&byte| byte == 0).filter(|r| !r.is_empty()) {
             let (name, [mode, oid, stage]) = entry_fields(record).map_err(YamarkError::new)?;
             let Ok(name) = native_path(name) else {
@@ -144,16 +159,14 @@ impl CheckoutConfigs {
                 self.index_path.insert(repo.join(path))
             }
         };
-        // Close the handle before invoking Git. An open index can prevent
-        // another process from replacing it on Windows.
-        let version = IndexVersion::read(index_path)
+        let (version, file) = IndexVersion::open(index_path)
             .map_err(|err| YamarkError::new(err.to_string()).with_path(index_path))?;
         if self
             .index
             .as_ref()
             .is_none_or(|index| index.version != version)
         {
-            self.index = Some(IndexSnapshot::load(repo, version)?);
+            self.index = Some(IndexSnapshot::load(repo, version, file)?);
             self.directories.retain(|(tree, _), _| !tree.is_empty());
             self.settings.retain(|(tree, _), _| !tree.is_empty());
         }
