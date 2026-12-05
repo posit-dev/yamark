@@ -70,7 +70,16 @@ fn run_transcript(path: &Path) {
         if let Some(cwd) = &cwd {
             command.current_dir(cwd);
         }
-        command.envs(&case.env).args(split_args(&case.args));
+        for (key, value) in &case.env {
+            if value == "{{repo}}"
+                && let Some(repo) = &repo
+            {
+                command.env(key, repo.path());
+            } else {
+                command.env(key, value);
+            }
+        }
+        command.args(split_args(&case.args));
         command.write_stdin(case.stdin);
         command.env("NO_COLOR", "1");
         let assert = command.assert().code(case.status);

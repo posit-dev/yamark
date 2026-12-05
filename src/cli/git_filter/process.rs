@@ -77,7 +77,8 @@ pub(super) fn discover_repository(dir: &Path) -> Result<Repository, String> {
         // rev-parse also exits 128 for errors such as an invalid explicit GIT_DIR.
         if output
             .stderr
-            .starts_with(b"fatal: not a git repository (or any ")
+            .split(|&byte| byte == b'\n')
+            .any(|line| line.starts_with(b"fatal: not a git repository (or any "))
             && std::env::var_os("GIT_DIR").is_none()
         {
             return Ok(Repository::Outside);

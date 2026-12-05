@@ -1,0 +1,32 @@
+-- git-fixture
+{
+  "cwd": "standalone",
+  "config": {"core.hooksPath": ".git/no-hooks", "core.autocrlf": "false"},
+  "files": {
+    ".gitignore": "!/standalone/\n!yamark.toml\n",
+    "standalone/yamark.toml": "[format]\nexclude = ['keep.md']\n"
+  }
+}
+-- args
+git-filter clean --stdin-filename keep.md
+-- env
+{"GIT_TRACE": "1", "GIT_CEILING_DIRECTORIES": "{{repo}}"}
+-- stdin
+#   Keep
+-- stdout
+#   Keep
+-- stderr
+-- status
+0
+-- next
+-- args
+git-filter smudge --stdin-filename keep.md
+-- env
+{"GIT_TRACE": "1", "GIT_CEILING_DIRECTORIES": "{{repo}}"}
+-- stdin
+#   Keep
+-- stdout
+#   Keep
+-- stderr
+-- status
+0
