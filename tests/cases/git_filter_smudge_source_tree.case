@@ -2,6 +2,7 @@
 {
   "config": {"core.autocrlf": "false"},
   "files": {
+    ".gitignore": "!/incoming/\n!/incoming/docs/\n!/incoming/docs/yamark.toml\n",
     "incoming/docs/yamark.toml": "[format]\nexclude = [\"NEWS.md\"]\n"
   }
 }
