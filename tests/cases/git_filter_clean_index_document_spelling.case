@@ -1,8 +1,6 @@
 -- git-fixture
 {
   "requires-case-insensitive": true,
-  "object-format": "sha1",
-  "setup-filter": true,
   "config": {"core.autocrlf": "false", "core.ignoreCase": "true", "core.hooksPath": ".git/no-hooks"},
   "files": {
     ".gitignore": "!*/\n!*.md\n!/yamark.toml\n",
@@ -40,20 +38,3 @@ git-filter clean --stdin-filename Docs/note.md
 Docs/note.md:1:1: error: Git records this file with a different spelling. Use git mv to record the case-only rename through a temporary name
 -- status
 1
--- next
--- args
-git-filter process
--- stdin-packets
-[
-  "git-filter-client\n", "version=2\n", null, "capability=smudge\n", null,
-  "command=smudge\n", "pathname=Docs/Note.md\n", "blob=9502e74d869743f0e0c8580927804e76e778cec1\n", null,
-  "Keep << these   spaces >> here.\n", null
-]
--- stdout-packets
-[
-  "git-filter-server\n", "version=2\n", null, "capability=smudge\n", null,
-  "status=success\n", null, "Keep << these spaces >> here.\n", null, null
-]
--- stderr
--- status
-0

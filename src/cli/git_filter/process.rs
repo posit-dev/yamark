@@ -18,6 +18,33 @@ pub(super) fn git_query(repo: &Path) -> ProcessCommand {
     command
 }
 
+pub(super) fn run_git_with_paths(
+    repo_root: &Path,
+    prefix: &[&str],
+    paths: &[PathBuf],
+) -> Result<(), String> {
+    let mut args = prefix
+        .iter()
+        .map(|arg| OsString::from(*arg))
+        .collect::<Vec<_>>();
+    args.extend(paths.iter().map(|path| path.as_os_str().to_owned()));
+    run_git_os(repo_root, &args)
+}
+
+pub(super) fn run_git_os(repo_root: &Path, args: &[OsString]) -> Result<(), String> {
+    let output = ProcessCommand::new("git")
+        .arg("-C")
+        .arg(repo_root)
+        .args(args)
+        .output()
+        .map_err(|err| format!("failed to run git: {err}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format_git_error("git", output))
+    }
+}
+
 pub(super) fn git_stdout_bytes(
     repo_root: &Path,
     args: impl IntoIterator<Item = impl AsRef<OsStr>>,

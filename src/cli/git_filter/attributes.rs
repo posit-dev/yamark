@@ -106,44 +106,17 @@ fn git_attribute_path_pattern(path: &Path) -> Result<String, String> {
     Ok(parts.join("/"))
 }
 
-pub(super) struct AttributeEdit {
-    pub(super) added: usize,
-    previous: Option<String>,
-    updated: String,
-}
-
-impl AttributeEdit {
-    pub(super) fn restore(self, path: &Path) -> Result<(), String> {
-        if self.added == 0 {
-            return Ok(());
-        }
-        if !path.symlink_metadata().is_ok_and(|meta| meta.is_file())
-            || fs::read(path).map_err(|err| err.to_string())? != self.updated.as_bytes()
-        {
-            return Err(
-                ".gitattributes changed during adoption. The working-tree edit was preserved."
-                    .into(),
-            );
-        }
-        match self.previous {
-            Some(contents) => fs::write(path, contents),
-            None => fs::remove_file(path),
-        }
-        .map_err(|err| format!("{}: failed to restore attributes: {err}", path.display()))
-    }
-}
-
 pub(super) fn append_missing_attribute_lines(
     path: &Path,
     lines: &[String],
-) -> Result<AttributeEdit, String> {
+) -> Result<usize, String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|err| format!("{}: failed to create directory: {err}", parent.display()))?;
     }
-    let previous = match fs::read_to_string(path) {
-        Ok(existing) => Some(existing),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+    let existing = match fs::read_to_string(path) {
+        Ok(existing) => existing,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
         Err(err) => {
             return Err(format!(
                 "{}: failed to read attributes: {err}",
@@ -151,8 +124,7 @@ pub(super) fn append_missing_attribute_lines(
             ));
         }
     };
-    let existing = previous.as_deref().unwrap_or_default();
-    let mut updated = existing.to_owned();
+    let mut updated = existing.clone();
     let existing_lines = existing.lines().collect::<Vec<_>>();
     let mut added = 0;
     for line in lines {
@@ -167,14 +139,10 @@ pub(super) fn append_missing_attribute_lines(
         added += 1;
     }
     if added > 0 {
-        fs::write(path, &updated)
+        fs::write(path, updated)
             .map_err(|err| format!("{}: failed to write attributes: {err}", path.display()))?;
     }
-    Ok(AttributeEdit {
-        added,
-        previous,
-        updated,
-    })
+    Ok(added)
 }
 
 pub(super) fn remove_yamark_filter_attribute_lines(path: &Path) -> Result<usize, String> {

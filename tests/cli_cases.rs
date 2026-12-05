@@ -20,8 +20,6 @@ struct Case {
     git_status: Option<String>,
     git_index: Option<BTreeMap<String, String>>,
     git_worktree: Option<BTreeMap<String, String>>,
-    git_backups: Option<BTreeMap<String, String>>,
-    unlink: Option<String>,
 }
 
 #[test]
@@ -50,9 +48,7 @@ fn cli_cases() {
 fn run_transcript(path: &Path) {
     let cases = parse_cases(&fs::read_to_string(path).unwrap());
     let (repo, cwd) = if let Some(fixture) = &cases[0].git_fixture {
-        if !cfg!(unix)
-            && (fixture.get("unix-index-files").is_some() || fixture["requires-unix"] == true)
-        {
+        if !cfg!(unix) && fixture.get("unix-index-files").is_some() {
             return;
         }
         let Some(repo) = create_git_fixture(fixture) else {
@@ -64,17 +60,7 @@ fn run_transcript(path: &Path) {
         (None, None)
     };
     for case in cases {
-        if let Some(name) = case.unlink {
-            fs::remove_file(
-                repo.as_ref()
-                    .expect("unlink needs git-fixture")
-                    .path()
-                    .join(name),
-            )
-            .unwrap();
-        }
         let mut command = Command::cargo_bin("yamark").unwrap();
-        command.env("YAMARK_CASE_BIN", env!("CARGO_BIN_EXE_yamark"));
         if let Some(cwd) = &cwd {
             command.current_dir(cwd);
         }
@@ -89,23 +75,8 @@ fn run_transcript(path: &Path) {
             "stdout mismatch in {}",
             path.display()
         );
-        let mut stderr = String::from_utf8_lossy(&output.stderr);
-        if let Some(files) = case.git_backups {
-            let directory = stderr
-                .lines()
-                .find_map(|line| line.strip_prefix("Backups for these paths are in "))
-                .expect("missing backup directory in stderr");
-            for (name, expected) in files {
-                assert_eq!(
-                    fs::read(Path::new(directory).join(&name)).unwrap(),
-                    expected.as_bytes(),
-                    "backup bytes mismatch for {name}"
-                );
-            }
-            stderr = stderr.replace(directory, "{{backups}}").into();
-        }
         assert_eq!(
-            redact_repo(stderr.as_bytes(), repo.as_ref()),
+            redact_repo(&output.stderr, repo.as_ref()),
             case.stderr,
             "stderr mismatch in {}",
             path.display()
@@ -223,15 +194,9 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
             .assert()
             .success();
     };
-    if let Some(format) = fixture["object-format"].as_str() {
-        git(&["init", "-q", &format!("--object-format={format}")]);
-    } else {
-        git(&["init", "-q"]);
-    }
+    git(&["init", "-q"]);
     let case_insensitive = repo.path().join(".GIT").is_dir();
-    if fixture["requires-case-insensitive"] == true && !case_insensitive
-        || fixture["requires-case-sensitive"] == true && case_insensitive
-    {
+    if fixture["requires-case-insensitive"] == true && !case_insensitive {
         return None;
     }
     git(&["config", "user.name", "CLI Case"]);
@@ -278,15 +243,6 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
                 .success();
         }
     }
-    if let Some(links) = fixture.get("hard-links") {
-        for (name, target) in links.as_object().unwrap() {
-            fs::hard_link(
-                repo.path().join(target.as_str().unwrap()),
-                repo.path().join(name),
-            )
-            .unwrap();
-        }
-    }
     git(&["add", "."]);
     if let Some(links) = fixture.get("symlinks") {
         for (name, target) in links.as_object().unwrap() {
@@ -311,14 +267,6 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
                 .collect();
             git(&args);
         }
-    }
-    if fixture["setup-filter"].as_bool() == Some(true) {
-        Command::cargo_bin("yamark")
-            .unwrap()
-            .current_dir(repo.path())
-            .args(["git-filter", "setup"])
-            .assert()
-            .success();
     }
     Some(repo)
 }
@@ -372,9 +320,7 @@ fn flush(case: &mut Case, section: &str, body: &str) {
         "args" => case.args = value.to_owned(),
         "env" => case.env = serde_json::from_str(value).unwrap(),
         "stdin" => case.stdin = body.to_owned(),
-        "stdin-packets" => case.stdin = packet_stream(value),
         "stdout" => case.stdout = body.to_owned(),
-        "stdout-packets" => case.stdout = packet_stream(value),
         "stderr" => case.stderr = body.to_owned(),
         "status" => case.status = value.trim().parse().unwrap(),
         "stdout-template" => case.stdout = render_output_template(value),
@@ -383,8 +329,6 @@ fn flush(case: &mut Case, section: &str, body: &str) {
         "git-status" => case.git_status = Some(body.to_owned()),
         "git-index" => case.git_index = Some(serde_json::from_str(value).unwrap()),
         "git-worktree" => case.git_worktree = Some(serde_json::from_str(value).unwrap()),
-        "git-backups" => case.git_backups = Some(serde_json::from_str(value).unwrap()),
-        "unlink" => case.unlink = Some(value.to_owned()),
         "" => {}
         other => panic!("unknown case section {other}"),
     }
@@ -410,16 +354,4 @@ fn render_output_template(json: &str) -> String {
 
 fn split_args(input: &str) -> Vec<String> {
     input.split_whitespace().map(ToOwned::to_owned).collect()
-}
-
-fn packet_stream(json: &str) -> String {
-    use std::fmt::Write;
-    let mut stream = String::new();
-    for packet in serde_json::from_str::<Vec<Option<String>>>(json).unwrap() {
-        match packet {
-            Some(payload) => write!(stream, "{:04x}{payload}", payload.len() + 4).unwrap(),
-            None => stream.push_str("0000"),
-        }
-    }
-    stream
 }

@@ -1,7 +1,5 @@
 -- git-fixture
 {
-  "setup-filter": true,
-  "object-format": "sha1",
   "config": {
     "core.autocrlf": "false",
     "core.hooksPath": ".git/no-hooks",
@@ -27,23 +25,6 @@ git-filter clean --stdin-filename doc.md
 #   Title
 -- stdout
 # Title
--- stderr
--- status
-0
--- next
--- args
-git-filter process
--- stdin-packets
-[
-  "git-filter-client\n", "version=2\n", null, "capability=smudge\n", null,
-  "command=smudge\n", "pathname=doc.md\n", "blob=1a92c22f11b7bb71b5b91d5b5623f1b572ff5fdd\n", null,
-  "#   Title\n", null
-]
--- stdout-packets
-[
-  "git-filter-server\n", "version=2\n", null, "capability=smudge\n", null,
-  "status=success\n", null, "#   Title\n", null, null
-]
 -- stderr
 -- status
 0
