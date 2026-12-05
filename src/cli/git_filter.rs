@@ -242,7 +242,7 @@ fn direct_worktree_config(
         .transpose()?
         .flatten();
     for dir in path.ancestors().skip(1) {
-        if root.as_ref().is_some_and(|root| path.starts_with(root)) {
+        if root.as_deref() == Some(dir) {
             break;
         }
         if dir.is_symlink()
