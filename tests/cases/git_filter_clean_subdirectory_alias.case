@@ -1,0 +1,21 @@
+-- git-fixture
+{
+  "config": {"core.hooksPath": ".git/no-hooks", "core.autocrlf": "false"},
+  "files": {
+    ".gitignore": "!*/\n!yamark.toml\n!*.md\n",
+    "project/yamark.toml": "[format]\nexclude = ['/docs/slides/NEWS.md']\n",
+    "project/docs/readme.md": "Docs.\n",
+    "project/assets/NEWS.md": "#   Keep\n"
+  },
+  "symlinks": {"alias": "project/docs", "project/docs/slides": "project/assets"},
+  "git-after-commit": [["init", "-q", "project"]]
+}
+-- args
+git-filter clean --stdin-filename alias/slides/NEWS.md
+-- stdin
+#   Keep
+-- stdout
+#   Keep
+-- stderr
+-- status
+0

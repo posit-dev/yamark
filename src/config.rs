@@ -188,7 +188,7 @@ impl Config {
             cwd().join(path)
         };
         let path = resolve_parent_components(&path);
-        written_path_below(&path, &base).map(Path::to_owned)
+        written_path_below(&path, &base)
     }
 
     fn relative_formatted_path(&self, path: &Path) -> PathBuf {
@@ -199,19 +199,19 @@ impl Config {
     }
 }
 
-/// Match the directory itself by identity, leaving names below it as written.
-fn written_path_below<'a>(path: &'a Path, directory: &Path) -> Option<&'a Path> {
+/// Follow a directory alias only as far as needed to enter the requested tree.
+/// Keep all names below that point as written, including other symlinks.
+fn written_path_below(path: &Path, directory: &Path) -> Option<PathBuf> {
     if let Ok(relative) = path.strip_prefix(directory) {
-        return Some(relative);
+        return Some(relative.to_owned());
     }
     let directory = directory.canonicalize().ok()?;
-    // Use the outermost matching ancestor, consistent with the prefix match.
     let ancestors = path.ancestors().skip(1).collect::<Vec<_>>();
-    let alias = ancestors
-        .into_iter()
-        .rev()
-        .find(|ancestor| ancestor.canonicalize().is_ok_and(|dir| dir == directory))?;
-    path.strip_prefix(alias).ok()
+    ancestors.into_iter().rev().find_map(|ancestor| {
+        let resolved = ancestor.canonicalize().ok()?;
+        let inside = resolved.strip_prefix(&directory).ok()?;
+        Some(inside.join(path.strip_prefix(ancestor).ok()?))
+    })
 }
 
 /// Preserve written symlink names while resolving each `..` to its filesystem
