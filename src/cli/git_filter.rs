@@ -232,7 +232,7 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
             let path = checkout::lookup_path(path);
             let mut configs = checkout::CheckoutConfigs::default();
             match source {
-                FilterSource::Delayed => Ok(delayed_config(path)),
+                FilterSource::Delayed => Ok(configs.for_delayed(Path::new("."), path)),
                 FilterSource::Tree(tree) => configs
                     .for_path(Path::new("."), &tree, path)
                     .map(|file| file.and_then(checkout::CheckoutPath::included)),
@@ -268,34 +268,6 @@ fn worktree_config(path: &Path, root: Option<&Path>) -> crate::diagnostic::Resul
         return Ok(Some(Config::default()));
     };
     worktree_file_config(path, &candidate)
-}
-
-fn delayed_config(path: &Path) -> Option<Config> {
-    // Git has materialized the merged config before requesting a delayed
-    // file again. An unresolved config (conflict markers, a missing symlink
-    // target, or a link outside the checkout) cannot authorize formatting.
-    let root = env::current_dir().ok()?.canonicalize().ok()?;
-    if !path
-        .components()
-        .all(|part| matches!(part, std::path::Component::Normal(_)))
-    {
-        return None;
-    }
-    for dir in path.parent()?.ancestors() {
-        let candidate = root.join(dir).join("yamark.toml");
-        match candidate.symlink_metadata() {
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(_) => return None,
-            Ok(metadata) if metadata.is_dir() => continue,
-            Ok(_) => {}
-        }
-        let target = candidate.canonicalize().ok()?;
-        if !target.starts_with(&root) || !target.is_file() {
-            return None;
-        }
-        return worktree_file_config(path, &candidate).ok().flatten();
-    }
-    Some(Config::default())
 }
 
 fn worktree_file_config(

@@ -91,6 +91,7 @@ fn serve() -> io::Result<()> {
             .any(|line| line == b"command=list_available_blobs")
             && delay
         {
+            configs.begin_delayed_batch();
             for (path, file) in &mut delayed {
                 if !file.announced {
                     write_packet(&mut output, &[b"pathname=", &path[..], b"\n"].concat())?;
@@ -214,7 +215,7 @@ fn filter_file(
                 )));
             }
             let config = match tree {
-                _ if replay => Ok(super::delayed_config(path)),
+                _ if replay => Ok(configs.for_delayed(Path::new("."), path)),
                 Some(tree) => configs.for_smudge(Path::new("."), tree, path, field(b"blob=")),
                 None => super::worktree_config(path, Some(&std::env::current_dir()?)),
             }

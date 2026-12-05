@@ -33,7 +33,9 @@ Yamark's clean and smudge commands and its round-trip checks skip external embed
 
 During checkout, Git 2.27 and later can tell Yamark which tree it is checking out. Yamark reads the nearest tracked `yamark.toml` from that tree, so an exclusion for `NEWS.md` applies even if Git checks out `NEWS.md` first. If the tracked config is a symbolic link, its target must also be in the tree. An untracked `yamark.toml` can supply personal settings for both `git add` and `git restore`. Yamark uses it when it is closer to the file than the incoming revision’s nearest config, or when that revision has no config for the file. Configuration discovery stops at the worktree root.
 
-When Git omits the tree, Yamark uses the staged settings if the incoming file matches the staged blob. During a merge or cherry-pick, the incoming file can differ. Git can then delay writing the file until it has checked out the config. Yamark uses those settings to column-wrap ordinary Markdown and preserve excluded files byte for byte. If Git cannot identify the source or delay checkout, Yamark preserves the incoming bytes. A conflict in the staged config or its symlink target also preserves the bytes.
+When Git omits the tree, Yamark uses the staged settings if the incoming file matches the staged blob. A conflict in the staged config or its symlink target preserves the incoming bytes.
+
+During a merge or cherry-pick, Git can supply a different blob and delay writing the file. A sparse checkout can hide a tracked config, and a conflict can leave one side’s valid `yamark.toml` on disk. Yamark applies default column wrapping only in a full checkout when both the index and the working tree show no config for that path. Otherwise it leaves the incoming bytes unchanged, so even ordinary Markdown can appear one sentence per line. Git requests that cannot be verified or delayed also keep the incoming bytes.
 
 Invoking `yamark git-filter smudge` directly uses the working-tree config.
 Pass `--source-tree <tree-ish>` to read configuration from a particular tree.

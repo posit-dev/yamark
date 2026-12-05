@@ -498,6 +498,56 @@ def test_merge_preserves_newly_excluded_heading_and_local_paragraph(tmp_path: Pa
     assert run_git(repo, "status", "--porcelain").stdout == ""
 
 
+@pytest.mark.parametrize("sparse", [False, True], ids=["modify-delete", "sparse"])
+def test_merge_preserves_bytes_when_the_worktree_cannot_identify_settings(
+    tmp_path: Path, sparse: bool,
+) -> None:
+    repo = tmp_path
+    init_repo(repo)
+    run_git(repo, "config", "commit.gpgSign", "false")
+    run_git(repo, "config", "core.hooksPath", ".git/no-hooks")
+    run_git(repo, "config", "core.autocrlf", "false")
+    run_git(repo, "config", "merge.renormalize", "false")
+    config, doc = repo / "yamark.toml", repo / "doc.md"
+    incoming = b"#   Keep\n"
+    exclusion = b"[format]\nexclude = ['doc.md']\n"
+    if not sparse:
+        config.write_bytes(exclusion)
+        run_git(repo, "add", "-f", "--", config.name)
+    doc.write_bytes(b"# Base\n")
+    run_git(repo, "add", "-f", "--", doc.name)
+    run_git(repo, "commit", "-qm", "base")
+    run_git(repo, "checkout", "-qb", "incoming")
+    if sparse:
+        config.write_bytes(exclusion)
+        run_git(repo, "add", "-f", "--", config.name)
+    else:
+        run_git(repo, "rm", "--", config.name)
+    doc.write_bytes(incoming)
+    run_git(repo, "add", "-u")
+    run_git(repo, "commit", "-qm", "incoming document")
+    run_git(repo, "checkout", "-q", "main")
+    if sparse:
+        run_git(repo, "commit", "--allow-empty", "-qm", "diverge")
+        run_git(repo, "sparse-checkout", "set", "--no-cone", "/doc.md")
+        assert not config.exists()
+    else:
+        config.write_bytes(b"[format]\nexclude = ['other.md']\n")
+        run_git(repo, "add", "-u")
+        run_git(repo, "commit", "-qm", "modify settings on the other side")
+    run_yamark(repo, "git-filter", "setup")
+    merge = subprocess.run(["git", "merge", "--no-edit", "incoming"], cwd=repo, capture_output=True)
+    assert merge.returncode == (0 if sparse else 1), merge.stderr
+    if sparse:
+        assert not config.exists()
+        assert run_git(repo, "show", ":yamark.toml").stdout == exclusion.decode()
+    else:
+        assert run_git(repo, "ls-files", "--unmerged", "--", config.name).stdout
+        assert config.read_bytes() == b"[format]\nexclude = ['other.md']\n"
+    assert run_git(repo, "show", ":doc.md").stdout == incoming.decode()
+    assert doc.read_bytes() == incoming
+
+
 def test_git_filter_setup_configures_current_repo_for_specific_path() -> None:
     with TemporaryDirectory(prefix="yamark-pytest-git-") as temp:
         repo = Path(temp)

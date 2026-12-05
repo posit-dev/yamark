@@ -111,6 +111,7 @@ pub(super) struct CheckoutConfigs {
     defaults: Config,
     index_path: Option<PathBuf>,
     index: Option<IndexSnapshot>,
+    delayed_full_worktree: Option<bool>,
 }
 
 impl CheckoutConfigs {
@@ -150,6 +151,42 @@ impl CheckoutConfigs {
         self.refresh_index(repo)?;
         let index = self.index.as_ref().expect("refreshed index");
         Ok(matches!(index.entries.get(path), Some(Entry::File(oid)) if oid.as_bytes() == blob))
+    }
+
+    pub(super) fn begin_delayed_batch(&mut self) {
+        self.delayed_full_worktree = None;
+    }
+
+    pub(super) fn for_delayed(&mut self, repo: &Path, path: &Path) -> Option<Config> {
+        // Git replays before publishing the merged index. A modify/delete
+        // conflict can leave perfectly valid TOML from one side on disk.
+        self.refresh_index(repo).ok()?;
+        if self.nearest_config(repo, "", path).ok()?.is_some() {
+            return None;
+        }
+        for dir in path.parent()?.ancestors() {
+            match repo.join(dir).join("yamark.toml").symlink_metadata() {
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                _ => return None,
+            }
+        }
+        // A sparse checkout can omit even a newly added config. Only a full
+        // checkout can establish absence after Git has materialized the files.
+        self.delayed_full_worktree
+            .get_or_insert_with(|| {
+                git_stdout(
+                    repo,
+                    [
+                        "config",
+                        "--type=bool",
+                        "--default=false",
+                        "--get",
+                        "core.sparseCheckout",
+                    ],
+                )
+                .is_ok_and(|value| value.trim_end() == "false")
+            })
+            .then(Config::default)
     }
 
     pub(super) fn for_smudge(
