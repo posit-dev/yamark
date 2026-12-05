@@ -402,6 +402,9 @@ fn adopt_git_filter(
             previous_attributes,
             &staged_paths,
         ) {
+            Ok(()) if matches!(err, worktree::InstallError::IncompleteRollback(_)) => Err(format!(
+                "{err}\nRollback incomplete. Review the repository before continuing."
+            )),
             Ok(()) => Err(format!("{err}\nRolled back yamark Git filter adoption.")),
             Err(rollback_err) => Err(format!(
                 "{err}\nRollback failed: {rollback_err}\nReview the repository before continuing."

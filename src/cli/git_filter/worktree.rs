@@ -17,6 +17,8 @@ pub(super) enum Checkout {
 pub(super) enum InstallError {
     #[error("{0}")]
     Failed(String),
+    #[error("{0}")]
+    IncompleteRollback(String),
     #[error("{0}. Staged changes were preserved.")]
     IndexBusy(&'static str),
 }
@@ -59,18 +61,20 @@ impl Checkout {
             for path in paths {
                 let target = repo_root.join(path);
                 let source = converted.path().join(path);
-                let backup = match self {
-                    Self::Adopt => Some(source.as_path()),
-                    Self::Join => None,
-                };
-                if install_checkout_file(&source, &target, backup).map_err(|err| {
+                install_checkout_file(&source, &target, |current| {
+                    if matches!(self, Self::Adopt) {
+                        fs::write(&source, current)?;
+                    }
+                    // A write can fail partway, so record the backup before touching the file.
+                    changed.push(path.as_path());
+                    Ok(())
+                })
+                .map_err(|err| {
                     format!(
                         "{}: failed to install smudged file: {err}",
                         target.display()
                     )
-                })? {
-                    changed.push(path.as_path());
-                }
+                })?;
             }
             index::refresh(repo_root, &changed)?;
             if let Self::Adopt = self {
@@ -81,11 +85,20 @@ impl Checkout {
         if let Err(InstallError::Failed(err)) = &result
             && matches!(self, Self::Adopt)
         {
+            let mut failures = Vec::new();
             for path in changed {
                 let target = repo_root.join(path);
-                install_checkout_file(&converted.path().join(path), &target, None).map_err(
-                    |restore| format!("{err}\nFailed to restore {}: {restore}", target.display()),
-                )?;
+                if let Err(restore) =
+                    install_checkout_file(&converted.path().join(path), &target, |_| Ok(()))
+                {
+                    failures.push(format!("Failed to restore {}: {restore}", target.display()));
+                }
+            }
+            if !failures.is_empty() {
+                return Err(InstallError::IncompleteRollback(format!(
+                    "{err}\n{}",
+                    failures.join("\n")
+                )));
             }
         }
         result
@@ -95,7 +108,11 @@ impl Checkout {
 /// Write through an existing regular file handle to preserve its ACL, owner
 /// and permissions. A hard-linked file can be kept as-is, but replacing its
 /// bytes in place would also edit another path.
-fn install_checkout_file(source: &Path, target: &Path, backup: Option<&Path>) -> io::Result<bool> {
+fn install_checkout_file(
+    source: &Path,
+    target: &Path,
+    before_write: impl FnOnce(&[u8]) -> io::Result<()>,
+) -> io::Result<()> {
     let converted = fs::read(source)?;
     let mut options = fs::OpenOptions::new();
     options.read(true);
@@ -119,7 +136,7 @@ fn install_checkout_file(source: &Path, target: &Path, backup: Option<&Path>) ->
     let mut current = Vec::new();
     open(&options)?.read_to_end(&mut current)?;
     if current == converted {
-        return Ok(false);
+        return Ok(());
     }
     let mut file = open(options.write(true))?;
     #[cfg(unix)]
@@ -132,9 +149,7 @@ fn install_checkout_file(source: &Path, target: &Path, backup: Option<&Path>) ->
             "cannot rewrite a file with multiple hard links",
         ));
     }
-    if let Some(backup) = backup {
-        fs::write(backup, &current)?;
-    }
+    before_write(&current)?;
     let mut write = |bytes: &[u8]| -> io::Result<()> {
         file.rewind()?;
         file.write_all(bytes)?;
@@ -148,5 +163,5 @@ fn install_checkout_file(source: &Path, target: &Path, backup: Option<&Path>) ->
         })?;
         return Err(err);
     }
-    Ok(true)
+    Ok(())
 }
