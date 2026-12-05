@@ -1,0 +1,55 @@
+-- git-fixture
+{
+  "config": {"core.hooksPath": ".git/no-hooks", "core.autocrlf": "false", "core.symlinks": "false"},
+  "files": {
+    ".gitignore": "!*/\n!*.md\n!*.toml\n!/.gitattributes\n",
+    "yamark.toml": "./settings.toml",
+    "settings.toml": "[format]\nexclude = ['doc.md']\n",
+    "doc.md": "#   Keep\n"
+  },
+  "git-after-commit": [
+    ["-c", "alias.stage-link=!git update-index --cacheinfo 120000 $(git rev-parse :yamark.toml) yamark.toml", "stage-link"],
+    ["commit", "-qm", "Track config link"]
+  ]
+}
+-- args
+git-filter adopt
+-- stdin
+-- stdout
+Adopted yamark Git filter in {{repo}}
+Updated .gitattributes with 4 new attribute pattern(s)
+Staged .gitattributes and 1 normalized Markdown file(s).
+
+Review and commit with:
+  git diff --cached
+  git commit -m "Normalize Markdown with yamark Git filter"
+-- stderr
+-- git-index
+{"doc.md": "#   Keep\n"}
+-- status
+0
+-- next
+-- git-args
+commit -qm Adopt
+-- stdin
+-- stdout
+-- stderr
+-- status
+0
+-- next
+-- git-args
+-c filter.yamark-md.clean=cat rm -q -- settings.toml
+-- stdin
+-- stdout
+-- stderr
+-- status
+0
+-- next
+-- args
+git-filter check
+-- stdin
+-- stdout
+yamark Git filter check passed for 1 Markdown file(s).
+-- stderr
+-- status
+0

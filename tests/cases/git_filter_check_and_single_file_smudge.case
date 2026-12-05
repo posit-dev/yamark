@@ -1,0 +1,30 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/.gitattributes\n!/doc.md\n!/yamark.toml\n!/local-config\n",
+    ".gitattributes": "*.md filter=yamark-md\n",
+    "doc.md": "#   Title\n",
+    "yamark.toml": "[format]\nexclude = ['doc.md']\n",
+    "local-config": "[format]\nexclude = []\n"
+  },
+  "git-after-commit": [["mv", "-f", "local-config", "yamark.toml"]]
+}
+-- args
+git-filter check
+-- stdin
+-- stdout
+yamark Git filter check passed for 1 Markdown file(s).
+-- stderr
+-- status
+0
+-- next
+-- args
+git-filter smudge --stdin-filename doc.md
+-- stdin
+#   Title
+-- stdout
+# Title
+-- stderr
+-- status
+0

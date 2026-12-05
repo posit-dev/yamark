@@ -1,0 +1,23 @@
+-- git-fixture
+{
+  "config": {"core.hooksPath": ".git/no-hooks", "core.autocrlf": "false", "core.symlinks": "false"},
+  "files": {
+    ".gitignore": "!/.gitattributes\n!/*.md\n!/*.toml\n",
+    ".gitattributes": "*.md filter=yamark-md -text\n",
+    "doc.md": "#   Keep\n",
+    "settings.toml": "[format]\nexclude = ['doc.md']\n",
+    "yamark.toml": "settings.toml/."
+  },
+  "git-after-commit": [
+    ["-c", "alias.stage-link=!git update-index --cacheinfo 120000 $(git rev-parse :yamark.toml) yamark.toml", "stage-link"],
+    ["commit", "-qm", "Track config link"]
+  ]
+}
+-- args
+git-filter check
+-- stdin
+-- stdout
+-- stderr
+error: yamark.toml:1:1: error: config symlink has no file target in checkout
+-- status
+1

@@ -1,0 +1,33 @@
+-- git-fixture
+{
+  "config": {
+    "core.autocrlf": "false",
+    "core.hooksPath": ".git/no-hooks"
+  },
+  "files": {
+    ".gitignore": "!*/\n!*.md\n!yamark.toml\n",
+    "yamark.toml": "[format]\nexclude = ['NEWS.md']\n",
+    "assets/NEWS.md": "#   Keep\n",
+    "inner/doc.md": "Inner.\n"
+  },
+  "symlinks": {
+    "inner/slides": "assets"
+  },
+  "git-after-commit": [
+    [
+      "init",
+      "-q",
+      "inner"
+    ]
+  ],
+  "cwd": "inner"
+}
+-- args
+git-filter clean --stdin-filename slides/NEWS.md
+-- stdin
+#   Keep
+-- stdout
+# Keep
+-- stderr
+-- status
+0

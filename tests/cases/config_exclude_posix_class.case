@@ -1,0 +1,31 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/*.md\n!/yamark.toml\n",
+    "yamark.toml": "[format]\nexclude = ['[[:digit:]]*.md', 'range[0-9].md', 'page[[:]*.md']\n",
+    "1-report.md": "#   Keep\n",
+    "a-report.md": "#   Format\n",
+    "range5.md": "#   Keep\n",
+    "rangeA.md": "#   Format\n",
+    "page[en].md": "#   Keep\n",
+    "page-en.md": "#   Format\n"
+  }
+}
+-- args
+format --config yamark.toml 1-report.md a-report.md range5.md rangeA.md page[en].md page-en.md
+-- stdin
+-- stdout
+6 files scanned, 3 formatted, 0 unchanged, 3 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "1-report.md": "#   Keep\n",
+  "a-report.md": "# Format\n",
+  "range5.md": "#   Keep\n",
+  "rangeA.md": "# Format\n",
+  "page[en].md": "#   Keep\n",
+  "page-en.md": "# Format\n"
+}
+-- status
+0

@@ -5,9 +5,14 @@ use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 
+#[path = "support/symlink.rs"]
+mod symlink;
+
 #[derive(Default)]
 struct Case {
     args: String,
+    git_command: bool,
+    env: BTreeMap<String, String>,
     stdin: String,
     stdout: String,
     stderr: String,
@@ -37,24 +42,35 @@ fn cli_cases() {
     }
 
     for path in cases {
-        let case = parse_case(&fs::read_to_string(&path).unwrap());
-        if !cfg!(unix)
-            && case
-                .git_fixture
-                .as_ref()
-                .is_some_and(|fixture| fixture.get("unix-index-files").is_some())
-        {
-            continue;
+        run_transcript(&path);
+    }
+}
+
+fn run_transcript(path: &Path) {
+    let cases = parse_cases(&fs::read_to_string(path).unwrap());
+    let (repo, cwd) = if let Some(fixture) = &cases[0].git_fixture {
+        if !cfg!(unix) && fixture.get("unix-index-files").is_some() {
+            return;
         }
-        let repo = case.git_fixture.as_ref().map(create_git_fixture);
-        let mut command = Command::cargo_bin("yamark").unwrap();
-        if let Some(repo) = &repo {
-            let cwd = case.git_fixture.as_ref().unwrap()["cwd"]
-                .as_str()
-                .unwrap_or(".");
-            command.current_dir(repo.path().join(cwd));
+        let Some(repo) = create_git_fixture(fixture) else {
+            return;
+        };
+        let cwd = repo.path().join(fixture["cwd"].as_str().unwrap_or("."));
+        (Some(repo), Some(cwd))
+    } else {
+        (None, None)
+    };
+    for case in cases {
+        let mut command = if case.git_command {
+            assert!(repo.is_some(), "git-args needs git-fixture");
+            Command::new("git")
+        } else {
+            Command::cargo_bin("yamark").unwrap()
+        };
+        if let Some(cwd) = &cwd {
+            command.current_dir(cwd);
         }
-        command.args(split_args(&case.args));
+        command.envs(&case.env).args(split_args(&case.args));
         command.write_stdin(case.stdin);
         command.env("NO_COLOR", "1");
         let assert = command.assert().code(case.status);
@@ -175,7 +191,7 @@ fn case_selection_rejects_unmatched_filters() {
     }
 }
 
-fn create_git_fixture(fixture: &serde_json::Value) -> tempfile::TempDir {
+fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> {
     let repo = tempfile::tempdir().unwrap();
     let git = |args: &[&str]| {
         Command::new("git")
@@ -185,6 +201,10 @@ fn create_git_fixture(fixture: &serde_json::Value) -> tempfile::TempDir {
             .success();
     };
     git(&["init", "-q"]);
+    let case_insensitive = repo.path().join(".GIT").is_dir();
+    if fixture["requires-case-insensitive"] == true && !case_insensitive {
+        return None;
+    }
     git(&["config", "user.name", "CLI Case"]);
     git(&["config", "user.email", "cli-case@example.test"]);
     git(&["config", "commit.gpgSign", "false"]);
@@ -230,24 +250,54 @@ fn create_git_fixture(fixture: &serde_json::Value) -> tempfile::TempDir {
         }
     }
     git(&["add", "."]);
+    if let Some(links) = fixture.get("symlinks") {
+        for (name, target) in links.as_object().unwrap() {
+            let link = repo.path().join(name);
+            let target = repo.path().join(target.as_str().unwrap());
+            if !symlink::make_symlink(&target, &link) {
+                return None;
+            }
+            if fixture["track-symlinks"] == true {
+                git(&["add", "--", name]);
+            }
+        }
+    }
     git(&["commit", "-q", "-m", "fixture"]);
-    repo
+    if let Some(commands) = fixture.get("git-after-commit") {
+        for args in commands.as_array().unwrap() {
+            let args: Vec<&str> = args
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|arg| arg.as_str().unwrap())
+                .collect();
+            git(&args);
+        }
+    }
+    Some(repo)
 }
 
 fn redact_repo(bytes: &[u8], repo: Option<&tempfile::TempDir>) -> String {
     let text = String::from_utf8_lossy(bytes).into_owned();
     let Some(repo) = repo else { return text };
     let root = repo.path().canonicalize().unwrap();
+    let text = text.replace(root.to_str().unwrap(), "{{repo}}");
     let root = root.to_str().unwrap().trim_start_matches(r"\\?\");
-    text.replace(root, "{{repo}}")
-        .replace(&root.replace('\\', "/"), "{{repo}}")
+    let text = text
+        .replace(root, "{{repo}}")
+        .replace(&root.replace('\\', "/"), "{{repo}}");
+    // On Windows Path::join inserts a backslash between Git's
+    // slash-separated root and the relative path to info/attributes.
+    if cfg!(windows) {
+        text.replace(r"{{repo}}\", "{{repo}}/")
+    } else {
+        text
+    }
 }
 
-fn parse_case(input: &str) -> Case {
-    let mut case = Case {
-        status: 0,
-        ..Case::default()
-    };
+fn parse_cases(input: &str) -> Vec<Case> {
+    let mut cases = Vec::new();
+    let mut case = Case::default();
     let mut section = String::new();
     let mut body = String::new();
 
@@ -255,6 +305,10 @@ fn parse_case(input: &str) -> Case {
         if let Some(name) = line.strip_prefix("-- ") {
             flush(&mut case, &section, &body);
             section = name.trim().to_owned();
+            if section == "next" {
+                cases.push(std::mem::take(&mut case));
+                section.clear();
+            }
             body.clear();
         } else {
             body.push_str(line);
@@ -262,13 +316,18 @@ fn parse_case(input: &str) -> Case {
         }
     }
     flush(&mut case, &section, &body);
-    case
+    cases.push(case);
+    cases
 }
 
 fn flush(case: &mut Case, section: &str, body: &str) {
     let value = body.strip_suffix('\n').unwrap_or(body);
     match section {
-        "args" => case.args = value.to_owned(),
+        "args" | "git-args" => {
+            case.git_command = section == "git-args";
+            case.args = value.to_owned();
+        }
+        "env" => case.env = serde_json::from_str(value).unwrap(),
         "stdin" => case.stdin = body.to_owned(),
         "stdout" => case.stdout = body.to_owned(),
         "stderr" => case.stderr = body.to_owned(),

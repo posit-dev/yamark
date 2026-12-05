@@ -3,9 +3,12 @@ use std::fs;
 use assert_cmd::Command;
 use tempfile::tempdir;
 
+#[path = "support/git.rs"]
+mod support;
+
 #[test]
 fn git_filter_adopts_quoted_names() {
-    check_git_filter_paths(&["café.md", "with space.md"]);
+    check_git_filter_paths(&["café.md", "with space.md", "-it's $5!.md"]);
 }
 
 // Windows filenames cannot contain line feeds, tabs, quotes, or backslashes.
@@ -206,6 +209,41 @@ fn git_filter_adopts_a_repository_with_an_excluded_non_utf8_file() {
     fs::write(dir.path().join("NEWS.md"), revised).unwrap();
     git(&["add", "NEWS.md"]);
     assert_eq!(git(&["show", ":NEWS.md"]), revised);
+}
+
+#[test]
+fn check_excludes_a_blob_after_its_directory_is_deleted() {
+    let tmp = tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    let nested = repo.join("docs");
+    fs::create_dir_all(&nested).unwrap();
+    let git = |args: &[&str]| support::git(&repo, args);
+    let utf16 = [0xff, 0xfe, b'#', 0, b'\n', 0];
+    fs::write(repo.join(".gitattributes"), "*.md -text filter=yamark-md\n").unwrap();
+    fs::write(
+        nested.join("yamark.toml"),
+        "[format]\nexclude = ['keep.md']\n",
+    )
+    .unwrap();
+    fs::write(nested.join("keep.md"), utf16).unwrap();
+    support::init(&repo);
+    git(&["add", "-f", "--", "."]);
+    git(&["commit", "-qm", "fixture"]);
+    support::setup_filter(&repo);
+    fs::remove_dir_all(nested).unwrap();
+
+    // On case-insensitive volumes Git retains the worktree spelling supplied
+    // here, while canonicalization may restore the directory entry's case.
+    let alias = tmp.path().join("REPO");
+    let worktree = if alias.is_dir() { &alias } else { &repo };
+    Command::cargo_bin("yamark")
+        .unwrap()
+        .current_dir(&repo)
+        .env("GIT_WORK_TREE", worktree)
+        .args(["git-filter", "check"])
+        .assert()
+        .success()
+        .stderr("");
 }
 
 fn check_git_filter_paths(paths: &[&str]) {

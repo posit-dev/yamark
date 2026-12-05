@@ -1,0 +1,40 @@
+-- git-fixture
+{
+  "requires-case-insensitive": true,
+  "config": {"core.autocrlf": "false", "core.ignoreCase": "true", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!*/\n!*.md\n!/yamark.toml\n",
+    "yamark.toml": "[format]\nexclude = ['/docs/new.md']\n[paths.docs.template]\nadd_delimiters = [{ open = '<<', close = '>>' }]\n",
+    "Docs/Note.md": "Keep << these   spaces >> here.\n"
+  },
+  "git-after-commit": [["rm", "--cached", "--", "yamark.toml"], ["-c", "alias.rename=!mv Docs temporary && mv temporary docs", "rename"]]
+}
+-- args
+git-filter clean --stdin-filename Docs/Note.md
+-- stdin
+Keep << these   spaces >> here.
+-- stdout
+Keep << these spaces >> here.
+-- stderr
+-- status
+0
+-- next
+-- args
+git-filter clean --stdin-filename docs/new.md
+-- stdin
+#   New
+-- stdout
+-- stderr
+docs:1:1: error: Git records this directory with a different spelling. Use git mv to record the case-only rename through a temporary name
+-- status
+1
+-- next
+-- args
+git-filter clean --stdin-filename Docs/note.md
+-- stdin
+#   Note
+-- stdout
+-- stderr
+Docs/note.md:1:1: error: Git records this file with a different spelling. Use git mv to record the case-only rename through a temporary name
+-- status
+1

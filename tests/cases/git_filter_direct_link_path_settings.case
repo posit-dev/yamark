@@ -1,0 +1,44 @@
+-- git-fixture
+{
+  "config": {
+    "core.autocrlf": "false",
+    "core.hooksPath": ".git/no-hooks"
+  },
+  "files": {
+    ".gitignore": "!/docs/\n!*.md\n!/yamark.toml\n",
+    "yamark.toml": "[format]\nexclude = ['/alias/skipped.md']\n[paths.docs.template]\nadd_delimiters = [{ open = '<<', close = '>>' }]\n",
+    "docs/file.md": "Keep << these   spaces >> here.\n"
+  },
+  "symlinks": {
+    "alias": "docs"
+  }
+}
+-- args
+git-filter clean --stdin-filename alias/file.md
+-- stdin
+Keep << these   spaces >> here.
+-- stdout
+Keep << these   spaces >> here.
+-- stderr
+-- status
+0
+-- next
+-- args
+git-filter smudge --stdin-filename alias/file.md
+-- stdin
+Keep << these   spaces >> here.
+-- stdout
+Keep << these   spaces >> here.
+-- stderr
+-- status
+0
+-- next
+-- args
+git-filter clean --stdin-filename alias/skipped.md
+-- stdin
+#   Keep
+-- stdout
+#   Keep
+-- stderr
+-- status
+0
