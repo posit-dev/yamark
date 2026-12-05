@@ -73,11 +73,10 @@ impl Checkout {
                 }
             }
             index::refresh(repo_root, &changed)?;
-            match self {
-                Self::Adopt => super::ensure_no_unstaged_changes(repo_root),
-                Self::Join => super::ensure_clean_worktree(repo_root),
+            if let Self::Adopt = self {
+                super::ensure_no_unstaged_changes(repo_root)?;
             }
-            .map_err(InstallError::from)
+            Ok(())
         })();
         if let Err(InstallError::Failed(err)) = &result
             && matches!(self, Self::Adopt)

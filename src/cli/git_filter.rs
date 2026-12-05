@@ -481,6 +481,8 @@ fn join_git_filter(
     worktree::Checkout::Join
         .install(&repo_root, &targets)
         .map_err(|err| err.to_string())?;
+    // The temporary checkout may itself have lived inside the working tree.
+    ensure_clean_worktree(&repo_root)?;
 
     Ok(format!(
         "Joined yamark Git filter in {}\nConfigured local filter driver and checked {} committed Markdown file(s).",
