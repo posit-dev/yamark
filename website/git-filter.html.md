@@ -84,6 +84,9 @@ files, and checks the codec invariant:
 clean(smudge(blob)) == blob
 ```
 
+In a sparse checkout, include every path you want to adopt before running
+`adopt` so Git can stage its normalized contents.
+
 `adopt` and `join` process regular files in Git's index. Both skip symbolic links
 and submodules. Changed files retain their local permissions and ownership.
 If a file needs rewrapping and has multiple hard links, the command reports
@@ -114,6 +117,8 @@ yamark git-filter join
 is current, it installs the local filter driver, verifies committed blobs
 round-trip, writes the column-wrapped working-tree view, and leaves
 `git status --porcelain` clean.
+In a sparse checkout, `join` also verifies the omitted Markdown files and
+leaves them out of the working tree.
 
 ## Check in CI
 

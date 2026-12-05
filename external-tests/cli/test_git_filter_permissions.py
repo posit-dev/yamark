@@ -154,13 +154,13 @@ def test_join_refresh_keeps_staged_ids_and_flags(tmp_path: Path) -> None:
     repo.mkdir()
     init_repo(repo)
     (repo / ".gitattributes").write_text("*.md filter=yamark-md\n")
-    for name in ("ordinary.md", "assumed.md", "sparse.txt"):
+    for name in ("ordinary.md", "assumed.md", "sparse.md"):
         (repo / name).write_bytes(b"First sentence.\nSecond sentence?\n")
     run_git(repo, "add", ".")
     run_git(repo, "commit", "-qm", "fixture")
     run_git(repo, "update-index", "--assume-unchanged", "--", "assumed.md")
-    run_git(repo, "update-index", "--skip-worktree", "--", "sparse.txt")
-    (repo / "sparse.txt").unlink()
+    run_git(repo, "update-index", "--skip-worktree", "--", "sparse.md")
+    (repo / "sparse.md").unlink()
     before = run_git(repo, "ls-files", "-v", "--stage").stdout
 
     subprocess.run(
@@ -169,7 +169,7 @@ def test_join_refresh_keeps_staged_ids_and_flags(tmp_path: Path) -> None:
     )
     assert run_git(repo, "ls-files", "-v", "--stage").stdout == before
     assert (repo / "assumed.md").read_bytes() == b"First sentence. Second sentence?\n"
-    assert not (repo / "sparse.txt").exists()
+    assert not (repo / "sparse.md").exists()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Unix executable wrapper")

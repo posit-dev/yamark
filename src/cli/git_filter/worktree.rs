@@ -2,6 +2,7 @@
 
 mod index;
 pub(super) use index::AdoptionStaging;
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Seek, Write};
@@ -38,6 +39,18 @@ impl From<io::Error> for InstallError {
 
 impl Checkout {
     pub(super) fn install(self, repo_root: &Path, paths: &[PathBuf]) -> Result<(), InstallError> {
+        // Git rejects an explicitly named skip-worktree entry. It still
+        // participates in verification, but has no local file to install.
+        let entries = process::git_stdout_bytes(repo_root, ["ls-files", "-t", "-z"])?;
+        let omitted: HashSet<_> = entries
+            .split(|&byte| byte == 0)
+            .filter_map(|entry| entry.strip_prefix(b"S "))
+            .collect();
+        let paths: Vec<_> = paths
+            .iter()
+            .filter(|path| !omitted.contains(path.as_os_str().as_encoded_bytes()))
+            .collect();
+
         // Even --force can skip stat-clean files. Check out all targets to a fresh
         // prefix so Git applies its conversions and leaves originals intact if
         // one of the filters fails.
@@ -46,7 +59,7 @@ impl Checkout {
         prefix.push(converted.path());
         prefix.push("/");
         let mut names = Vec::new();
-        for path in paths {
+        for path in &paths {
             names.extend_from_slice(path.as_os_str().as_encoded_bytes());
             names.push(0);
         }
