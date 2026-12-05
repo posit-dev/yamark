@@ -69,8 +69,6 @@ tracked in [microsoft/vscode#302990](https://github.com/microsoft/vscode/issues/
 
 ## Adopt a repository
 
-Run `adopt` and `join` in a clean, full checkout with no other process editing files or staging changes. These commands rewrite working files. Use `git-filter check` for read-only verification.
-
 For a shared repository, the maintainer path is:
 
 ```sh
@@ -88,6 +86,23 @@ files, and checks the codec invariant:
 ```text
 clean(smudge(blob)) == blob
 ```
+
+In a sparse checkout, include every path you want to adopt before running
+`adopt` so Git can stage its normalized contents.
+
+`adopt` and `join` process regular files in Git's index. Both skip symbolic links
+and submodules. Changed files retain their local permissions and ownership.
+If a file needs rewrapping and has multiple hard links, the command reports
+the path and restores files it already changed. You can separate the links
+and retry. If another Git operation stages changes during conversion,
+Yamark stops before installing any working files. A concurrent index change
+during installation or refresh leaves adoption staged for review.
+
+If two tracked names such as `A.md` and `a.md` refer to the same file in
+the temporary directory, `adopt` and `join` stop before installing files.
+Choose a temporary directory on a filesystem that distinguishes the names.
+
+Adoption stages `.gitattributes` and the normalized files together, using a private copy of the index. These updates skip `post-index-change` hooks. If adoption fails, rollback preserves independently staged edits. A file edited after installation keeps its newer contents during rollback. For each working file that `adopt` or `join` cannot restore, the error lists the path and gives a backup directory where the original bytes are saved under the same repository-relative name.
 
 Use `--markdown-wrap-at-column <n>` to change the working-tree wrap width. Pass
 paths to adopt only specific Markdown files:

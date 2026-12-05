@@ -20,6 +20,7 @@ struct Case {
     git_status: Option<String>,
     git_index: Option<BTreeMap<String, String>>,
     git_worktree: Option<BTreeMap<String, String>>,
+    git_backups: Option<BTreeMap<String, String>>,
     unlink: Option<String>,
 }
 
@@ -88,8 +89,23 @@ fn run_transcript(path: &Path) {
             "stdout mismatch in {}",
             path.display()
         );
+        let mut stderr = String::from_utf8_lossy(&output.stderr);
+        if let Some(files) = case.git_backups {
+            let directory = stderr
+                .lines()
+                .find_map(|line| line.strip_prefix("Backups for these paths are in "))
+                .expect("missing backup directory in stderr");
+            for (name, expected) in files {
+                assert_eq!(
+                    fs::read(Path::new(directory).join(&name)).unwrap(),
+                    expected.as_bytes(),
+                    "backup bytes mismatch for {name}"
+                );
+            }
+            stderr = stderr.replace(directory, "{{backups}}").into();
+        }
         assert_eq!(
-            redact_repo(&output.stderr, repo.as_ref()),
+            redact_repo(stderr.as_bytes(), repo.as_ref()),
             case.stderr,
             "stderr mismatch in {}",
             path.display()
@@ -262,6 +278,15 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
                 .success();
         }
     }
+    if let Some(links) = fixture.get("hard-links") {
+        for (name, target) in links.as_object().unwrap() {
+            fs::hard_link(
+                repo.path().join(target.as_str().unwrap()),
+                repo.path().join(name),
+            )
+            .unwrap();
+        }
+    }
     git(&["add", "."]);
     if let Some(links) = fixture.get("symlinks") {
         for (name, target) in links.as_object().unwrap() {
@@ -358,6 +383,7 @@ fn flush(case: &mut Case, section: &str, body: &str) {
         "git-status" => case.git_status = Some(body.to_owned()),
         "git-index" => case.git_index = Some(serde_json::from_str(value).unwrap()),
         "git-worktree" => case.git_worktree = Some(serde_json::from_str(value).unwrap()),
+        "git-backups" => case.git_backups = Some(serde_json::from_str(value).unwrap()),
         "unlink" => case.unlink = Some(value.to_owned()),
         "" => {}
         other => panic!("unknown case section {other}"),

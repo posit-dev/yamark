@@ -1,0 +1,28 @@
+-- git-fixture
+{
+  "requires-case-insensitive": true,
+  "object-format": "sha1",
+  "config": {"core.autocrlf": "false", "core.ignoreCase": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/.gitattributes\n!/A.md\n",
+    ".gitattributes": "*.md filter=yamark-md\n",
+    "A.md": "# Same\n"
+  },
+  "git-after-commit": [
+    ["update-index", "--add", "--cacheinfo", "100644", "b55df3a9c5c3a4dfd9c8559c3351e4828926922b", "a.md"],
+    ["commit", "-qm", "Track both spellings"]
+  ]
+}
+-- args
+git-filter join
+-- env
+{"TMPDIR": ".git", "TMP": ".git", "TEMP": ".git"}
+-- stdin
+-- stdout
+-- stderr
+error: temporary checkout cannot distinguish a.md from another selected path
+-- git-worktree
+{"A.md": "# Same\n", "a.md": "# Same\n"}
+-- git-status
+-- status
+1
