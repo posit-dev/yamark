@@ -397,6 +397,17 @@ fn linked_config_contents(
             let bytes = read(&current, &oid)?;
             PathBuf::from(native_path(&bytes).map_err(|err| YamarkError::new(err.to_string()))?)
         };
+        // Path::components removes a trailing slash or "/.". Either requires
+        // a directory, so it cannot name the final settings file.
+        let mut parts = target
+            .as_os_str()
+            .as_encoded_bytes()
+            .rsplit(|&b| std::path::is_separator(char::from(b)));
+        if pending.is_empty() && matches!(parts.next(), Some(b"" | b".")) {
+            return Err(YamarkError::new(
+                "config symlink has no file target in checkout",
+            ));
+        }
         current.pop();
         for part in target.components().rev() {
             pending.push_front(part.as_os_str().to_owned());
