@@ -3,6 +3,9 @@ use std::fs;
 use assert_cmd::Command;
 use tempfile::tempdir;
 
+#[path = "support/git.rs"]
+mod support;
+
 #[test]
 fn git_filter_adopts_quoted_names() {
     check_git_filter_paths(&["café.md", "with space.md", "-it's $5!.md"]);
@@ -303,18 +306,8 @@ fn git_filter_adopts_a_repository_with_an_excluded_non_utf8_file() {
 #[test]
 fn restores_under_pathspec_flags_use_literal_filter_config_paths() {
     let dir = tempdir().unwrap();
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .current_dir(dir.path())
-            .args(args)
-            .assert()
-            .success();
-    };
-    git(&["init", "-q"]);
-    git(&["config", "user.name", "Git Filter Test"]);
-    git(&["config", "user.email", "git-filter@example.test"]);
-    git(&["config", "commit.gpgSign", "false"]);
-    git(&["config", "core.autocrlf", "false"]);
+    let git = |args: &[&str]| support::git(dir.path(), args);
+    support::init(dir.path());
     fs::create_dir(dir.path().join("[docs]")).unwrap();
     fs::write(
         dir.path().join("[docs]/yamark.toml"),
@@ -324,14 +317,9 @@ fn restores_under_pathspec_flags_use_literal_filter_config_paths() {
     let path = dir.path().join("[docs]/doc.md");
     let original = b"#    Keep this spacing\n";
     fs::write(&path, original).unwrap();
-    git(&["add", "."]);
+    git(&["add", "-f", "--", "."]);
     git(&["commit", "-q", "-m", "fixture"]);
-    Command::cargo_bin("yamark")
-        .unwrap()
-        .current_dir(dir.path())
-        .args(["git-filter", "setup"])
-        .assert()
-        .success();
+    support::setup_filter(dir.path());
     for flag in [
         "--icase-pathspecs",
         "--glob-pathspecs",
@@ -358,34 +346,15 @@ fn cherry_pick_wraps_prose_and_preserves_newly_excluded_bytes() {
 fn check_incoming_files(integrate: &[&str]) {
     let dir = tempdir().unwrap();
     let repo = dir.path();
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .current_dir(repo)
-            .args(args)
-            .assert()
-            .success()
-            .get_output()
-            .stdout
-            .clone()
-    };
-    git(&["init", "-q"]);
-    git(&["config", "user.name", "Git Filter Test"]);
-    git(&["config", "user.email", "git-filter@example.test"]);
-    git(&["config", "commit.gpgSign", "false"]);
-    git(&["config", "core.autocrlf", "false"]);
-    git(&["config", "core.hooksPath", ".git/no-hooks"]);
+    let git = |args: &[&str]| support::git(repo, args);
+    support::init(repo);
     git(&["config", "merge.renormalize", "false"]);
     fs::create_dir(repo.join("docs")).unwrap();
     fs::write(repo.join("docs/doc.md"), "# Base\n").unwrap();
     fs::write(repo.join("notes.md"), "Old paragraph.\n").unwrap();
     git(&["add", "-f", "--", "docs/doc.md", "notes.md"]);
     git(&["commit", "-qm", "base"]);
-    Command::cargo_bin("yamark")
-        .unwrap()
-        .current_dir(repo)
-        .args(["git-filter", "setup"])
-        .assert()
-        .success();
+    support::setup_filter(repo);
     git(&["branch", "local"]);
     git(&["checkout", "-qb", "incoming"]);
     let incoming = b"#   Leave this heading alone\n";
@@ -419,19 +388,14 @@ fn check_incoming_files(integrate: &[&str]) {
 fn smudge_anchors_a_stored_config_symlink_beside_its_name() {
     let dir = tempdir().unwrap();
     let repo = dir.path();
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .current_dir(repo)
-            .args(args)
-            .assert()
-            .success()
-            .get_output()
-            .stdout
-            .clone()
-    };
-    git(&["init", "-q"]);
+    let git = |args: &[&str]| support::git(repo, args);
+    support::init(repo);
     // Git's own line-ending conversion is independent of the smudge filter.
-    fs::write(repo.join(".gitattributes"), "project/keep.md -text\n").unwrap();
+    fs::write(
+        repo.join(".gitattributes"),
+        "project/keep.md -text filter=yamark-md\n",
+    )
+    .unwrap();
     fs::create_dir(repo.join("project")).unwrap();
     fs::create_dir(repo.join("shared")).unwrap();
     fs::write(repo.join("project/keep.md"), "#   Keep\n").unwrap();
@@ -440,7 +404,7 @@ fn smudge_anchors_a_stored_config_symlink_beside_its_name() {
         "[format]\nexclude = [\"/keep.md\"]\n",
     )
     .unwrap();
-    git(&["add", ".gitattributes", "shared", "project"]);
+    git(&["add", "-f", "--", ".gitattributes", "shared", "project"]);
     // Stage a Git symlink without requiring the operating system to create one.
     let link = Command::new("git")
         .current_dir(repo)
@@ -461,28 +425,19 @@ fn smudge_anchors_a_stored_config_symlink_beside_its_name() {
         "project/yamark.toml",
     ]);
     let tree = git(&["write-tree"]);
-    Command::cargo_bin("yamark")
-        .unwrap()
-        .current_dir(repo)
-        .args([
-            "git-filter",
-            "smudge",
-            "--source-tree",
-            std::str::from_utf8(&tree).unwrap().trim(),
-            "--stdin-filename",
-            "project/keep.md",
-        ])
-        .write_stdin("#   Keep\n")
-        .assert()
-        .success()
-        .stdout("#   Keep\n")
-        .stderr("");
-    Command::cargo_bin("yamark")
-        .unwrap()
-        .current_dir(repo)
-        .args(["git-filter", "setup"])
-        .assert()
-        .success();
+    support::setup_filter(repo);
+    fs::remove_file(repo.join("project/keep.md")).unwrap();
+    git(&[
+        "restore",
+        "--source",
+        std::str::from_utf8(&tree).unwrap().trim(),
+        "--",
+        "project/keep.md",
+    ]);
+    assert_eq!(
+        fs::read(repo.join("project/keep.md")).unwrap(),
+        b"#   Keep\n"
+    );
     assert_eq!(
         git(&["cat-file", "--filters", ":project/keep.md"]),
         b"#   Keep\n"
@@ -495,13 +450,7 @@ fn check_and_smudge_exclude_a_blob_after_its_directory_is_deleted() {
     let repo = tmp.path().join("repo");
     let nested = repo.join("docs");
     fs::create_dir_all(&nested).unwrap();
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .current_dir(&repo)
-            .args(args)
-            .assert()
-            .success()
-    };
+    let git = |args: &[&str]| support::git(&repo, args);
     let utf16 = [0xff, 0xfe, b'#', 0, b'\n', 0];
     fs::write(repo.join(".gitattributes"), "*.md -text filter=yamark-md\n").unwrap();
     fs::write(
@@ -510,25 +459,10 @@ fn check_and_smudge_exclude_a_blob_after_its_directory_is_deleted() {
     )
     .unwrap();
     fs::write(nested.join("keep.md"), utf16).unwrap();
-    git(&["init", "-q"]);
-    git(&["add", "."]);
-    git(&[
-        "-c",
-        "user.name=Tester",
-        "-c",
-        "user.email=test@example.test",
-        "-c",
-        "commit.gpgSign=false",
-        "commit",
-        "-qm",
-        "fixture",
-    ]);
-    Command::cargo_bin("yamark")
-        .unwrap()
-        .current_dir(&repo)
-        .args(["git-filter", "setup"])
-        .assert()
-        .success();
+    support::init(&repo);
+    git(&["add", "-f", "--", "."]);
+    git(&["commit", "-qm", "fixture"]);
+    support::setup_filter(&repo);
     fs::remove_dir_all(nested).unwrap();
 
     // On case-insensitive volumes Git retains the worktree spelling supplied
@@ -543,7 +477,7 @@ fn check_and_smudge_exclude_a_blob_after_its_directory_is_deleted() {
         .assert()
         .success()
         .stderr("");
-    git(&["cat-file", "--filters", ":docs/keep.md"]).stdout(utf16.to_vec());
+    assert_eq!(git(&["cat-file", "--filters", ":docs/keep.md"]), utf16);
 }
 
 fn check_git_filter_paths(paths: &[&str]) {

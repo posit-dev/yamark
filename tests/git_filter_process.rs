@@ -4,6 +4,9 @@ use std::path::Path;
 use assert_cmd::Command;
 use tempfile::tempdir;
 
+#[path = "support/git.rs"]
+mod support;
+
 #[path = "support/symlink.rs"]
 mod symlink;
 
@@ -11,15 +14,8 @@ mod symlink;
 fn default_filters_reuse_configuration_for_files_in_one_directory() {
     let repo = tempdir().unwrap();
     let root = repo.path();
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .current_dir(root)
-            .args(args)
-            .assert()
-            .success();
-    };
-    git(&["init", "-q"]);
-    git(&["config", "core.autocrlf", "false"]);
+    let git = |args: &[&str]| support::git(root, args);
+    support::init(root);
     let names = ["docs[1]/one.md", "docs[1]/two.md", "docs[1]/three.QmD"];
     fs::create_dir(root.join("docs[1]")).unwrap();
     fs::write(root.join(".gitattributes"), "*.QmD filter=yamark-md\n").unwrap();
@@ -28,12 +24,7 @@ fn default_filters_reuse_configuration_for_files_in_one_directory() {
         fs::write(root.join(name), b"First sentence.\nSecond sentence?\n").unwrap();
     }
     git(&["add", "-f", "--", "."]);
-    Command::cargo_bin("yamark")
-        .unwrap()
-        .current_dir(root)
-        .args(["git-filter", "setup"])
-        .assert()
-        .success();
+    support::setup_filter(root);
 
     let exe = Path::new(env!("CARGO_BIN_EXE_yamark"));
     let git_starts = |command: &mut Command, bin_directory: &Path| {
@@ -139,18 +130,8 @@ fn restore_preserves_a_file_excluded_by_a_personal_config() {
     let root = repo.path();
     let file = root.join("NEWS.md");
     let original = b"\xff\xfe#\0 \0N\0\n\0";
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .current_dir(root)
-            .args(args)
-            .assert()
-            .success()
-    };
-    git(&["init", "-q"]);
-    git(&["config", "core.hooksPath", ".git/no-hooks"]);
-    git(&["config", "user.name", "Git Filter Test"]);
-    git(&["config", "user.email", "git-filter@example.test"]);
-    git(&["config", "commit.gpgSign", "false"]);
+    let git = |args: &[&str]| support::git(root, args);
+    support::init(root);
     fs::write(root.join(".git/info/exclude"), "/yamark.toml\n").unwrap();
     fs::write(
         root.join("yamark.toml"),
@@ -158,15 +139,10 @@ fn restore_preserves_a_file_excluded_by_a_personal_config() {
     )
     .unwrap();
     fs::write(&file, original).unwrap();
-    Command::cargo_bin("yamark")
-        .unwrap()
-        .current_dir(root)
-        .args(["git-filter", "setup"])
-        .assert()
-        .success();
+    support::setup_filter(root);
     git(&["add", "-f", "--", "NEWS.md"]);
     git(&["commit", "-qm", "add excluded file"]);
-    assert_eq!(git(&["show", "HEAD:NEWS.md"]).get_output().stdout, original);
+    assert_eq!(git(&["show", "HEAD:NEWS.md"]), original);
     fs::remove_file(&file).unwrap();
     git(&["restore", "--", "NEWS.md"]);
     assert_eq!(fs::read(file).unwrap(), original);
@@ -176,18 +152,8 @@ fn restore_preserves_a_file_excluded_by_a_personal_config() {
 fn an_unmerged_config_preserves_utf16_on_checkout_from_the_index() {
     let repo = tempdir().unwrap();
     let root = repo.path();
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .current_dir(root)
-            .args(args)
-            .assert()
-            .success()
-            .get_output()
-            .stdout
-            .clone()
-    };
-    git(&["init", "-q"]);
-    git(&["config", "core.autocrlf", "false"]);
+    let git = |args: &[&str]| support::git(root, args);
+    support::init(root);
     let original = [0xff, 0xfe, b'#', 0, b' ', 0, b'1', 0, b'\n', 0];
     fs::write(root.join("doc.md"), original).unwrap();
     fs::write(root.join("yamark.toml"), "[format]\nexclude = ['doc.md']\n").unwrap();
@@ -213,12 +179,7 @@ fn an_unmerged_config_preserves_utf16_on_checkout_from_the_index() {
         ))
         .assert()
         .success();
-    Command::cargo_bin("yamark")
-        .unwrap()
-        .current_dir(root)
-        .args(["git-filter", "setup"])
-        .assert()
-        .success();
+    support::setup_filter(root);
     let output = String::from_utf8(git(&["checkout-index", "--temp", "--", "doc.md"])).unwrap();
     let temporary = output.strip_suffix("\tdoc.md\n").unwrap();
     assert_eq!(fs::read(root.join(temporary)).unwrap(), original);
@@ -299,18 +260,8 @@ fn failed_join_checkout_preserves_existing_files() {
     assert_eq!(fs::read(repo.join("keep.md")).unwrap(), b"# Keep\n");
 }
 fn commit_files(repo: &Path) {
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .current_dir(repo)
-            .args(args)
-            .assert()
-            .success();
-    };
-    git(&["init", "-q"]);
-    git(&["config", "user.name", "Git Filter Test"]);
-    git(&["config", "user.email", "git-filter@example.test"]);
-    git(&["config", "commit.gpgSign", "false"]);
-    git(&["config", "core.autocrlf", "false"]);
-    git(&["add", "."]);
+    let git = |args: &[&str]| support::git(repo, args);
+    support::init(repo);
+    git(&["add", "-f", "--", "."]);
     git(&["commit", "-qm", "fixture"]);
 }

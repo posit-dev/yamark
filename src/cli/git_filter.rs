@@ -35,8 +35,6 @@ pub(super) enum GitFilterCommand {
     Smudge {
         #[arg(long, allow_hyphen_values = true)]
         stdin_filename: PathBuf,
-        #[arg(long, help = "Read configuration from this Git tree during checkout")]
-        source_tree: Option<String>,
         #[arg(long, default_value_t = 72, value_parser = parse_positive_usize)]
         markdown_wrap_at_column: usize,
     },
@@ -155,17 +153,13 @@ pub(super) fn run(command: GitFilterCommand) -> ExitCode {
         GitFilterCommand::Smudge {
             stdin_filename,
             markdown_wrap_at_column,
-            source_tree,
         } => {
-            let source = match source_tree {
-                Some(tree) => FilterSource::Tree(tree),
-                None if env::var_os(driver::DELAYED_ENV).is_some() => FilterSource::Delayed,
-                None => match env::var(driver::SOURCE_TREE_ENV) {
-                    Ok(tree) => {
-                        FilterSource::Checkout(tree, env::var(driver::SOURCE_BLOB_ENV).ok())
-                    }
-                    Err(_) => FilterSource::Worktree,
-                },
+            let source = if env::var_os(driver::DELAYED_ENV).is_some() {
+                FilterSource::Delayed
+            } else if let Ok(tree) = env::var(driver::SOURCE_TREE_ENV) {
+                FilterSource::Checkout(tree, env::var(driver::SOURCE_BLOB_ENV).ok())
+            } else {
+                FilterSource::Worktree
             };
             run_git_filter(
                 stdin_filename,
@@ -214,7 +208,6 @@ fn filter_options(wrap: MarkdownWrap) -> FormatOptions {
 enum FilterSource {
     Worktree,
     Delayed,
-    Tree(String),
     Checkout(String, Option<String>),
 }
 
@@ -231,9 +224,6 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
             let mut configs = checkout::CheckoutConfigs::default();
             match source {
                 FilterSource::Delayed => Ok(configs.for_delayed(Path::new("."), path)),
-                FilterSource::Tree(tree) => configs
-                    .for_path(Path::new("."), &tree, path)
-                    .map(|file| file.and_then(checkout::CheckoutPath::included)),
                 FilterSource::Checkout(tree, blob) => configs.for_smudge(
                     Path::new("."),
                     &tree,

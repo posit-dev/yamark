@@ -42,7 +42,6 @@ A config marked intent-to-add with `git add -N` supplies personal settings until
 A merge can change a file’s mode and exclusions while keeping its blob. When Git offers to delay a checkout without supplying the source tree, Yamark waits for Git to materialize the files. A sparse checkout can hide a tracked config, and a conflict can leave one side’s valid `yamark.toml` on disk. Yamark applies default column wrapping only in a full checkout when both the index and the working tree show no config for that path. Otherwise it preserves the incoming bytes. Git can make the same request for `git restore -- doc.md`, so this command can leave a file in its sentence-per-line storage form. To restore from a particular commit with its settings, specify the source, for example `git restore --source=HEAD -- doc.md`.
 
 Invoking `yamark git-filter smudge` directly uses the working-tree config.
-Pass `--source-tree <tree-ish>` to read configuration from a particular tree.
 
 Unsupported paths fail. The filter is for Markdown-like files, not YAML or
 source files.

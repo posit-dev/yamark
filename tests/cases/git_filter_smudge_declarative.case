@@ -4,39 +4,26 @@
     "core.autocrlf": "false"
   },
   "files": {
-    "incoming/yamark.toml": "[format]\nmarkdown_horizontal_rule = \"***\"\n\n[embedded.example]\nformatter = { command = [\"yamark-test-formatter-not-installed\", \"{path}\"], path_suffix = \".txt\" }\n"
-  }
+    "incoming/yamark.toml": "[format]\nmarkdown_horizontal_rule = \"***\"\n\n[embedded.example]\nformatter = { command = [\"yamark-test-formatter-not-installed\", \"{path}\"], path_suffix = \".txt\" }\n",
+    ".gitignore": "!*/\n!yamark.toml\n"
+  },
+  "setup-filter": true
 }
 -- args
-git-filter smudge --source-tree HEAD:incoming --stdin-filename post.md
--- stdin
----
-# fmt: example
-sample: |
-  unformatted  input
----
-
-# Draft
-
-- - -
-
-```example
-unformatted  input
-```
--- stdout
----
-# fmt: example
-sample: |
-  unformatted  input
----
-
-# Draft
-
-***
-
-```example
-unformatted  input
-```
+git-filter process
+-- stdin-packets
+[
+  "git-filter-client\n", "version=2\n", null,
+  "capability=smudge\n", null,
+  "command=smudge\n", "pathname=post.md\n", "treeish=HEAD:incoming\n", null,
+  "---\n# fmt: example\nsample: |\n  unformatted  input\n---\n\n# Draft\n\n- - -\n\n```example\nunformatted  input\n```\n", null
+]
+-- stdout-packets
+[
+  "git-filter-server\n", "version=2\n", null,
+  "capability=smudge\n", null,
+  "status=success\n", null, "---\n# fmt: example\nsample: |\n  unformatted  input\n---\n\n# Draft\n\n***\n\n```example\nunformatted  input\n```\n", null, null
+]
 -- stderr
 -- status
 0
