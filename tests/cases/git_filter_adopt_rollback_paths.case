@@ -1,0 +1,35 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/doc.md\n!/z.txt\n",
+    "doc.md": "#  Keep\n",
+    "z.txt": "Original\n"
+  }
+}
+-- args
+git-filter adopt
+-- env
+{
+  "LC_ALL": "C",
+  "GIT_CONFIG_COUNT": "3",
+  "GIT_CONFIG_KEY_0": "filter.yamark-md.process",
+  "GIT_CONFIG_VALUE_0": "\"$YAMARK_CASE_BIN\" git-filter process 2>/dev/null",
+  "GIT_CONFIG_KEY_1": "filter.yamark-md.smudge",
+  "GIT_CONFIG_VALUE_1": "(unset GIT_INDEX_FILE; echo 'Staged separately' >z.txt && git add -- z.txt) && touch .git/smudged && echo '#    Keep'",
+  "GIT_CONFIG_KEY_2": "filter.yamark-md.clean",
+  "GIT_CONFIG_VALUE_2": "if test -f .git/smudged; then rm .git/smudged; exit 1; fi; \"$YAMARK_CASE_BIN\" git-filter clean --stdin-filename %f"
+}
+-- stdin
+-- stdout
+-- stderr
+error: git failed: fatal: doc.md: clean filter 'yamark-md' failed
+Rolled back yamark Git filter adoption.
+-- git-status
+M  z.txt
+-- git-index
+{"doc.md": "#  Keep\n", "z.txt": "Staged separately\n"}
+-- git-worktree
+{"doc.md": "#  Keep\n", "z.txt": "Staged separately\n"}
+-- status
+1

@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::Path;
+use std::time::SystemTime;
 
 use super::{InstallError, driver, process};
 
@@ -20,15 +21,37 @@ pub(super) fn refresh(repo_root: &Path, changed: &[&Path]) -> Result<(), Install
         driver::native_path(path.strip_suffix(b"\n").unwrap_or(&path))
             .map_err(|err| err.to_string())?,
     );
+    let scratch = process::private_tempdir().map_err(|err| err.to_string())?;
     let mut input = fs::File::open(&index)?;
     let timestamp = input.metadata()?.modified()?;
     let mut original = Vec::new();
     input.read_to_end(&mut original)?;
     drop(input);
-    let scratch = process::private_tempdir().map_err(|err| err.to_string())?;
     let private_index = scratch.path().join("index");
-    let mut copy = fs::File::create(&private_index)?;
-    copy.write_all(&original)?;
+    let refreshed = refresh_private(repo_root, changed, &private_index, &original, timestamp);
+    // A concurrently staged edit can make --refresh fail against our older
+    // copy. Check the live index before allowing adoption to roll back.
+    let mut lock = lock_unchanged_index(&index, &original)?;
+    if refreshed? {
+        io::copy(&mut fs::File::open(&private_index)?, lock.as_file_mut())?;
+        lock.as_file()
+            .set_permissions(fs::metadata(&index)?.permissions())?;
+        lock.as_file()
+            .set_modified(fs::metadata(&private_index)?.modified()?)?;
+        lock.persist(&index).map_err(|err| err.error)?;
+    }
+    Ok(())
+}
+
+fn refresh_private(
+    repo_root: &Path,
+    changed: &[&Path],
+    private_index: &Path,
+    original: &[u8],
+    timestamp: SystemTime,
+) -> Result<bool, InstallError> {
+    let mut copy = fs::File::create(private_index)?;
+    copy.write_all(original)?;
     // Git compares entry times to the index timestamp for racily clean files.
     copy.set_modified(timestamp)?;
     drop(copy);
@@ -36,7 +59,7 @@ pub(super) fn refresh(repo_root: &Path, changed: &[&Path]) -> Result<(), Install
     // Git can register hooks in config as well as in the hooks directory.
     // No repository hook should observe a write to the private index.
     let mut hooks = OsString::from("core.hooksPath=");
-    hooks.push(scratch.path());
+    hooks.push(private_index.parent().expect("private index has a parent"));
     let mut overrides = vec![OsString::from("-c"), hooks];
     let keys = process::git_stdout_bytes(repo_root, ["config", "--null", "--name-only", "--list"])?;
     for key in keys.split(|&byte| byte == 0) {
@@ -51,7 +74,7 @@ pub(super) fn refresh(repo_root: &Path, changed: &[&Path]) -> Result<(), Install
     }
     let git = || {
         let mut git = process::git_query(repo_root);
-        git.env("GIT_INDEX_FILE", &private_index)
+        git.env("GIT_INDEX_FILE", private_index)
             .env("YAMARK_DISABLE_INDEX_HOOK", "false")
             .args(&overrides);
         git
@@ -77,24 +100,27 @@ pub(super) fn refresh(repo_root: &Path, changed: &[&Path]) -> Result<(), Install
             reset.push(0);
         }
     }
-    if !reset.is_empty() {
-        let mut update = git();
-        update
-            .args(["update-index", "-z", "--index-info"])
-            .stderr(std::process::Stdio::piped());
-        process::checked_stdout(driver::run_with_input(&mut update, &reset))?;
-        process::checked_stdout(git().args(["update-index", "--refresh"]).output())?;
-        publish_index(&index, &original, &private_index)?;
+    if reset.is_empty() {
+        return Ok(false);
     }
-    Ok(())
+    let mut update = git();
+    update
+        .args(["update-index", "-z", "--index-info"])
+        .stderr(std::process::Stdio::piped());
+    process::checked_stdout(driver::run_with_input(&mut update, &reset))?;
+    process::checked_stdout(git().args(["update-index", "--refresh"]).output())?;
+    Ok(true)
 }
 
 /// Use Git's lock-file convention: exclusive creation followed by an
 /// atomic rename. A failed comparison or write drops the lock untouched.
-fn publish_index(index: &Path, original: &[u8], update: &Path) -> Result<(), InstallError> {
+fn lock_unchanged_index(
+    index: &Path,
+    original: &[u8],
+) -> Result<tempfile::NamedTempFile, InstallError> {
     let mut name = index.file_name().expect("index has a filename").to_owned();
     name.push(".lock");
-    let mut lock = tempfile::Builder::new()
+    let lock = tempfile::Builder::new()
         .prefix(&name)
         .rand_bytes(0)
         .tempfile_in(index.parent().expect("index has a parent directory"))
@@ -108,11 +134,5 @@ fn publish_index(index: &Path, original: &[u8], update: &Path) -> Result<(), Ins
     if fs::read(index)? != original {
         return Err(InstallError::IndexBusy("index changed during refresh"));
     }
-    io::copy(&mut fs::File::open(update)?, lock.as_file_mut())?;
-    lock.as_file()
-        .set_permissions(fs::metadata(index)?.permissions())?;
-    lock.as_file()
-        .set_modified(fs::metadata(update)?.modified()?)?;
-    lock.persist(index).map_err(|err| err.error)?;
-    Ok(())
+    Ok(lock)
 }

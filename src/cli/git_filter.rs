@@ -25,8 +25,7 @@ use attributes::{
     remove_yamark_filter_attribute_lines,
 };
 use process::{
-    git_stdout, local_git_config_count, run_git_config, run_git_os, run_git_with_paths,
-    unset_git_config_key,
+    git_stdout, local_git_config_count, run_git_config, run_git_with_paths, unset_git_config_key,
 };
 
 #[derive(Debug, Subcommand)]
@@ -412,12 +411,25 @@ fn adopt_git_filter(
 
     let attributes_path = repo_root.join(".gitattributes");
     let previous_attributes = read_optional_file(&attributes_path)?;
-    match adopt_git_filter_inner(&repo_root, yamark, width, paths, &attributes_path) {
+    let mut staged_paths = Vec::new();
+    match adopt_git_filter_inner(
+        &repo_root,
+        yamark,
+        width,
+        paths,
+        &attributes_path,
+        &mut staged_paths,
+    ) {
         Ok(summary) => Ok(summary),
         Err(err @ worktree::InstallError::IndexBusy(_)) => Err(format!(
             "{err}\nAdoption remains staged. Review the index and working tree before continuing."
         )),
-        Err(err) => match rollback_adopt(&repo_root, &attributes_path, previous_attributes) {
+        Err(err) => match rollback_adopt(
+            &repo_root,
+            &attributes_path,
+            previous_attributes,
+            &staged_paths,
+        ) {
             Ok(()) => Err(format!("{err}\nRolled back yamark Git filter adoption.")),
             Err(rollback_err) => Err(format!(
                 "{err}\nRollback failed: {rollback_err}\nReview the repository before continuing."
@@ -432,6 +444,7 @@ fn adopt_git_filter_inner(
     width: usize,
     paths: Vec<PathBuf>,
     attributes_path: &Path,
+    staged_paths: &mut Vec<PathBuf>,
 ) -> Result<String, worktree::InstallError> {
     configure_git_filter(repo_root, yamark, width)?;
     let patterns = git_filter_attribute_patterns(repo_root, paths)?;
@@ -443,15 +456,11 @@ fn adopt_git_filter_inner(
             .into());
     }
 
-    run_git_os(
-        repo_root,
-        &[
-            OsString::from("add"),
-            OsString::from("--"),
-            OsString::from(".gitattributes"),
-        ],
-    )?;
+    let attributes = PathBuf::from(".gitattributes");
+    run_git_with_paths(repo_root, &["add", "--"], std::slice::from_ref(&attributes))?;
+    staged_paths.push(attributes);
     run_git_with_paths(repo_root, &["add", "--renormalize", "--"], &targets)?;
+    staged_paths.extend_from_slice(&targets);
     verify_index_roundtrip(repo_root, &targets, width)?;
     worktree::Checkout::Adopt.install(repo_root, &targets)?;
 
@@ -820,9 +829,13 @@ fn rollback_adopt(
     repo_root: &Path,
     attributes_path: &Path,
     previous_attributes: Option<String>,
+    staged_paths: &[PathBuf],
 ) -> Result<(), String> {
     let mut errors = Vec::new();
-    if let Err(err) = git_stdout(repo_root, ["reset", "-q", "--mixed", "HEAD"]) {
+    if !staged_paths.is_empty()
+        && let Err(err) =
+            run_git_with_paths(repo_root, &["reset", "-q", "HEAD", "--"], staged_paths)
+    {
         errors.push(err);
     }
     if let Err(err) = restore_optional_file(attributes_path, previous_attributes) {
