@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::super::driver::native_path;
-use super::super::process::{checked_stdout, git_query, git_stdout, git_stdout_bytes};
+use super::super::process::{checked_stdout, git_bool, git_query, git_stdout, git_stdout_bytes};
 use super::{Entry, git_path};
 use crate::diagnostic::{Result, YamarkError};
 
@@ -16,6 +16,8 @@ pub(super) struct IndexSnapshot {
     pub(super) version: IndexVersion,
     image: Option<(tempfile::NamedTempFile, String)>,
     pub(super) entries: HashMap<PathBuf, Entry>,
+    clean_names: HashMap<PathBuf, HashMap<OsString, OsString>>,
+    ignore_case: Option<bool>,
     config_spellings: HashMap<OsString, Vec<PathBuf>>,
     covered: HashMap<PathBuf, Coverage>,
 }
@@ -91,6 +93,8 @@ impl IndexSnapshot {
             version,
             image,
             entries: HashMap::new(),
+            clean_names: HashMap::new(),
+            ignore_case: None,
             config_spellings: HashMap::new(),
             covered: HashMap::new(),
         })
@@ -112,21 +116,70 @@ impl IndexSnapshot {
                 Coverage::One(path.to_owned())
             }
             Some(Coverage::One(first)) if first != path => {
-                let mut prefix = literal_glob(":(top,glob)", dir)?;
-                if !dir.as_os_str().is_empty() {
-                    prefix.push("/");
-                }
-                for extension in ["*.[mM][dD]", "*.[qQrR][mM][dD]"] {
-                    let mut spec = prefix.clone();
-                    spec.push(extension);
-                    specs.push(spec);
-                }
+                specs.extend(markdown_siblings(dir)?);
                 Coverage::MarkdownSiblings
             }
             _ => return Ok(()),
         };
         self.read_entries(repo, specs)?;
         self.covered.insert(dir.to_owned(), coverage);
+        Ok(())
+    }
+
+    pub(super) fn check_clean_spelling(&mut self, repo: &Path, path: &Path) -> Result<()> {
+        let Some((image, _)) = &self.image else {
+            return Ok(());
+        };
+        let ignore_case = match self.ignore_case {
+            Some(value) => value,
+            None => *self
+                .ignore_case
+                .insert(git_bool(repo, "core.ignoreCase", "false").map_err(YamarkError::new)?),
+        };
+        if !ignore_case {
+            return Ok(());
+        }
+        let dir = path.parent().expect("Markdown path has a parent");
+        let name = path.file_name().expect("Markdown path has a name");
+        if !self.clean_names.contains_key(dir) {
+            // Git reuses the spelling of even a partially tracked parent when
+            // adding a new file. Ask only whether an alternate spelling exists.
+            for ancestor in dir.ancestors().filter(|p| !p.as_os_str().is_empty()) {
+                let mut folded = OsString::from(":(top,icase,literal)");
+                folded.push(git_path(ancestor));
+                let mut exact = OsString::from(":(top,exclude,literal)");
+                exact.push(git_path(ancestor));
+                if self.has_matches(
+                    repo,
+                    ["--ita-visible-in-index".into(), "--".into(), folded, exact],
+                )? {
+                    return Err(spelling_error(ancestor, "directory"));
+                }
+            }
+            let mut cmd = git_query(repo);
+            cmd.env("GIT_INDEX_FILE", image.path())
+                .args(["ls-files", "--full-name", "-z", "--"]);
+            let output = checked_stdout(cmd.args(markdown_siblings(dir)?).output())
+                .map_err(YamarkError::new)?;
+            let mut names = HashMap::new();
+            for record in output
+                .split(|&byte| byte == 0)
+                .filter(|name| !name.is_empty())
+            {
+                let path = Path::new(
+                    native_path(record).map_err(|err| YamarkError::new(err.to_string()))?,
+                );
+                let name = path.file_name().expect("index record has a name");
+                names.insert(name.to_ascii_lowercase(), name.to_owned());
+            }
+            self.clean_names.insert(dir.to_owned(), names);
+        }
+        if self.clean_names[dir]
+            .get(&name.to_ascii_lowercase())
+            .is_some_and(|stored| stored != name)
+        {
+            return Err(spelling_error(path, "file"));
+        }
         Ok(())
     }
 
@@ -180,14 +233,18 @@ impl IndexSnapshot {
     }
 
     pub(super) fn has_directory(&self, repo: &Path, path: &Path) -> Result<bool> {
+        let mut spec = OsString::from(":(top,literal)");
+        spec.push(git_path(path));
+        self.has_matches(repo, ["--".into(), spec])
+    }
+
+    fn has_matches(&self, repo: &Path, args: impl IntoIterator<Item = OsString>) -> Result<bool> {
         let Some(mut cmd) = self.diff(repo) else {
             return Ok(false);
         };
-        let mut spec = OsString::from(":(top,literal)");
-        spec.push(git_path(path));
         let status = cmd
-            .args(["--quiet", "--"])
-            .arg(spec)
+            .arg("--quiet")
+            .args(args)
             .status()
             .map_err(|err| YamarkError::new(err.to_string()))?;
         match status.code() {
@@ -243,6 +300,22 @@ impl IndexSnapshot {
         }
         Ok(())
     }
+}
+
+fn markdown_siblings(dir: &Path) -> Result<[OsString; 2]> {
+    let mut prefix = literal_glob(":(top,glob)", dir)?;
+    if !dir.as_os_str().is_empty() {
+        prefix.push("/");
+    }
+    Ok(["*.[mM][dD]", "*.[qQrR][mM][dD]"].map(|extension| {
+        let mut spec = prefix.clone();
+        spec.push(extension);
+        spec
+    }))
+}
+
+fn spelling_error(path: &Path, kind: &str) -> YamarkError {
+    YamarkError::new(format!("Git records this {kind} with a different spelling. Use git mv to record the case-only rename through a temporary name")).with_path(git_path(path))
 }
 
 // Git recurses for a literal pathspec naming a directory. Escaping the first

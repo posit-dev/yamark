@@ -187,7 +187,7 @@ impl Config {
     /// target's. The config directory is identified by its canonical path,
     /// allowing symlinks above it and nonexistent virtual stdin paths.
     /// `[paths]` keys instead match the resolved location of a file.
-    fn written_path_below_config_dir(&self, path: &Path) -> Option<PathBuf> {
+    pub(crate) fn written_path_below_config_dir(&self, path: &Path) -> Option<PathBuf> {
         let cwd = || fs::canonicalize(".").unwrap_or_else(|_| PathBuf::from("."));
         let base = self.config_dir.clone().unwrap_or_else(cwd);
         let path = if path.is_absolute() {

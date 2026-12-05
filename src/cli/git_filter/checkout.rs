@@ -215,13 +215,29 @@ impl CheckoutConfigs {
             return Ok(Some(Config::default()));
         };
         super::check_config_name(&candidate)?;
-        let config = match root {
-            Some(root) => self
-                .index_snapshot(repo)?
-                .working_config(repo, root, &candidate)?,
-            None => Some(Config::from_path(&candidate)?),
+        let Some(root) = root else {
+            return Ok(Config::from_path(&candidate)?.included_for_path(path));
         };
-        Ok(config.and_then(|config| config.included_for_path(path)))
+        let index = self.index_snapshot(repo)?;
+        let Some(config) = index.working_config(repo, root, &candidate)? else {
+            return Ok(None);
+        };
+        if (config.format.exclude.is_some() || !config.path_configs.is_empty())
+            && let Some(relative) = config.written_path_below_config_dir(path)
+        {
+            let dir = candidate
+                .parent()
+                .expect("config has a parent")
+                .strip_prefix(root)
+                .expect("config inside worktree");
+            index.check_clean_spelling(repo, &dir.join(&relative))?;
+            return Ok(CheckoutPath {
+                config: &config,
+                relative: &relative,
+            }
+            .included());
+        }
+        Ok(Some(config))
     }
 
     fn staged_blob_matches(&mut self, repo: &Path, path: &Path, blob: &[u8]) -> Result<bool> {
@@ -299,8 +315,11 @@ impl CheckoutConfigs {
                 {
                     super::check_config_name(&local)?;
                     let config = Config::from_path(&local)?;
-                    let path = root.join(path);
-                    return Ok(config.included_for_path(&path));
+                    return Ok(CheckoutPath {
+                        config: &config,
+                        relative: path.strip_prefix(dir).expect("config is an ancestor"),
+                    }
+                    .included());
                 }
             }
         }
