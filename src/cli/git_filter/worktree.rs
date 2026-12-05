@@ -59,12 +59,10 @@ impl Checkout {
         // Even --force can skip stat-clean files. Check out all targets to a fresh
         // prefix so Git applies its conversions and leaves originals intact if
         // one of the filters fails.
-        let scratch = process::private_tempdir()?;
-        let converted = scratch.path().join("checkout");
+        let converted = process::private_tempdir()?;
         let backups = process::private_tempdir()?;
-        fs::create_dir(&converted)?;
         let mut prefix = OsString::from("--prefix=");
-        prefix.push(&converted);
+        prefix.push(converted.path());
         prefix.push("/");
         let mut names = Vec::new();
         for path in &paths {
@@ -103,7 +101,7 @@ impl Checkout {
         let result = (|| {
             for path in paths {
                 let target = repo_root.join(path);
-                let source = converted.join(path);
+                let source = converted.path().join(path);
                 install_checkout_file(&source, &target, |current| {
                     if current != fs::read(backups.path().join(path))? {
                         return Err(io::Error::other("working file changed during checkout"));
@@ -139,7 +137,7 @@ impl Checkout {
                 let restore = match &lock {
                     Ok(_) => {
                         install_checkout_file(&backups.path().join(path), &target, |current| {
-                            if current != fs::read(converted.join(path))? {
+                            if current != fs::read(converted.path().join(path))? {
                                 return Err(io::Error::other(
                                     "working file changed after installation",
                                 ));

@@ -17,7 +17,7 @@ git-filter adopt
   "TMPDIR": ".git/scratch", "TMP": ".git/scratch", "TEMP": ".git/scratch",
   "GIT_CONFIG_COUNT": "1",
   "GIT_CONFIG_KEY_0": "filter.yamark-md.smudge",
-  "GIT_CONFIG_VALUE_0": "if test %f = z.md; then entry=$(find .git/scratch -path '*/checkout/a.md') && rm \"$entry\" && mv .git/scratch-link \"$entry\" || exit 1; fi; cat"
+  "GIT_CONFIG_VALUE_0": "if test %f = a.md; then echo Converted; fi; if test %f = z.md; then entry=$(find .git/scratch -name a.md -exec grep -lx Converted {} \\;) && rm \"$entry\" && mv .git/scratch-link \"$entry\" || exit 1; fi; cat"
 }
 -- stdin
 -- stdout
