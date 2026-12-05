@@ -1,0 +1,31 @@
+-- git-fixture
+{
+  "config": {
+    "core.autocrlf": "false",
+    "core.hooksPath": ".git/no-hooks"
+  },
+  "files": {
+    ".gitignore": "!/.gitattributes\n!/*.md\n",
+    "doc.md": "#   Title\n"
+  }
+}
+-- args
+git-filter adopt
+-- env
+{
+  "GIT_CONFIG_COUNT": "1",
+  "GIT_CONFIG_KEY_0": "filter.yamark-md.clean",
+  "GIT_CONFIG_VALUE_0": "if test -n \"$GIT_INDEX_FILE\"; then (unset GIT_INDEX_FILE; echo '# separate staging' > .gitattributes && git add -- .gitattributes && echo '# subsequent edit' >> .gitattributes) || exit 1; fi; cat"
+}
+-- stdin
+-- stdout
+-- stderr
+error: index changed during staging. Staged changes were preserved.
+Rollback failed: .gitattributes changed during adoption. The working-tree edit was preserved.
+Review the repository before continuing.
+-- git-index
+{".gitattributes": "# separate staging\n"}
+-- git-worktree
+{".gitattributes": "# separate staging\n# subsequent edit\n"}
+-- status
+1

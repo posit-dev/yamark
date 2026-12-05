@@ -184,3 +184,84 @@ fn an_unmerged_config_preserves_utf16_on_checkout_from_the_index() {
     let temporary = output.strip_suffix("\tdoc.md\n").unwrap();
     assert_eq!(fs::read(root.join(temporary)).unwrap(), original);
 }
+
+#[test]
+fn adoption_and_join_batch_worktree_conversions() {
+    for action in ["adopt", "join"] {
+        let count_checkouts = |files: &[&str]| {
+            let repo = tempdir().unwrap();
+            let root = repo.path();
+            if action == "join" {
+                fs::write(root.join(".gitattributes"), "*.md filter=yamark-md\n").unwrap();
+            }
+            for name in files {
+                fs::write(root.join(name), "First sentence.\nSecond sentence?\n").unwrap();
+            }
+            commit_files(root);
+
+            let traces = tempdir().unwrap();
+            let trace = traces.path().join("filter-events.jsonl");
+            Command::cargo_bin("yamark")
+                .unwrap()
+                .current_dir(root)
+                .env("GIT_TRACE2_EVENT", &trace)
+                .args(["git-filter", action])
+                .assert()
+                .success();
+            for name in files {
+                assert_eq!(
+                    fs::read(root.join(name)).unwrap(),
+                    b"First sentence. Second sentence?\n"
+                );
+            }
+            fs::read_to_string(trace)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                .filter(|event| {
+                    // Count Git checkout invocations, including filtered blob
+                    // reads. Later status checks may run a clean filter when
+                    // Git considers an entry racily clean on this filesystem.
+                    if event["event"] != "start" {
+                        return false;
+                    }
+                    let args = event["argv"].as_array().unwrap();
+                    args.iter().any(|arg| arg == "checkout-index")
+                        || (args.iter().any(|arg| arg == "cat-file")
+                            && args.iter().any(|arg| arg == "--filters"))
+                })
+                .count()
+        };
+
+        let one = count_checkouts(&["one.md"]);
+        let three = count_checkouts(&["one.md", "two.md", "three.md"]);
+        assert!(one > 0);
+        assert_eq!(
+            three, one,
+            "{action} dispatched new checkouts for additional targets"
+        );
+    }
+}
+
+#[test]
+fn failed_join_checkout_preserves_existing_files() {
+    let dir = tempdir().unwrap();
+    let repo = dir.path();
+    fs::write(repo.join(".gitattributes"), "*.md filter=yamark-md\n").unwrap();
+    fs::write(repo.join("keep.md"), "# Keep\n").unwrap();
+    commit_files(repo);
+    Command::cargo_bin("yamark")
+        .unwrap()
+        .current_dir(repo)
+        .args(["git-filter", "join", "--yamark"])
+        .arg(repo.join("missing-yamark"))
+        .assert()
+        .failure();
+    assert_eq!(fs::read(repo.join("keep.md")).unwrap(), b"# Keep\n");
+}
+fn commit_files(repo: &Path) {
+    let git = |args: &[&str]| support::git(repo, args);
+    support::init(repo);
+    git(&["add", "-f", "--", "."]);
+    git(&["commit", "-qm", "fixture"]);
+}

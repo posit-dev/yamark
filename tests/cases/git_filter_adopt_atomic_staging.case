@@ -1,0 +1,35 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/.gitattributes\n!/doc.md\n",
+    "doc.md": "First sentence. Second sentence?\n"
+  }
+}
+-- args
+git-filter adopt
+-- env
+{
+  "GIT_CONFIG_COUNT": "1",
+  "GIT_CONFIG_KEY_0": "filter.yamark-md.clean",
+  "GIT_CONFIG_VALUE_0": "if test ! -f .git/observed-index && git cat-file -e :.gitattributes 2>/dev/null; then (unset GIT_INDEX_FILE; git ls-files --stage -- .gitattributes > .git/observed-index) || exit 1; fi; \"$YAMARK_CASE_BIN\" git-filter clean --stdin-filename %f"
+}
+-- stdin
+-- stdout
+Adopted yamark Git filter in {{repo}}
+Updated .gitattributes with 4 new attribute pattern(s)
+Staged .gitattributes and 1 normalized Markdown file(s).
+
+Review and commit with:
+  git diff --cached
+  git commit -m "Normalize Markdown with yamark Git filter"
+-- stderr
+-- git-worktree
+{".git/observed-index": ""}
+-- git-index
+{
+  ".gitattributes": "*.md filter=yamark-md\n*.qmd filter=yamark-md\n*.Rmd filter=yamark-md\n*.rmd filter=yamark-md\n",
+  "doc.md": "First sentence.\nSecond sentence?\n"
+}
+-- status
+0

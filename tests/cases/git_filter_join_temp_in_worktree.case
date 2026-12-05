@@ -1,0 +1,28 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitattributes": "*.md filter=yamark-md\n",
+    ".gitignore": "!/post.md\n!/yamark.toml\n!/scratch/\n!/scratch/**\n",
+    "yamark.toml": "[format]\nexclude = ['other.md']\n",
+    "post.md": "First sentence.\nSecond sentence?\n"
+  },
+  "git-after-commit": [
+    ["-c", "alias.prepare=!mkdir scratch && git update-index --cacheinfo 100644 $(git rev-parse :post.md) post.md", "prepare"]
+  ],
+  "setup-filter": true
+}
+-- args
+git-filter join
+-- env
+{"TMPDIR": "scratch", "TMP": "scratch", "TEMP": "scratch"}
+-- stdin
+-- stdout
+Joined yamark Git filter in {{repo}}
+Configured local filter driver and checked 1 committed Markdown file(s).
+-- stderr
+-- git-worktree
+{"post.md": "First sentence. Second sentence?\n"}
+-- git-status
+-- status
+0

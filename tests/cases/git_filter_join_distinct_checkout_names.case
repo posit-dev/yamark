@@ -1,0 +1,25 @@
+-- git-fixture
+{
+  "requires-case-sensitive": true,
+  "config": {"core.autocrlf": "false", "core.ignoreCase": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/.gitattributes\n!/*.md\n",
+    ".gitattributes": "*.md filter=yamark-md\n",
+    "A.md": "First upper sentence.\nSecond upper sentence?\n",
+    "a.md": "First lower sentence.\nSecond lower sentence?\n"
+  }
+}
+-- args
+git-filter join
+-- env
+{"TMPDIR": ".git", "TMP": ".git", "TEMP": ".git"}
+-- stdin
+-- stdout
+Joined yamark Git filter in {{repo}}
+Configured local filter driver and checked 2 committed Markdown file(s).
+-- stderr
+-- git-worktree
+{"A.md": "First upper sentence. Second upper sentence?\n", "a.md": "First lower sentence. Second lower sentence?\n"}
+-- git-status
+-- status
+0

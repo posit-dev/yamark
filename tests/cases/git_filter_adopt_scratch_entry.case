@@ -1,0 +1,31 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks", "checkout.workers": "1"},
+  "files": {
+    ".gitignore": "!/*.md\n!/notes/\n!/notes/keep.txt\n",
+    "a.md": "# A\n",
+    "z.md": "# Z\n",
+    "notes/keep.txt": "Keep this file.\n"
+  },
+  "symlinks": {".git/scratch-link": "notes"},
+  "git-after-commit": [["-c", "alias.make-scratch=!mkdir .git/scratch", "make-scratch"]]
+}
+-- args
+git-filter adopt
+-- env
+{
+  "TMPDIR": ".git/scratch", "TMP": ".git/scratch", "TEMP": ".git/scratch",
+  "GIT_CONFIG_COUNT": "1",
+  "GIT_CONFIG_KEY_0": "filter.yamark-md.smudge",
+  "GIT_CONFIG_VALUE_0": "if test %f = a.md; then echo Converted; fi; if test %f = z.md; then entry=$(find .git/scratch -name a.md -exec grep -lx Converted {} \\;) && rm \"$entry\" && mv .git/scratch-link \"$entry\" || exit 1; fi; cat"
+}
+-- stdin
+-- stdout
+-- stderr
+error: {{repo}}/a.md: failed to install smudged file: expected a regular file in the temporary checkout
+Rolled back yamark Git filter adoption.
+-- git-status
+-- git-worktree
+{"a.md": "# A\n", "z.md": "# Z\n", "notes/keep.txt": "Keep this file.\n"}
+-- status
+1
