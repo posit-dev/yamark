@@ -94,6 +94,7 @@ impl Checkout {
 
         // A filter can run while another operation edits and stages a working file.
         // Check the original snapshot and exclude index writers while installing.
+        let backups = process::private_tempdir()?;
         let mut install_lock = Some(snapshot.lock("checkout")?);
         let mut changed = Vec::new();
         let result = (|| {
@@ -102,8 +103,9 @@ impl Checkout {
                 let source = converted.path().join(path);
                 install_checkout_file(&source, &target, |current| {
                     // A write can fail partway, so record the backup before touching the file.
-                    fs::remove_file(&source)?;
-                    fs::File::create_new(&source)?.write_all(current)?;
+                    let backup = backups.path().join(path);
+                    fs::create_dir_all(backup.parent().expect("backup has a parent"))?;
+                    fs::File::create_new(backup)?.write_all(current)?;
                     changed.push(path.as_path());
                     Ok(())
                 })
@@ -134,8 +136,15 @@ impl Checkout {
                 let target = repo_root.join(path);
                 let restore = match &lock {
                     Ok(_) => {
-                        install_checkout_file(&converted.path().join(path), &target, |_| Ok(()))
-                            .map_err(|err| err.to_string())
+                        install_checkout_file(&backups.path().join(path), &target, |current| {
+                            if current != fs::read(converted.path().join(path))? {
+                                return Err(io::Error::other(
+                                    "working file changed after installation",
+                                ));
+                            }
+                            Ok(())
+                        })
+                        .map_err(|err| err.to_string())
                     }
                     Err(err) => Err(err.to_string()),
                 };
@@ -144,7 +153,7 @@ impl Checkout {
                 }
             }
             if !failures.is_empty() {
-                let backups = converted.keep();
+                let backups = backups.keep();
                 return Err(InstallError::IncompleteRollback(format!(
                     "{err}\n{}\nBackups for these paths are in {}",
                     failures.join("\n"),
@@ -196,6 +205,13 @@ fn install_checkout_file(
         return Ok(());
     }
     let mut file = open(options.write(true), target)?;
+    // The first read also handles unchanged, read-only files. Back up or
+    // compare the bytes of the handle we will actually write.
+    current.clear();
+    file.read_to_end(&mut current)?;
+    if current == converted {
+        return Ok(());
+    }
     #[cfg(unix)]
     let links = std::os::unix::fs::MetadataExt::nlink(&file.metadata()?);
     #[cfg(windows)]

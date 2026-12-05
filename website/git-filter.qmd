@@ -103,7 +103,7 @@ If two tracked names such as `A.md` and `a.md` refer to the same file in
 the temporary directory, `adopt` and `join` stop before installing files.
 Choose a temporary directory on a filesystem that distinguishes the names.
 
-Adoption stages `.gitattributes` and the normalized files together, using a private copy of the index. These updates skip `post-index-change` hooks. If adoption fails, rollback preserves independently staged edits. For each working file that `adopt` or `join` cannot restore, the error lists the path and gives a backup directory where the original bytes are saved under the same repository-relative name.
+Adoption stages `.gitattributes` and the normalized files together, using a private copy of the index. These updates skip `post-index-change` hooks. If adoption fails, rollback preserves independently staged edits. A file edited after installation keeps its newer contents during rollback. For each working file that `adopt` or `join` cannot restore, the error lists the path and gives a backup directory where the original bytes are saved under the same repository-relative name.
 
 Use `--markdown-wrap-at-column <n>` to change the working-tree wrap width. Pass
 paths to adopt only specific Markdown files:
