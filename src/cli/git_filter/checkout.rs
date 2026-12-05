@@ -546,7 +546,7 @@ fn linked_config_contents(
                 break;
             }
             match index.link_entry(repo, &current)? {
-                Some(Entry::Conflict) => return Ok(None),
+                Some(Entry::Conflict) if worktree.is_none() => return Ok(None),
                 Some(Entry::File(oid)) if pending.is_empty() => {
                     return read(&current, &oid).map(Some);
                 }
@@ -557,14 +557,15 @@ fn linked_config_contents(
                     oid = next;
                     break;
                 }
-                None if pending.is_empty()
-                    && let Some(root) = worktree =>
+                None | Some(Entry::Conflict)
+                    if pending.is_empty()
+                        && let Some(root) = worktree =>
                 {
                     return fs::read(root.join(current))
                         .map(Some)
                         .map_err(|err| YamarkError::new(err.to_string()));
                 }
-                None => {}
+                None | Some(Entry::Conflict) => {}
             }
         }
     }

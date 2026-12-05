@@ -1,0 +1,49 @@
+-- git-fixture
+{
+  "setup-filter": true,
+  "object-format": "sha1",
+  "config": {
+    "core.autocrlf": "false",
+    "core.hooksPath": ".git/no-hooks",
+    "core.symlinks": "false"
+  },
+  "files": {
+    ".gitignore": "!/*.toml\n!/*.md\n",
+    "yamark.toml": "settings.toml",
+    "settings.toml": "[format]\n",
+    "doc.md": "#   Title\n"
+  },
+  "git-after-commit": [
+    [
+      "-c",
+      "alias.conflict=!p=settings.toml && oid=$(git rev-parse :$p) && git update-index --cacheinfo 120000 $(git rev-parse :yamark.toml) yamark.toml && git update-index --force-remove $p && printf \"100644 %s 2\\t%s\\n100644 %s 3\\t%s\\n\" \"$oid\" \"$p\" \"$oid\" \"$p\" | git update-index --index-info",
+      "conflict"
+    ]
+  ]
+}
+-- args
+git-filter clean --stdin-filename doc.md
+-- stdin
+#   Title
+-- stdout
+# Title
+-- stderr
+-- status
+0
+-- next
+-- args
+git-filter process
+-- stdin-packets
+[
+  "git-filter-client\n", "version=2\n", null, "capability=smudge\n", null,
+  "command=smudge\n", "pathname=doc.md\n", "blob=1a92c22f11b7bb71b5b91d5b5623f1b572ff5fdd\n", null,
+  "#   Title\n", null
+]
+-- stdout-packets
+[
+  "git-filter-server\n", "version=2\n", null, "capability=smudge\n", null,
+  "status=success\n", null, "#   Title\n", null, null
+]
+-- stderr
+-- status
+0
