@@ -117,7 +117,6 @@ Configure the filter driver with:
   yamark git-filter teardown
   git config filter.yamark-md.clean \"yamark git-filter clean --stdin-filename %f\"
   git config filter.yamark-md.smudge \"yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72\"
-  git config filter.yamark-md.process \"yamark git-filter process\"
 
 Git only runs the filter for paths matched by attributes. Put these patterns in
 .git/info/attributes for personal use or .gitattributes for a shared repo:

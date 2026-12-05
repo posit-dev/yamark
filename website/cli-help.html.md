@@ -133,7 +133,6 @@ Configure the filter driver with:
   yamark git-filter teardown
   git config filter.yamark-md.clean "yamark git-filter clean --stdin-filename %f"
   git config filter.yamark-md.smudge "yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72"
-  git config filter.yamark-md.process "yamark git-filter process"
 
 Git only runs the filter for paths matched by attributes. Put these patterns in
 .git/info/attributes for personal use or .gitattributes for a shared repo:
@@ -147,7 +146,6 @@ Git only runs the filter for paths matched by attributes. Put these patterns in
 <span style='color: #5555FF; font-weight: bold;'>Commands:</span>
   <span style='color: #00BBBB; font-weight: bold;'>clean</span>
   <span style='color: #00BBBB; font-weight: bold;'>smudge</span>
-  <span style='color: #00BBBB; font-weight: bold;'>process</span>   Serve Git's process filter protocol for checkout-aware smudging
   <span style='color: #00BBBB; font-weight: bold;'>adopt</span>     Adopt the yamark Git filter for a shared repository
   <span style='color: #00BBBB; font-weight: bold;'>join</span>      Join a repository that has already adopted the yamark Git filter
   <span style='color: #00BBBB; font-weight: bold;'>check</span>     Check committed yamark Git filter blobs round-trip safely
