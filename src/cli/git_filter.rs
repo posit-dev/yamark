@@ -275,8 +275,46 @@ fn worktree_file_config(
     path: &Path,
     candidate: &Path,
 ) -> crate::diagnostic::Result<Option<Config>> {
+    if let Some(misnamed) = misnamed_git_config(candidate)
+        .map_err(|err| crate::diagnostic::YamarkError::new(err.to_string()).with_path(candidate))?
+    {
+        return Err(crate::diagnostic::YamarkError::new(
+            "rename the Git filter configuration file to exactly yamark.toml",
+        )
+        .with_path(misnamed));
+    }
     let config = Config::from_path(candidate)?;
     Ok((!config.excludes(path)).then(|| config.for_formatted_path(path)))
+}
+
+fn misnamed_git_config(candidate: &Path) -> io::Result<Option<PathBuf>> {
+    // Discovery found the lowercase path. A case-sensitive directory rejects
+    // the uppercase probe. Some filesystems resolve it to the stored spelling.
+    match candidate.with_file_name("YAMARK.TOML").canonicalize() {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Ok(path)
+            if path.file_name() == candidate.file_name()
+                && !candidate.symlink_metadata()?.is_symlink() =>
+        {
+            return Ok(None);
+        }
+        _ => {}
+    }
+    // A config symlink takes its own name. If canonicalization cannot tell
+    // us that name, read the actual directory entry.
+    let directory = candidate.parent().expect("config has a parent");
+    let mut misnamed = directory.to_owned();
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name == "yamark.toml" {
+            return Ok(None);
+        }
+        if name.eq_ignore_ascii_case("yamark.toml") {
+            misnamed = entry.path();
+        }
+    }
+    Ok(Some(misnamed))
 }
 
 fn run_git_filter_adopt(

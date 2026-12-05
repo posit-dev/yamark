@@ -201,6 +201,9 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
     } else {
         git(&["init", "-q"]);
     }
+    if fixture["requires-case-insensitive"] == true && !repo.path().join(".GIT").is_dir() {
+        return None;
+    }
     git(&["config", "user.name", "CLI Case"]);
     git(&["config", "user.email", "cli-case@example.test"]);
     git(&["config", "commit.gpgSign", "false"]);
@@ -294,6 +297,7 @@ fn redact_repo(bytes: &[u8], repo: Option<&tempfile::TempDir>) -> String {
     let text = String::from_utf8_lossy(bytes).into_owned();
     let Some(repo) = repo else { return text };
     let root = repo.path().canonicalize().unwrap();
+    let text = text.replace(root.to_str().unwrap(), "{{repo}}");
     let root = root.to_str().unwrap().trim_start_matches(r"\\?\");
     let text = text
         .replace(root, "{{repo}}")

@@ -396,6 +396,37 @@ def test_persistent_git_filter_observes_config_changes(
     assert git.returncode == 0
 
 
+def test_git_filter_config_spelling_for_utf16_checkout(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    init_repo(repo)
+    run_git(repo, "config", "commit.gpgSign", "false")
+    run_git(repo, "config", "core.hooksPath", ".git/no-hooks")
+    (repo / ".gitattributes").write_bytes(b"*.md filter=yamark-md -text\n")
+    (repo / "YAMARK.TOML").write_bytes(b"[format]\nexclude = ['NEWS.md']\n")
+    original = b"\xff\xfeN\x00\n\x00"
+    (repo / "NEWS.md").write_bytes(original)
+    run_git(repo, "add", "-f", "--", ".gitattributes", "YAMARK.TOML")
+    run_yamark(repo, "git-filter", "setup")
+
+    add = subprocess.run(["git", "add", "-f", "--", "NEWS.md"], cwd=repo, capture_output=True)
+    assert add.returncode != 0, add.stderr
+    if (repo / "yamark.toml").is_file():
+        assert b"rename the Git filter configuration file to exactly yamark.toml" in add.stderr
+    else:
+        assert b"unsupported encoding: UTF-16 BOM" in add.stderr
+    assert run_git(repo, "ls-files", "--", "NEWS.md").stdout == ""
+
+    run_git(repo, "mv", "YAMARK.TOML", "config.tmp")
+    run_git(repo, "mv", "config.tmp", "yamark.toml")
+    run_git(repo, "add", "-f", "--", "NEWS.md")
+    run_git(repo, "commit", "-qm", "Exclude news")
+    run_yamark(repo, "git-filter", "check")
+    checkout = tmp_path / "copy"
+    run_git(repo, "worktree", "add", "--detach", str(checkout), "HEAD")
+    assert (checkout / "NEWS.md").read_bytes() == original
+
+
 def test_delegated_smudge_rejects_unsupported_index_path(tmp_path: Path) -> None:
     repo = tmp_path
     init_repo(repo)
