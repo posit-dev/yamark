@@ -58,6 +58,8 @@ fn working_config(
         .strip_prefix(root)
         .expect("config discovered within worktree");
     let spec = index::config_spelling_spec(relative)?;
+    let source = ConfigSource::Working(root, mode);
+    let mut regular_oid = None;
     for (tracked, entry) in index::working_entries(repo, spec)? {
         if tracked != relative {
             if !same_directory_entries(root, &tracked, relative)
@@ -72,21 +74,24 @@ fn working_config(
                 )).with_path(git_path(&tracked)));
             }
         }
-        if let Entry::Link(oid) = entry
+        if let Entry::File(oid) = entry {
+            regular_oid = Some(oid);
+        } else if let Entry::Link(oid) = entry
             && !candidate.is_symlink()
             && !super::process::git_bool(repo, "core.symlinks", "true").map_err(YamarkError::new)?
         {
-            return linked_config_contents(repo, LinkSource::Working(root), relative, oid)?
-                .map(|bytes| {
-                    let text = std::str::from_utf8(&bytes)
-                        .map_err(|err| YamarkError::new(err.to_string()))?;
-                    Config::from_toml_at(text, candidate)
-                })
-                .transpose()
+            return linked_config(repo, source, relative, oid)
                 .map_err(|err| err.with_path(candidate));
         }
     }
-    Config::from_path(candidate).map(Some)
+    source.file(repo, relative, relative, regular_oid.as_deref())
+}
+
+fn parse_working_config(bytes: &[u8], config_path: &Path) -> Result<Config> {
+    let input = std::str::from_utf8(bytes).map_err(|err| {
+        YamarkError::new(format!("invalid config encoding: {err}")).with_path(config_path)
+    })?;
+    Config::from_toml_at(input, config_path)
 }
 
 // Two spellings match only if each component names the same directory entry.
@@ -292,27 +297,16 @@ fn load_config(
     config_path: &Path,
     entry: &Entry,
 ) -> Result<Option<Config>> {
-    let bytes = match entry {
-        Entry::Conflict => return Ok(None),
-        Entry::File(oid) => git_stdout_bytes(repo, ["cat-file", "blob", oid])
-            .map(Some)
-            .map_err(YamarkError::new),
-        Entry::Link(oid) => {
-            let source = match source {
-                VerificationSource::Index(index) => LinkSource::Staged(index),
-                VerificationSource::Tree(tree) => LinkSource::Tree(tree),
-            };
-            linked_config_contents(repo, source, config_path, oid.clone())
-        }
+    let source = match source {
+        VerificationSource::Index(index) => ConfigSource::Staged(index),
+        VerificationSource::Tree(tree) => ConfigSource::Tree(tree),
+    };
+    match entry {
+        Entry::Conflict => Ok(None),
+        Entry::File(oid) => source.file(repo, config_path, config_path, Some(oid)),
+        Entry::Link(oid) => linked_config(repo, source, config_path, oid.clone()),
     }
-    .map_err(|err| err.with_path(config_path))?;
-    let Some(bytes) = bytes else { return Ok(None) };
-    let input = std::str::from_utf8(&bytes).map_err(|err| {
-        YamarkError::new(format!("invalid config encoding: {err}")).with_path(config_path)
-    })?;
-    Ok(Some(
-        Config::from_toml_str(input).map_err(|err| err.with_path(config_path))?,
-    ))
+    .map_err(|err| err.with_path(config_path))
 }
 
 fn tree_records(repo: &Path, tree: &str, candidates: &[PathBuf]) -> Result<Vec<u8>> {
@@ -358,23 +352,65 @@ fn nearest_tree_entry(
     Ok(nearest.map(|(rank, entry)| (candidates[rank].clone(), entry)))
 }
 
-enum LinkSource<'a> {
-    Working(&'a Path),
+enum ConfigSource<'a> {
+    Working(&'a Path, FilterMode),
     Staged(&'a StagedIndex),
     Tree(&'a str),
 }
 
+impl ConfigSource<'_> {
+    // Anchor settings beside yamark.toml, even when the file is a link target.
+    fn file(
+        &self,
+        repo: &Path,
+        config_path: &Path,
+        file: &Path,
+        regular_oid: Option<&str>,
+    ) -> Result<Option<Config>> {
+        let Self::Working(root, mode) = self else {
+            let oid = regular_oid.expect("snapshot file has a blob");
+            let bytes =
+                git_stdout_bytes(repo, ["cat-file", "blob", oid]).map_err(YamarkError::new)?;
+            let text = std::str::from_utf8(&bytes)
+                .map_err(|err| YamarkError::new(format!("invalid config encoding: {err}")))?;
+            return Config::from_toml_str(text).map(Some);
+        };
+        let file = root.join(file);
+        let bytes = fs::read(&file).map_err(|err| {
+            YamarkError::new(format!("failed to read config: {err}")).with_path(&file)
+        })?;
+        let config = parse_working_config(&bytes, &root.join(config_path));
+        if config.is_err()
+            && matches!(mode, FilterMode::Smudge(_))
+            && !file.is_symlink()
+            && !super::process::git_bool(repo, "core.symlinks", "true").map_err(YamarkError::new)?
+        {
+            // The incoming bytes may be a link placeholder. Report a TOML error
+            // only if Git identifies these same bytes as a regular file.
+            let Some(oid) = regular_oid else {
+                return Ok(None);
+            };
+            if bytes
+                != git_stdout_bytes(repo, ["cat-file", "blob", oid]).map_err(YamarkError::new)?
+            {
+                return Ok(None);
+            }
+        }
+        config.map(Some)
+    }
+}
+
 // Git stores the link mode in the index even when core.symlinks=false makes
 // its checkout a plain file. Clean reads both link text and settings locally.
-fn linked_config_contents(
+fn linked_config(
     repo: &Path,
-    source: LinkSource,
+    source: ConfigSource,
     path: &Path,
     mut oid: String,
-) -> Result<Option<Vec<u8>>> {
+) -> Result<Option<Config>> {
     let worktree = match source {
-        LinkSource::Working(root) => Some(root),
-        LinkSource::Staged(_) | LinkSource::Tree(_) => None,
+        ConfigSource::Working(root, _) => Some(root),
+        ConfigSource::Staged(_) | ConfigSource::Tree(_) => None,
     };
     let read = |path: &Path, oid: &str| match worktree {
         Some(root) => fs::read(root.join(path)).map_err(|err| YamarkError::new(err.to_string())),
@@ -395,6 +431,19 @@ fn linked_config_contents(
             fs::read_link(link).map_err(|err| YamarkError::new(err.to_string()))?
         } else {
             let bytes = read(&current, &oid)?;
+            if let ConfigSource::Working(root, FilterMode::Smudge(_)) = source
+                && bytes
+                    != git_stdout_bytes(repo, ["cat-file", "blob", &oid])
+                        .map_err(YamarkError::new)?
+            {
+                // The outgoing link mode cannot identify different bytes as a
+                // pathname. A complete incoming TOML file can be used directly.
+                return Ok(if pending.is_empty() {
+                    parse_working_config(&bytes, &root.join(path)).ok()
+                } else {
+                    None
+                });
+            }
             PathBuf::from(native_path(&bytes).map_err(|err| YamarkError::new(err.to_string()))?)
         };
         // Path::components removes a trailing slash or "/.". Either requires
@@ -421,9 +470,9 @@ fn linked_config_contents(
                 Some(Component::ParentDir) if !current.as_os_str().is_empty() => {
                     // An index represents a directory by its tracked descendants.
                     let exists = match source {
-                        LinkSource::Working(root) => root.join(&current).is_dir(),
-                        LinkSource::Staged(index) => index.has_directory(repo, &current)?,
-                        LinkSource::Tree(tree) => {
+                        ConfigSource::Working(root, _) => root.join(&current).is_dir(),
+                        ConfigSource::Staged(index) => index.has_directory(repo, &current)?,
+                        ConfigSource::Tree(tree) => {
                             tree_records(repo, tree, std::slice::from_ref(&current))?
                                 .starts_with(b"040000 ")
                         }
@@ -447,16 +496,16 @@ fn linked_config_contents(
                 break;
             }
             let entry = match source {
-                LinkSource::Working(_) => {
+                ConfigSource::Working(_, _) => {
                     index::working_entries(repo, index::literal_glob(":(top,glob)", &current)?)?
                         .into_iter()
                         .find(|(name, _)| *name == current)
                         .map(|(_, entry)| entry)
                 }
-                LinkSource::Staged(index) => index
+                ConfigSource::Staged(index) => index
                     .entries(repo, std::slice::from_ref(&current))?
                     .remove(&current),
-                LinkSource::Tree(tree) => {
+                ConfigSource::Tree(tree) => {
                     nearest_tree_entry(repo, tree, std::slice::from_ref(&current))?
                         .map(|(_, entry)| entry)
                 }
@@ -464,7 +513,7 @@ fn linked_config_contents(
             match entry {
                 Some(Entry::Conflict) if worktree.is_none() => return Ok(None),
                 Some(Entry::File(oid)) if pending.is_empty() => {
-                    return read(&current, &oid).map(Some);
+                    return source.file(repo, path, &current, Some(&oid));
                 }
                 Some(Entry::File(_)) => {
                     return Err(YamarkError::new("config symlink traverses a regular file"));
@@ -473,13 +522,8 @@ fn linked_config_contents(
                     oid = next;
                     break;
                 }
-                None | Some(Entry::Conflict)
-                    if pending.is_empty()
-                        && let Some(root) = worktree =>
-                {
-                    return fs::read(root.join(current))
-                        .map(Some)
-                        .map_err(|err| YamarkError::new(err.to_string()));
+                None | Some(Entry::Conflict) if pending.is_empty() && worktree.is_some() => {
+                    return source.file(repo, path, &current, None);
                 }
                 None | Some(Entry::Conflict) => {}
             }

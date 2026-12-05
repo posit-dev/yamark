@@ -36,6 +36,8 @@ Clean and smudge read the nearest `yamark.toml` on disk, up to the worktree root
 
 During checkout, Git can run the single-file smudge command before writing the incoming `yamark.toml`. To keep a path out of the shared filter, put a rule such as `NEWS.md -filter` after the Markdown filter rule in the tracked `.gitattributes`. For a personal filter installed with `setup`, put the exception after the rule in `.git/info/attributes`.
 
+With `core.symlinks=false`, Git writes a symbolic link as a plain file containing its target name. During a branch switch, smudge follows that name only while its bytes match the indexed link. It can read incoming TOML settings directly. If it cannot identify the settings, it leaves the Markdown as stored in Git. A file left in sentence-per-line form is safe to edit.
+
 ## VS Code diff preview
 
 Command-line `git diff` applies the clean filter to the working-tree side, so

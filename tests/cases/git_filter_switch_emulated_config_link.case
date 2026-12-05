@@ -1,0 +1,48 @@
+-- git-fixture
+{
+  "config": {"core.hooksPath": ".git/no-hooks", "core.autocrlf": "false", "core.symlinks": "false"},
+  "files": {
+    ".gitignore": "!/.gitattributes\n!/*.toml\n!/*.md\n",
+    ".gitattributes": "*.md filter=yamark-md -text\n",
+    "settings.toml": "[format]\n",
+    "yamark.toml": "[format]\nexclude = ['z.md']\n",
+    "z.md": "#   Incoming\n",
+    "z-wrap.md": "First sentence.\nSecond sentence.\n"
+  },
+  "git-after-commit": [
+    ["-c", "alias.link=!printf settings.toml >yamark.toml && git update-index --cacheinfo 120000 $(git hash-object -w yamark.toml) yamark.toml && printf '# Outgoing\\n' >z.md && cp z.md z-wrap.md && git add -f -- z.md z-wrap.md", "link"],
+    ["commit", "-qm", "Use a config link"]
+  ]
+}
+-- args
+git-filter join
+-- stdin
+-- stdout
+Joined yamark Git filter in {{repo}}
+Configured local filter driver and checked 2 committed Markdown file(s).
+-- stderr
+-- git-status
+-- status
+0
+-- next
+-- git-args
+switch -q --discard-changes --detach HEAD^
+-- stdin
+-- stdout
+-- stderr
+-- git-worktree
+{"yamark.toml": "[format]\nexclude = ['z.md']\n", "z.md": "#   Incoming\n", "z-wrap.md": "First sentence. Second sentence.\n"}
+-- git-status
+-- status
+0
+-- next
+-- git-args
+switch -q --discard-changes -
+-- stdin
+-- stdout
+-- stderr
+-- git-worktree
+{"yamark.toml": "settings.toml", "z.md": "# Outgoing\n"}
+-- git-status
+-- status
+0
