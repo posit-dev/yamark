@@ -74,7 +74,11 @@ impl Config {
                 Diagnostic::error(format!("failed to read config: {err}")).with_path(path),
             )
         })?;
-        let mut config = Self::from_toml_str(&input).map_err(|err| err.with_path(path))?;
+        Self::from_toml_at(&input, path)
+    }
+
+    pub(crate) fn from_toml_at(input: &str, path: &Path) -> Result<Self> {
+        let mut config = Self::from_toml_str(input).map_err(|err| err.with_path(path))?;
         config.config_dir = path.parent().map(absolute_normalized_path);
         Ok(config)
     }
@@ -126,6 +130,10 @@ impl Config {
             config.path_configs = parse_path_configs(paths)?;
         }
         Ok(config)
+    }
+
+    pub(crate) fn included_for_path(&self, path: &Path) -> Option<Self> {
+        (!self.excludes(path)).then(|| self.for_formatted_path(path))
     }
 
     pub fn for_formatted_path(&self, path: &Path) -> Self {

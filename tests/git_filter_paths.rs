@@ -442,6 +442,18 @@ fn smudge_anchors_a_stored_config_symlink_beside_its_name() {
         git(&["cat-file", "--filters", ":project/keep.md"]),
         b"#   Keep\n"
     );
+    // A no-symlink checkout reads the unstaged target when cleaning, and the
+    // staged target when smudging the same path.
+    git(&["config", "core.symlinks", "false"]);
+    git(&["checkout-index", "-f", "--", "project/yamark.toml"]);
+    fs::write(
+        repo.join("shared/settings.toml"),
+        "[format]\nexclude = []\n",
+    )
+    .unwrap();
+    fs::write(repo.join("project/keep.md"), "#   New heading\n").unwrap();
+    git(&["add", "--", "project/keep.md"]);
+    assert_eq!(git(&["show", ":project/keep.md"]), b"# New heading\n");
 }
 
 #[test]

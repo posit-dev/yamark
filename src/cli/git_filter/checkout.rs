@@ -4,9 +4,9 @@
 use std::cell::OnceCell;
 use std::collections::{HashMap, VecDeque, hash_map::Entry as Slot};
 use std::ffi::OsString;
-use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::{fs, io};
 
 use super::driver::{native_path, run_with_input};
 use super::process::{entry_fields, git_stdout, git_stdout_bytes};
@@ -52,6 +52,40 @@ impl CheckoutPath<'_> {
 type ConfigEntry = Option<(PathBuf, Entry)>;
 
 impl IndexSnapshot {
+    fn working_config(
+        &mut self,
+        repo: &Path,
+        root: &Path,
+        candidate: &Path,
+    ) -> Result<Option<Config>> {
+        let relative = candidate
+            .strip_prefix(root)
+            .expect("config discovered within worktree");
+        let Some(tracked) = self.tracked_config_path(repo, root, relative)? else {
+            return Config::from_path(candidate).map(Some);
+        };
+        if tracked != relative {
+            return Err(YamarkError::new(format!(
+                "Git records this config with a different spelling. Use git mv to move it to a temporary name, then to {}",
+                git_path(relative).to_string_lossy(),
+            )).with_path(root.join(tracked)));
+        }
+        if !candidate.is_symlink()
+            && let Some(Entry::Link(oid)) = self.link_entry(repo, relative)?
+            && !super::process::git_bool(repo, "core.symlinks", "true").map_err(YamarkError::new)?
+        {
+            return linked_config_contents(repo, self, relative, oid, Some(root))?
+                .map(|bytes| {
+                    let text = std::str::from_utf8(&bytes)
+                        .map_err(|err| YamarkError::new(err.to_string()))?;
+                    Config::from_toml_at(text, candidate)
+                })
+                .transpose()
+                .map_err(|err| err.with_path(candidate));
+        }
+        Config::from_path(candidate).map(Some)
+    }
+
     fn tracked_config_path(
         &mut self,
         repo: &Path,
@@ -172,24 +206,14 @@ impl CheckoutConfigs {
         let Some(candidate) = crate::config::discover_config_within(path, root) else {
             return Ok(Some(Config::default()));
         };
-        let config = super::worktree_file_config(path, &candidate)?;
-        // The document and config must agree on every directory's spelling in Git.
-        if let Some(root) = root {
-            let relative = candidate
-                .strip_prefix(root)
-                .expect("config discovered within worktree");
-            if let Some(tracked) = self
+        super::check_config_name(&candidate)?;
+        let config = match root {
+            Some(root) => self
                 .index_snapshot(repo)?
-                .tracked_config_path(repo, root, relative)?
-                && tracked != relative
-            {
-                return Err(YamarkError::new(format!(
-                    "Git records this config with a different spelling. Use git mv to move it to a temporary name, then to {}",
-                    git_path(relative).to_string_lossy(),
-                )).with_path(root.join(tracked)));
-            }
-        }
-        Ok(config)
+                .working_config(repo, root, &candidate)?,
+            None => Some(Config::from_path(&candidate)?),
+        };
+        Ok(config.and_then(|config| config.included_for_path(path)))
     }
 
     fn staged_blob_matches(&mut self, repo: &Path, path: &Path, blob: &[u8]) -> Result<bool> {
@@ -220,17 +244,7 @@ impl CheckoutConfigs {
         // checkout can establish absence after Git has materialized the files.
         self.delayed_full_worktree
             .get_or_insert_with(|| {
-                git_stdout(
-                    repo,
-                    [
-                        "config",
-                        "--type=bool",
-                        "--default=false",
-                        "--get",
-                        "core.sparseCheckout",
-                    ],
-                )
-                .is_ok_and(|value| value.trim_end() == "false")
+                super::process::git_bool(repo, "core.sparseCheckout", "false") == Ok(false)
             })
             .then(Config::default)
     }
@@ -275,7 +289,10 @@ impl CheckoutConfigs {
                     .tracked_config_path(repo, &root, &candidate)?
                     .is_none()
                 {
-                    return super::worktree_file_config(&root.join(path), &local);
+                    super::check_config_name(&local)?;
+                    let config = Config::from_path(&local)?;
+                    let path = root.join(path);
+                    return Ok(config.included_for_path(&path));
                 }
             }
         }
@@ -371,7 +388,7 @@ fn load_config(
             .map(Some)
             .map_err(YamarkError::new),
         Entry::Link(oid) if tree.is_empty() => {
-            index_link_contents(repo, index.expect("staged config"), config_path, oid)
+            linked_config_contents(repo, index.expect("staged config"), config_path, oid, None)
         }
         Entry::Link(_) => tree_symlink_contents(repo, tree, config_path).map(Some),
     }
@@ -464,24 +481,37 @@ fn tree_symlink_contents(repo: &Path, tree: &str, path: &Path) -> Result<Vec<u8>
         .ok_or_else(|| YamarkError::new("config symlink has no file target in checkout"))
 }
 
-fn index_link_contents(
+// Git stores the link mode in the index even when core.symlinks=false makes
+// its checkout a plain file. Clean reads both link text and settings locally.
+fn linked_config_contents(
     repo: &Path,
     index: &mut IndexSnapshot,
     path: &Path,
     mut oid: String,
+    worktree: Option<&Path>,
 ) -> Result<Option<Vec<u8>>> {
+    let read = |path: &Path, oid: &str| match worktree {
+        Some(root) => fs::read(root.join(path)).map_err(|err| YamarkError::new(err.to_string())),
+        None => git_stdout_bytes(repo, ["cat-file", "blob", oid]).map_err(YamarkError::new),
+    };
     let mut current = path.to_path_buf();
     let mut pending = VecDeque::new();
     let mut links = 0;
     loop {
-        let bytes = git_stdout_bytes(repo, ["cat-file", "blob", &oid]).map_err(YamarkError::new)?;
         links += 1;
         if links > 40 {
             return Err(YamarkError::new("too many config symlinks in checkout"));
         }
+        let target = if let Some(link) = worktree
+            .map(|root| root.join(&current))
+            .filter(|link| link.is_symlink())
+        {
+            fs::read_link(link).map_err(|err| YamarkError::new(err.to_string()))?
+        } else {
+            let bytes = read(&current, &oid)?;
+            PathBuf::from(native_path(&bytes).map_err(|err| YamarkError::new(err.to_string()))?)
+        };
         current.pop();
-        let target =
-            Path::new(native_path(&bytes).map_err(|err| YamarkError::new(err.to_string()))?);
         for part in target.components().rev() {
             pending.push_front(part.as_os_str().to_owned());
         }
@@ -493,7 +523,11 @@ fn index_link_contents(
                 Some(Component::CurDir) => continue,
                 Some(Component::ParentDir) if !current.as_os_str().is_empty() => {
                     // An index represents a directory by its tracked descendants.
-                    if !index.has_directory(repo, &current)? {
+                    let exists = match worktree {
+                        Some(root) => root.join(&current).is_dir(),
+                        None => index.has_directory(repo, &current)?,
+                    };
+                    if !exists {
                         return Err(YamarkError::new(
                             "config symlink traverses a missing directory",
                         ));
@@ -508,12 +542,13 @@ fn index_link_contents(
                     ));
                 }
             }
+            if worktree.is_some_and(|root| root.join(&current).is_symlink()) {
+                break;
+            }
             match index.link_entry(repo, &current)? {
                 Some(Entry::Conflict) => return Ok(None),
                 Some(Entry::File(oid)) if pending.is_empty() => {
-                    return git_stdout_bytes(repo, ["cat-file", "blob", &oid])
-                        .map(Some)
-                        .map_err(YamarkError::new);
+                    return read(&current, &oid).map(Some);
                 }
                 Some(Entry::File(_)) => {
                     return Err(YamarkError::new("config symlink traverses a regular file"));
@@ -521,6 +556,13 @@ fn index_link_contents(
                 Some(Entry::Link(next)) => {
                     oid = next;
                     break;
+                }
+                None if pending.is_empty()
+                    && let Some(root) = worktree =>
+                {
+                    return fs::read(root.join(current))
+                        .map(Some)
+                        .map_err(|err| YamarkError::new(err.to_string()));
                 }
                 None => {}
             }

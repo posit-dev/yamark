@@ -186,6 +186,14 @@ pub(super) fn unset_git_config_key(repo: &Path, key: &str) -> Result<usize, Stri
     Err(format_git_error("git config", output))
 }
 
+pub(super) fn git_bool(repo: &Path, key: &str, default: &str) -> Result<bool, String> {
+    git_stdout(
+        repo,
+        ["config", "--type=bool", "--default", default, "--get", key],
+    )
+    .map(|value| value.trim_end() == "true")
+}
+
 pub(super) fn git_stdout(
     repo: &Path,
     args: impl IntoIterator<Item = impl AsRef<OsStr>>,

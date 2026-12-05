@@ -272,10 +272,7 @@ fn direct_worktree_config(
     )
 }
 
-fn worktree_file_config(
-    path: &Path,
-    candidate: &Path,
-) -> crate::diagnostic::Result<Option<Config>> {
+fn check_config_name(candidate: &Path) -> crate::diagnostic::Result<()> {
     if let Some(misnamed) = misnamed_git_config(candidate)
         .map_err(|err| crate::diagnostic::YamarkError::new(err.to_string()).with_path(candidate))?
     {
@@ -284,8 +281,7 @@ fn worktree_file_config(
         )
         .with_path(misnamed));
     }
-    let config = Config::from_path(candidate)?;
-    Ok((!config.excludes(path)).then(|| config.for_formatted_path(path)))
+    Ok(())
 }
 
 fn misnamed_git_config(candidate: &Path) -> io::Result<Option<PathBuf>> {

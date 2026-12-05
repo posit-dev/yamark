@@ -1,0 +1,29 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false", "core.symlinks": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!*/\n!*.toml\n!*.md\n!/.gitattributes\n",
+    ".gitattributes": "*.md filter=yamark-md -text\n",
+    "docs/yamark.toml": "../shared/settings.toml",
+    "shared/settings.toml": "[format]\nexclude = ['/keep.md']\n",
+    "docs/keep.md": "#   Keep\n",
+    "docs/post.md": "First sentence.\nSecond sentence.\n"
+  },
+  "git-after-commit": [
+    ["-c", "alias.stage-link=!git update-index --cacheinfo 120000 $(git rev-parse :docs/yamark.toml) docs/yamark.toml", "stage-link"],
+    ["commit", "-qm", "Track config as a symlink"],
+    ["checkout-index", "-f", "--", "docs/yamark.toml"]
+  ]
+}
+-- args
+git-filter join
+-- stdin
+-- stdout
+Joined yamark Git filter in {{repo}}
+Configured local filter driver and checked 2 committed Markdown file(s).
+-- stderr
+-- git-worktree
+{"docs/keep.md": "#   Keep\n", "docs/post.md": "First sentence. Second sentence.\n", "docs/yamark.toml": "../shared/settings.toml"}
+-- git-status
+-- status
+0
