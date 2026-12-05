@@ -180,8 +180,22 @@ pub(super) fn check_clean_spelling(repo: &Path, path: &Path) -> Result<()> {
     if !git_bool(repo, "core.ignoreCase", "false").map_err(YamarkError::new)? {
         return Ok(());
     }
-    // Git may already know the casing of a parent of a new document.
     let dir = path.parent().expect("Markdown path has a parent");
+    let folded = PathBuf::from(path.as_os_str().to_ascii_lowercase());
+    let spec = literal_glob(":(top,icase,glob)", &folded)?;
+    let entries = working_entries(repo, spec)?;
+    if entries.iter().any(|(name, _)| name == path) {
+        return Ok(());
+    }
+    if let Some((stored, _)) = entries.first() {
+        return Err(if stored.parent() == Some(dir) {
+            spelling_error(path, "file")
+        } else {
+            spelling_error(dir, "directory")
+        });
+    }
+
+    // For a new file Git may reuse the spelling of a tracked parent.
     for ancestor in dir.ancestors().filter(|dir| !dir.as_os_str().is_empty()) {
         let mut folded = OsString::from(":(top,icase,literal)");
         folded.push(git_path(ancestor));
@@ -197,14 +211,6 @@ pub(super) fn check_clean_spelling(repo: &Path, path: &Path) -> Result<()> {
         if !names.is_empty() {
             return Err(spelling_error(ancestor, "directory"));
         }
-    }
-    let folded = PathBuf::from(path.as_os_str().to_ascii_lowercase());
-    let spec = literal_glob(":(top,icase,glob)", &folded)?;
-    if working_entries(repo, spec)?
-        .iter()
-        .any(|(name, _)| name != path)
-    {
-        return Err(spelling_error(path, "file"));
     }
     Ok(())
 }
