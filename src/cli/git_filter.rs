@@ -562,6 +562,19 @@ fn configure_git_filter(
     yamark: Option<PathBuf>,
     width: usize,
 ) -> Result<(), String> {
+    // Older process filters receive neither a source tree nor a blob on smudge.
+    let version = git_stdout(repo_root, ["version"])?;
+    let release = version.split_whitespace().nth(2).unwrap_or("");
+    let mut parts = release.split('.').map(str::parse::<u32>);
+    match (parts.next(), parts.next()) {
+        (Some(Ok(major)), Some(Ok(minor))) if (major, minor) >= (2, 27) => {}
+        (Some(Ok(_)), Some(Ok(_))) => {
+            return Err(format!(
+                "installing the Yamark Git filter requires Git 2.27 or later (found {release})"
+            ));
+        }
+        _ => return Err(format!("unexpected Git version: {}", version.trim_end())),
+    }
     let yamark = match yamark {
         Some(path) => path,
         None => env::current_exe()

@@ -50,7 +50,9 @@ fn cli_cases() {
 fn run_transcript(path: &Path) {
     let cases = parse_cases(&fs::read_to_string(path).unwrap());
     let (repo, cwd) = if let Some(fixture) = &cases[0].git_fixture {
-        if !cfg!(unix) && fixture.get("unix-index-files").is_some() {
+        if !cfg!(unix)
+            && (fixture.get("unix-index-files").is_some() || fixture["requires-unix"] == true)
+        {
             return;
         }
         let Some(repo) = create_git_fixture(fixture) else {

@@ -1,0 +1,43 @@
+-- git-fixture
+{
+  "requires-unix": true,
+  "config": {
+    "core.hooksPath": ".git/no-hooks"
+  },
+  "files": {
+    ".gitignore": "# fixture\n",
+    ".git/bin/git": "#!/bin/sh\ncase \"$*\" in\n  *version) echo 'git version 2.26.3' ;;\n  *) read -r real_git < .git/real-git; exec \"$real_git\" \"$@\" ;;\nesac\n"
+  },
+  "git-after-commit": [
+    [
+      "-c",
+      "alias.shim=!command -v git >.git/real-git && chmod +x .git/bin/git",
+      "shim"
+    ]
+  ]
+}
+-- args
+git-filter setup
+-- env
+{"PATH": ".git/bin"}
+-- stdin
+-- stdout
+-- stderr
+error: installing the Yamark Git filter requires Git 2.27 or later (found 2.26.3)
+-- status
+1
+-- next
+-- args
+git-filter teardown
+-- stdin
+-- stdout
+Removed yamark Git filter setup from {{repo}}
+Unset 0 local Git config value(s)
+Removed 0 yamark attribute pattern(s) from {{repo}}/.git/info/attributes
+
+Tracked files keep their current index content until staged again. Run:
+  git add --renormalize .
+if you want to restage them without the filter.
+-- stderr
+-- status
+0
