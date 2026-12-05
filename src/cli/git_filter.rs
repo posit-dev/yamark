@@ -399,7 +399,7 @@ fn setup_git_filter(
     configure_git_filter(&repo_root, yamark, width)?;
 
     let patterns = git_filter_attribute_patterns(&repo_root, paths)?;
-    let added = append_missing_attribute_lines(&attributes_path, &patterns)?;
+    let added = append_missing_attribute_lines(&attributes_path, &patterns)?.added;
     Ok(format!(
         "Configured yamark Git filter in {}\nUpdated {} with {added} new attribute pattern(s)\n\nNext step:\n  git add --renormalize .\n\nUndo:\n  Temporarily stage one file exactly as it appears in the working tree:\n    git -c filter.yamark-md.clean=cat add <path>\n  Permanently remove this local setup:\n    yamark git-filter teardown\n\nPer-file control:\n  Add later Git attribute lines to .git/info/attributes or .gitattributes:\n    NEWS.md -filter\n  Then use the normal formatter for that file, for example:\n    yamark format --wrap {width} NEWS.md\n  Use <!-- fmt: skip file --> inside a Markdown file to leave its contents untouched.",
         repo_root.display(),
@@ -419,44 +419,38 @@ fn adopt_git_filter(
     ensure_no_local_yamark_filter_setup(&repo_root, &info_attributes_path)?;
 
     let attributes_path = repo_root.join(".gitattributes");
-    let previous_attributes = read_optional_file(&attributes_path)?;
-    match adopt_git_filter_inner(
-        &repo_root,
-        yamark,
-        width,
-        paths,
-        &attributes_path,
-        &mut staging,
-    ) {
+    let mut attributes = None;
+    let result = (|| {
+        configure_git_filter(&repo_root, yamark, width)?;
+        let patterns = git_filter_attribute_patterns(&repo_root, paths)?;
+        let added = attributes
+            .insert(append_missing_attribute_lines(&attributes_path, &patterns)?)
+            .added;
+        adopt_git_filter_inner(&repo_root, width, added, &mut staging)
+    })();
+    match result {
         Ok(summary) => Ok(summary),
         Err(err @ worktree::InstallError::IndexBusy(_)) => Err(format!(
             "{err}\nAdoption remains staged. Review the index and working tree before continuing."
         )),
-        Err(err) => {
-            match rollback_adopt(&repo_root, &attributes_path, previous_attributes, &staging) {
-                Ok(()) if matches!(err, worktree::InstallError::IncompleteRollback(_)) => Err(
-                    format!("{err}\nRollback incomplete. Review the repository before continuing."),
-                ),
-                Ok(()) => Err(format!("{err}\nRolled back yamark Git filter adoption.")),
-                Err(rollback_err) => Err(format!(
-                    "{err}\nRollback failed: {rollback_err}\nReview the repository before continuing."
-                )),
-            }
-        }
+        Err(err) => match rollback_adopt(&repo_root, attributes, &staging) {
+            Ok(()) if matches!(err, worktree::InstallError::IncompleteRollback(_)) => Err(format!(
+                "{err}\nRollback incomplete. Review the repository before continuing."
+            )),
+            Ok(()) => Err(format!("{err}\nRolled back yamark Git filter adoption.")),
+            Err(rollback_err) => Err(format!(
+                "{err}\nRollback failed: {rollback_err}\nReview the repository before continuing."
+            )),
+        },
     }
 }
 
 fn adopt_git_filter_inner(
     repo_root: &Path,
-    yamark: Option<PathBuf>,
     width: usize,
-    paths: Vec<PathBuf>,
-    attributes_path: &Path,
+    added: usize,
     staging: &mut worktree::AdoptionStaging,
 ) -> Result<String, worktree::InstallError> {
-    configure_git_filter(repo_root, yamark, width)?;
-    let patterns = git_filter_attribute_patterns(repo_root, paths)?;
-    let added = append_missing_attribute_lines(attributes_path, &patterns)?;
     let targets = tracked_yamark_filter_paths(repo_root, BlobSource::Index)?;
     if targets.is_empty() {
         return Err("no tracked Markdown files match filter=yamark-md"
@@ -800,37 +794,18 @@ fn format_git_filter_text(
     .map_err(|err| err.diagnostic.render())
 }
 
-fn read_optional_file(path: &Path) -> Result<Option<String>, String> {
-    match fs::read_to_string(path) {
-        Ok(contents) => Ok(Some(contents)),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(format!("{}: failed to read file: {err}", path.display())),
-    }
-}
-
-fn restore_optional_file(path: &Path, contents: Option<String>) -> Result<(), String> {
-    match contents {
-        Some(contents) => fs::write(path, contents)
-            .map_err(|err| format!("{}: failed to restore file: {err}", path.display())),
-        None => match fs::remove_file(path) {
-            Ok(()) => Ok(()),
-            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(err) => Err(format!("{}: failed to remove file: {err}", path.display())),
-        },
-    }
-}
-
 fn rollback_adopt(
     repo_root: &Path,
-    attributes_path: &Path,
-    previous_attributes: Option<String>,
+    attributes: Option<attributes::AttributeEdit>,
     staging: &worktree::AdoptionStaging,
 ) -> Result<(), String> {
     let mut errors = Vec::new();
     if let Err(err) = staging.rollback(repo_root) {
         errors.push(err.to_string());
     }
-    if let Err(err) = restore_optional_file(attributes_path, previous_attributes) {
+    if let Some(edit) = attributes
+        && let Err(err) = edit.restore(&repo_root.join(".gitattributes"))
+    {
         errors.push(err);
     }
     if let Err(err) = unset_git_filter_config(repo_root) {
