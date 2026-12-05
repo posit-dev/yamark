@@ -223,12 +223,17 @@ impl CheckoutConfigs {
         if (config.format.exclude.is_some() || !config.path_configs.is_empty())
             && let Some(relative) = config.written_path_below_config_dir(path)
         {
-            let dir = candidate
-                .parent()
-                .expect("config has a parent")
-                .strip_prefix(root)
-                .expect("config inside worktree");
+            let parent = candidate.parent().expect("config has a parent");
+            let dir = parent.strip_prefix(root).expect("config inside worktree");
             index.check_clean_spelling(repo, &dir.join(&relative))?;
+            // Git keeps the recorded case for tracked paths. A direct caller
+            // can also name a file through a link, where [paths] follows the
+            // target while exclusions still match the written name.
+            if !config.path_configs.is_empty()
+                && relative.ancestors().any(|p| parent.join(p).is_symlink())
+            {
+                return Ok(config.included_for_path(path));
+            }
             return Ok(CheckoutPath {
                 config: &config,
                 relative: &relative,
