@@ -81,24 +81,54 @@ impl IndexSnapshot {
             .and_then(|()| io::copy(&mut file, &mut File::create(&image)?))
             .map_err(|err| YamarkError::new(err.to_string()))?;
         drop(file);
+        // Compared with the empty tree, each staged file is an addition or
+        // an unresolved path. Intent-to-add has no content in that tree.
+        let empty_tree =
+            git_stdout(repo, ["hash-object", "-t", "tree", "--stdin"]).map_err(YamarkError::new)?;
         let records = checked_stdout(
             git_query(repo)
                 .env("GIT_INDEX_FILE", image)
-                .args(["ls-files", "--stage", "--full-name", "-z", "--", ":/"])
+                .args([
+                    "diff-index",
+                    "--cached",
+                    "--raw",
+                    "--no-abbrev",
+                    "--no-renames",
+                    "--no-relative",
+                    "--ita-invisible-in-index",
+                    "-z",
+                    empty_tree.trim_end(),
+                    "--",
+                    ":/",
+                ])
                 .output(),
         )
         .map_err(YamarkError::new)?;
-        for record in records.split(|&byte| byte == 0).filter(|r| !r.is_empty()) {
-            let (name, [mode, oid, stage]) = entry_fields(record).map_err(YamarkError::new)?;
+        let mut fields = records.split(|&byte| byte == 0);
+        while let Some(metadata) = fields.next().filter(|record| !record.is_empty()) {
+            let name = fields
+                .next()
+                .ok_or_else(|| YamarkError::new("missing Git index path"))?;
             let Ok(name) = native_path(name) else {
                 continue;
             };
+            let mut metadata = metadata.split(|&b| b == b' ');
+            let [Some(_), Some(mode), Some(_), Some(oid), Some(status), None] =
+                std::array::from_fn(|_| metadata.next())
+            else {
+                return Err(YamarkError::new("invalid Git diff-index record"));
+            };
             let oid = std::str::from_utf8(oid).map_err(|err| YamarkError::new(err.to_string()))?;
-            let entry = match (stage, mode) {
-                (b"0", b"100644" | b"100755") => Entry::File(oid.to_owned()),
-                (b"0", b"120000") => Entry::Link(oid.to_owned()),
-                (b"0", _) => continue,
-                _ => Entry::Conflict,
+            let entry = match (status, mode) {
+                (b"A", b"100644" | b"100755") => Entry::File(oid.to_owned()),
+                (b"A", b"120000") => Entry::Link(oid.to_owned()),
+                (b"A", _) => continue,
+                (b"U", _) => Entry::Conflict,
+                _ => {
+                    return Err(YamarkError::new(
+                        "unexpected Git diff against the empty tree",
+                    ));
+                }
             };
             entries.insert(PathBuf::from(name), entry);
         }
