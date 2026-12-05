@@ -95,8 +95,9 @@ In a sparse checkout, include every path you want to adopt before running
 and submodules. Changed files retain their local permissions and ownership.
 If a file needs rewrapping and has multiple hard links, the command reports
 the path so you can separate the links before trying again. If another Git
-operation changes or locks the index during the final refresh, adoption
-leaves the staged changes available for review.
+operation stages changes during conversion, Yamark stops before installing
+any working files. A concurrent index change during installation or refresh
+leaves adoption staged for review.
 
 If two tracked names such as `A.md` and `a.md` refer to the same file in
 the temporary directory, `adopt` and `join` stop before installing files.

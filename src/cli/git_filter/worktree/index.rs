@@ -11,33 +11,14 @@ use std::time::SystemTime;
 
 use super::{InstallError, driver, process};
 
-pub(super) fn refresh(repo_root: &Path, changed: &[&Path]) -> Result<(), InstallError> {
-    if changed.is_empty() {
-        return Ok(());
-    }
-    edit_index(repo_root, "refresh", |git| refresh_files(changed, git))
-}
-
-/// Publish an edit to the private index only if the live index still
-/// matches the exact snapshot used to select the entries.
-fn edit_index(
-    repo_root: &Path,
-    operation: &'static str,
-    edit: impl FnOnce(&dyn Fn() -> Command) -> Result<bool, InstallError>,
-) -> Result<(), InstallError> {
-    IndexSnapshot::read(repo_root)?
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Git index is missing"))?
-        .edit(repo_root, operation, edit)
-}
-
-struct IndexSnapshot {
+pub(in crate::cli::git_filter) struct IndexSnapshot {
     path: PathBuf,
     contents: Vec<u8>,
     timestamp: SystemTime,
 }
 
 impl IndexSnapshot {
-    fn read(repo: &Path) -> Result<Option<Self>, InstallError> {
+    pub(in crate::cli::git_filter) fn read(repo: &Path) -> Result<Option<Self>, InstallError> {
         let name = process::git_stdout_bytes(repo, ["rev-parse", "--git-path", "index"])?;
         let path = repo.join(driver::native_path(
             name.strip_suffix(b"\n").unwrap_or(&name),
@@ -57,8 +38,23 @@ impl IndexSnapshot {
         }))
     }
 
+    pub(super) fn lock(
+        &self,
+        operation: &'static str,
+    ) -> Result<tempfile::NamedTempFile, InstallError> {
+        lock_unchanged_index(&self.path.canonicalize()?, &self.contents, operation)
+    }
+
+    pub(super) fn refresh(&mut self, repo: &Path, changed: &[&Path]) -> Result<(), InstallError> {
+        if changed.is_empty() {
+            return Ok(());
+        }
+        self.edit(repo, "refresh", |git| refresh_files(changed, git))
+    }
+
+    /// Keep the exact published index for any subsequent step of the operation.
     fn edit(
-        self,
+        &mut self,
         repo: &Path,
         operation: &'static str,
         edit: impl FnOnce(&dyn Fn() -> Command) -> Result<bool, InstallError>,
@@ -71,14 +67,19 @@ impl IndexSnapshot {
         let index = self.path.canonicalize()?;
         let mut lock = lock_unchanged_index(&index, &self.contents, operation)?;
         if edited? {
-            io::copy(&mut fs::File::open(&private_index)?, lock.as_file_mut())?;
+            let mut file = fs::File::open(&private_index)?;
+            let timestamp = file.metadata()?.modified()?;
+            let mut contents = Vec::new();
+            file.read_to_end(&mut contents)?;
+            lock.write_all(&contents)?;
             lock.as_file()
                 .set_permissions(fs::metadata(&index)?.permissions())?;
-            lock.as_file()
-                .set_modified(fs::metadata(&private_index)?.modified()?)?;
+            lock.as_file().set_modified(timestamp)?;
             // Git flushed the private index. Flush the copy before publishing it.
             lock.as_file().sync_all()?;
             lock.persist(&index).map_err(|err| err.error)?;
+            self.contents = contents;
+            self.timestamp = timestamp;
         }
         Ok(())
     }
@@ -207,10 +208,10 @@ impl AdoptionStaging {
         &mut self,
         repo: &Path,
         targets: &[PathBuf],
-    ) -> Result<(), String> {
+    ) -> Result<IndexSnapshot, String> {
         let mut records = Vec::new();
-        let initial = self.initial.take().ok_or("index changed during staging")?;
-        initial
+        let mut staged = self.initial.take().ok_or("index changed during staging")?;
+        staged
             .edit(repo, "staging", |git| {
                 // Publish attributes and normalized targets together. Taking a new
                 // snapshot between these adds could adopt another writer's staged blob.
@@ -237,14 +238,16 @@ impl AdoptionStaging {
                 .filter(|entry| !entry.is_empty())
                 .map(<[u8]>::to_vec),
         );
-        Ok(())
+        Ok(staged)
     }
 
     pub(in crate::cli::git_filter) fn rollback(&self, repo: &Path) -> Result<(), InstallError> {
         if self.entries.is_empty() {
             return Ok(());
         }
-        edit_index(repo, "rollback", |git| {
+        let mut snapshot = IndexSnapshot::read(repo)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Git index is missing"))?;
+        snapshot.edit(repo, "rollback", |git| {
             let records =
                 process::checked_stdout(git().args(["ls-files", "-v", "--stage", "-z"]).output())?;
             let mut paths = Vec::new();

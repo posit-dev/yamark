@@ -494,9 +494,9 @@ fn adopt_git_filter_inner(
             .into());
     }
 
-    staging.stage(repo_root, &targets)?;
+    let staged = staging.stage(repo_root, &targets)?;
     verify_roundtrip(repo_root, &targets, BlobSource::Index, width)?;
-    worktree::Checkout::Adopt.install(repo_root, &targets)?;
+    worktree::Checkout::Adopt.install(repo_root, &targets, staged)?;
 
     Ok(format!(
         "Adopted yamark Git filter in {}\nUpdated .gitattributes with {added} new attribute pattern(s)\nStaged .gitattributes and {} normalized Markdown file(s).\n\nReview and commit with:\n  git diff --cached\n  git commit -m \"Normalize Markdown with yamark Git filter\"",
@@ -511,6 +511,7 @@ fn join_git_filter(
     width: usize,
 ) -> Result<String, String> {
     let (repo_root, _) = git_filter_repo_paths(repo)?;
+    let snapshot = worktree::IndexSnapshot::read(&repo_root).map_err(|err| err.to_string())?;
     ensure_clean_worktree(&repo_root)?;
     ensure_not_behind_upstream(&repo_root)?;
     let tree = shared_filter_tree(&repo_root)?;
@@ -522,7 +523,11 @@ fn join_git_filter(
     }
     verify_roundtrip(&repo_root, &targets, BlobSource::Tree(&tree), width)?;
     worktree::Checkout::Join
-        .install(&repo_root, &targets)
+        .install(
+            &repo_root,
+            &targets,
+            snapshot.ok_or("Git index is missing")?,
+        )
         .map_err(|err| err.to_string())?;
     // The temporary checkout may itself have lived inside the working tree.
     ensure_clean_worktree(&repo_root)?;

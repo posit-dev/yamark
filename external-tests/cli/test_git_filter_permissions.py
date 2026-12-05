@@ -191,7 +191,7 @@ def test_checkout_retains_concurrent_index_change(
     (repo / "doc.md").write_bytes(b"First sentence.\nSecond sentence?\n")
     (repo / "saved.txt").write_bytes(b"Staged separately\n")
     if checkpoint == "published":
-        # Make installation fail after staging, so adoption has to roll back.
+        # Installation would fail on this link if it missed the changed index.
         (repo / ".git" / "doc-link").hardlink_to(repo / "doc.md")
     run_git(repo, "add", "-f", "--", ".gitignore", "doc.md", "saved.txt")
     if action == "join":
@@ -205,7 +205,6 @@ def test_checkout_retains_concurrent_index_change(
     program.write_text(
         """#!/usr/bin/env python3
 import os, subprocess, sys
-from pathlib import Path
 
 git = os.environ['REAL_GIT']
 staging = 'add' in sys.argv and '--renormalize' in sys.argv
@@ -214,16 +213,12 @@ checkpoint = os.environ['CHECKPOINT']
 env = dict(os.environ)
 env.pop('GIT_INDEX_FILE', None)
 repo = os.environ['TEST_REPO']
-published = False
-if sys.argv[-3:] == ['rev-parse', '--git-path', 'index'] and checkpoint == 'published':
-    marker = Path(repo, '.git', 'independent-edit')
-    if not marker.exists() and subprocess.run([git, '-C', repo, 'cat-file', '-e', ':.gitattributes'],
-                                              env=env, stderr=subprocess.DEVNULL).returncode == 0:
-        marker.touch()
-        published = True
+published = checkpoint == 'published' and 'checkout-index' in sys.argv
 clean_status = checkpoint == 'clean-status' and sys.argv[-2:] == ['status', '--porcelain']
 if clean_status or published or (checkpoint == 'staging' and staging) or (checkpoint == 'refresh' and refresh):
     result = subprocess.run([git, *sys.argv[1:]], capture_output=True, check=True)
+    if published:
+        subprocess.run([git, '-C', repo, 'cat-file', '-e', ':.gitattributes'], env=env, check=True)
     args = (['--cacheinfo', '100644', os.environ['SAVED_OID'], 'doc.md']
             if os.environ['STAGED_CHANGE'] == 'blob' else ['--assume-unchanged', 'doc.md'])
     subprocess.run([git, '-C', repo, 'update-index', *args], env=env, check=True)
@@ -244,9 +239,9 @@ else:
     )
     assert proc.returncode == 1
     if checkpoint == "published":
-        assert (repo / ".git" / "independent-edit").is_file()
-        assert "cannot rewrite a file with multiple hard links" in proc.stderr
-        assert "Rolled back yamark Git filter adoption." in proc.stderr
+        assert "index changed during checkout" in proc.stderr
+        assert "Adoption remains staged." in proc.stderr
+        assert (repo / "doc.md").read_bytes() == b"First sentence.\nSecond sentence?\n"
     else:
         operation = "staging" if checkpoint == "clean-status" else checkpoint
         assert f"index changed during {operation}" in proc.stderr

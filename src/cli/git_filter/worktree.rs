@@ -1,7 +1,7 @@
 //! Install Git's working-tree conversion while retaining local file metadata.
 
 mod index;
-pub(super) use index::AdoptionStaging;
+pub(super) use index::{AdoptionStaging, IndexSnapshot};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
@@ -38,7 +38,12 @@ impl From<io::Error> for InstallError {
 }
 
 impl Checkout {
-    pub(super) fn install(self, repo_root: &Path, paths: &[PathBuf]) -> Result<(), InstallError> {
+    pub(super) fn install(
+        self,
+        repo_root: &Path,
+        paths: &[PathBuf],
+        mut snapshot: IndexSnapshot,
+    ) -> Result<(), InstallError> {
         // Git rejects an explicitly named skip-worktree entry. It still
         // participates in verification, but has no local file to install.
         let entries = process::git_stdout_bytes(repo_root, ["ls-files", "-t", "-z"])?;
@@ -87,18 +92,20 @@ impl Checkout {
             .stderr(std::process::Stdio::piped());
         process::checked_stdout(driver::run_with_input(&mut git, &names))?;
 
+        // A filter can run while another operation edits and stages a working file.
+        // Check the original snapshot and exclude index writers while installing.
+        let mut install_lock = Some(snapshot.lock("checkout")?);
         let mut changed = Vec::new();
         let result = (|| {
             for path in paths {
                 let target = repo_root.join(path);
                 let source = converted.path().join(path);
                 install_checkout_file(&source, &target, |current| {
+                    // A write can fail partway, so record the backup before touching the file.
                     if matches!(self, Self::Adopt) {
-                        // Save the backup in a new regular file owned by us.
                         fs::remove_file(&source)?;
                         fs::File::create_new(&source)?.write_all(current)?;
                     }
-                    // A write can fail partway, so record the backup before touching the file.
                     changed.push(path.as_path());
                     Ok(())
                 })
@@ -109,7 +116,10 @@ impl Checkout {
                     )
                 })?;
             }
-            index::refresh(repo_root, &changed)?;
+            // Private refresh may invoke a user filter. It checks the same snapshot
+            // again under the lock before publishing its stat updates.
+            drop(install_lock.take());
+            snapshot.refresh(repo_root, &changed)?;
             if let Self::Adopt = self {
                 super::ensure_no_unstaged_changes(repo_root)?;
             }
@@ -117,13 +127,22 @@ impl Checkout {
         })();
         if let Err(InstallError::Failed(err)) = &result
             && matches!(self, Self::Adopt)
+            && !changed.is_empty()
         {
+            let lock = install_lock
+                .map(Ok)
+                .unwrap_or_else(|| snapshot.lock("rollback"));
             let mut failures = Vec::new();
             for path in changed {
                 let target = repo_root.join(path);
-                if let Err(restore) =
-                    install_checkout_file(&converted.path().join(path), &target, |_| Ok(()))
-                {
+                let restore = match &lock {
+                    Ok(_) => {
+                        install_checkout_file(&converted.path().join(path), &target, |_| Ok(()))
+                            .map_err(|err| err.to_string())
+                    }
+                    Err(err) => Err(err.to_string()),
+                };
+                if let Err(restore) = restore {
                     failures.push(format!("Failed to restore {}: {restore}", target.display()));
                 }
             }
