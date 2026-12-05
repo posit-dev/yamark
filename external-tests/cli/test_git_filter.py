@@ -866,15 +866,17 @@ def test_smudge_preserves_the_index_snapshot(tmp_path: Path, index_change: str) 
         """#!/bin/sh
 case " $* " in
     *' ls-files --stage '*|*' diff-index --cached '*)
-        touch "$SHIM_DIR/observed"
         if test "$INDEX_CHANGE" = swap-during-read; then
+            touch "$SHIM_DIR/observed"
             mv .git/index "$SHIM_DIR/original" && cp "$SHIM_DIR/replacement" .git/index || exit 1
             "$REAL_GIT" "$@"
             status=$?
             mv "$SHIM_DIR/original" .git/index || exit 1
             exit $status
         fi
-        # Stage the personal config after Git has returned the captured entries.
+        # Stage once after the captured read. Git add may run clean, which
+        # reads the index again while Git holds its lock.
+        mkdir "$SHIM_DIR/observed" 2>/dev/null || exec "$REAL_GIT" "$@"
         "$REAL_GIT" "$@" || exit $?
         unset GIT_INDEX_FILE
         exec "$REAL_GIT" add -f -- docs/yamark.toml ;;
@@ -896,8 +898,8 @@ exec "$REAL_GIT" "$@"
         env={**os.environ, "REAL_GIT": git, "SHIM_DIR": str(tmp_path), "INDEX_CHANGE": index_change},
         input=f"{oid} docs/NEWS.md\n".encode() * 2,
         capture_output=True,
-        check=True,
     )
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
     assert (tmp_path / "observed").exists()
     if index_change == "stage-after-read":
         assert run_git(repo, "show", ":docs/yamark.toml").stdout == personal
