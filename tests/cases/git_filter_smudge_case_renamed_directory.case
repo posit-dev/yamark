@@ -1,0 +1,41 @@
+-- git-fixture
+{
+  "requires-case-insensitive": true,
+  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!*/\n!*.md\n!yamark.toml\n/個人/yamark.toml\n",
+    "Docs/yamark.toml": "[format]\nexclude = ['other.md']\n",
+    "books/yamark.toml": "[format]\nexclude = ['other.md']\n",
+    "École/yamark.toml": "[format]\nexclude = ['other.md']\n",
+    "個人/yamark.toml": "[format]\nexclude = ['doc.md']\n",
+    "incoming/docs/doc.md": "#   Keep\n",
+    "incoming/Books/doc.md": "#   Keep\n",
+    "incoming/école/doc.md": "#   Keep\n",
+    "incoming/個人/doc.md": "#   Keep\n",
+    "incoming/yamark.toml": "[format]\nexclude = ['/docs/doc.md', '/Books/doc.md', '/école/doc.md']\n"
+  },
+  "setup-filter": true
+}
+-- args
+git-filter process
+-- stdin-packets
+[
+  "git-filter-client\n", "version=2\n", null,
+  "capability=smudge\n", null,
+  "command=smudge\n", "pathname=docs/doc.md\n", "treeish=HEAD:incoming\n", null, "#   Keep\n", null,
+  "command=smudge\n", "pathname=Books/doc.md\n", "treeish=HEAD:incoming\n", null, "#   Keep\n", null,
+  "command=smudge\n", "pathname=école/doc.md\n", "treeish=HEAD:incoming\n", null, "#   Keep\n", null,
+  "command=smudge\n", "pathname=個人/doc.md\n", "treeish=HEAD:incoming\n", null, "#   Keep\n", null
+]
+-- stdout-packets
+[
+  "git-filter-server\n", "version=2\n", null,
+  "capability=smudge\n", null,
+  "status=success\n", null, "#   Keep\n", null, null,
+  "status=success\n", null, "#   Keep\n", null, null,
+  "status=success\n", null, "#   Keep\n", null, null,
+  "status=success\n", null, "#   Keep\n", null, null
+]
+-- stderr
+-- status
+0

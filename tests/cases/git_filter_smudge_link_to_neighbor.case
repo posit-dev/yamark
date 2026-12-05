@@ -1,0 +1,21 @@
+-- git-fixture
+{
+  "config": {"core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!*/\n!yamark.toml\n!*.md\n",
+    "owner/yamark.toml": "[format]\nexclude = ['/slides/']\n",
+    "neighbor/docs/deck.md": "#   Keep\n"
+  },
+  "symlinks": {"owner/slides": "neighbor/docs"},
+  "git-after-commit": [["init", "-q", "owner"], ["init", "-q", "neighbor"]],
+  "cwd": "owner"
+}
+-- args
+git-filter smudge --stdin-filename slides/deck.md
+-- stdin
+#   Keep
+-- stdout
+#   Keep
+-- stderr
+-- status
+0

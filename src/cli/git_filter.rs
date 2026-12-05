@@ -40,6 +40,8 @@ pub(super) enum GitFilterCommand {
         #[arg(long, default_value_t = 72, value_parser = parse_positive_usize)]
         markdown_wrap_at_column: usize,
     },
+    #[command(about = "Serve Git's process filter protocol for checkout-aware smudging")]
+    Process,
     #[command(about = "Adopt the yamark Git filter for a shared repository")]
     Adopt {
         #[arg(
@@ -155,6 +157,7 @@ pub(super) fn run(command: GitFilterCommand) -> ExitCode {
             stdin_filename,
             MarkdownWrap::Column(markdown_wrap_at_column),
         ),
+        GitFilterCommand::Process => driver::run(),
         GitFilterCommand::Adopt {
             repo,
             yamark,
@@ -203,6 +206,22 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap) -> ExitCode {
         |path| {
             let path = &checkout::lookup_path(path);
             let mut configs = checkout::CheckoutConfigs::default();
+            // A custom smudge command can delegate back to this binary.
+            if matches!(wrap, MarkdownWrap::Column(_)) {
+                let repo = Path::new(".");
+                if env::var_os(driver::DELAYED_ENV).is_some() {
+                    return Ok(configs.for_delayed(repo, path));
+                }
+                if let Ok(tree) = env::var(driver::SOURCE_TREE_ENV) {
+                    let blob = env::var(driver::SOURCE_BLOB_ENV).ok();
+                    return configs.for_smudge(
+                        repo,
+                        &tree,
+                        path,
+                        blob.as_deref().map(str::as_bytes),
+                    );
+                }
+            }
             direct_worktree_config(path, &mut configs)
         },
         filter_options(wrap),
@@ -535,6 +554,19 @@ fn configure_git_filter(
     yamark: Option<PathBuf>,
     width: usize,
 ) -> Result<(), String> {
+    // Older process filters receive neither a source tree nor a blob on smudge.
+    let version = git_stdout(repo_root, ["version"])?;
+    let release = version.split_whitespace().nth(2).unwrap_or("");
+    let mut parts = release.split('.').map(str::parse::<u32>);
+    match (parts.next(), parts.next()) {
+        (Some(Ok(major)), Some(Ok(minor))) if (major, minor) >= (2, 27) => {}
+        (Some(Ok(_)), Some(Ok(_))) => {
+            return Err(format!(
+                "installing the Yamark Git filter requires Git 2.27 or later (found {release})"
+            ));
+        }
+        _ => return Err(format!("unexpected Git version: {}", version.trim_end())),
+    }
     let yamark = match yamark {
         Some(path) => path,
         None => env::current_exe()
@@ -545,17 +577,27 @@ fn configure_git_filter(
     run_git_config(
         repo_root,
         "filter.yamark-md.clean",
-        &format!("{yamark} git-filter clean --stdin-filename %f"),
+        &default_clean_command(&yamark),
     )?;
     run_git_config(
         repo_root,
         "filter.yamark-md.smudge",
-        &format!(
-            "{yamark} git-filter smudge --stdin-filename %f --markdown-wrap-at-column {width}"
-        ),
+        &format!("{}{width}", default_smudge_prefix(&yamark)),
     )?;
     run_git_config(repo_root, "filter.yamark-md.required", "true")?;
-    run_git_config(repo_root, "merge.renormalize", "true")
+    run_git_config(
+        repo_root,
+        "filter.yamark-md.process",
+        &format!("{yamark} git-filter process"),
+    )
+}
+
+fn default_clean_command(yamark: &str) -> String {
+    format!("{yamark} git-filter clean --stdin-filename %f")
+}
+
+fn default_smudge_prefix(yamark: &str) -> String {
+    format!("{yamark} git-filter smudge --stdin-filename %f --markdown-wrap-at-column ")
 }
 
 fn ensure_clean_worktree(repo_root: &Path) -> Result<(), String> {
@@ -587,8 +629,8 @@ fn ensure_no_local_yamark_filter_setup(
     for key in [
         "filter.yamark-md.clean",
         "filter.yamark-md.smudge",
+        "filter.yamark-md.process",
         "filter.yamark-md.required",
-        "merge.renormalize",
     ] {
         if local_git_config_count(repo_root, key)? > 0 {
             return Err(format!(
@@ -854,8 +896,8 @@ fn unset_git_filter_config(repo_root: &Path) -> Result<usize, String> {
     [
         "filter.yamark-md.clean",
         "filter.yamark-md.smudge",
+        "filter.yamark-md.process",
         "filter.yamark-md.required",
-        "merge.renormalize",
     ]
     .into_iter()
     .map(|key| unset_git_config_key(repo_root, key))
