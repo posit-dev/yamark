@@ -205,10 +205,21 @@ impl CheckoutConfigs {
                 return Ok(None);
             }
         }
+        self.for_verified_smudge(repo, tree, path)
+    }
+
+    /// For a treeless smudge the blob and its config must come from the same index read.
+    pub(super) fn for_verified_smudge(
+        &mut self,
+        repo: &Path,
+        tree: &str,
+        path: &Path,
+    ) -> Result<Option<Config>> {
         let selected = self.nearest_config(repo, tree, path)?;
         let tracked_dir = selected.as_ref().and_then(|(path, _)| path.parent());
         // Personal configurations can live outside Git. A tracked config in
         // the old worktree must never masquerade as a local override.
+        let mut needs_index = !tree.is_empty();
         for dir in path
             .ancestors()
             .skip(1)
@@ -217,7 +228,10 @@ impl CheckoutConfigs {
             let candidate = dir.join("yamark.toml");
             let local = repo.join(&candidate);
             if local.is_file() {
-                self.refresh_index(repo)?;
+                if needs_index {
+                    self.refresh_index(repo)?;
+                    needs_index = false;
+                }
                 let index = self.index.as_ref().expect("refreshed index");
                 if !index.entries.contains_key(&candidate) {
                     return super::worktree_file_config(&repo.join(path), &local);

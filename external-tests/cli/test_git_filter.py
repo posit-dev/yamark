@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import shutil
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -671,6 +672,51 @@ def test_git_filter_setup_uses_default_markdown_patterns_for_repo_arg() -> None:
         assert run_git(repo, "show", f":{path}").stdout == (
             "First sentence.\nSecond sentence?\n"
         )
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX executable shim for Git checkpoint")
+def test_smudge_preserves_exclusion_staged_after_index_read(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "docs").mkdir(parents=True)
+    init_repo(repo)
+    run_git(repo, "config", "core.autocrlf", "false")
+    run_git(repo, "config", "core.hooksPath", ".git/no-hooks")
+    (repo / "yamark.toml").write_text("[format]\nexclude = ['other.md']\n")
+    personal = "[format]\nexclude = ['NEWS.md']\n"
+    (repo / "docs/yamark.toml").write_text(personal)
+    (repo / "docs/NEWS.md").write_bytes(b"#   Keep\n")
+    run_git(repo, "add", "-f", "--", "yamark.toml", "docs/NEWS.md")
+    run_yamark(repo, "git-filter", "setup")
+
+    # Stage the personal config once Git has emitted the entries that verified
+    # NEWS.md. Both the original and the new settings exclude those bytes.
+    shim = tmp_path / "git"
+    shim.write_text(
+        """#!/bin/sh
+case " $* " in
+    *' ls-files --stage '*)
+        "$REAL_GIT" "$@" || exit $?
+        exec "$REAL_GIT" add -f -- docs/yamark.toml ;;
+esac
+exec "$REAL_GIT" "$@"
+"""
+    )
+    shim.chmod(0o700)
+    run_git(
+        repo, "config", "filter.yamark-md.process",
+        'PATH="$SHIM_DIR:$PATH" exec "$YAMARK_BIN" git-filter process',
+    )
+    git = shutil.which("git")
+    assert git is not None
+    result = subprocess.run(
+        [git, "cat-file", "--filters", ":docs/NEWS.md"],
+        cwd=repo,
+        env={**os.environ, "REAL_GIT": git, "SHIM_DIR": str(tmp_path)},
+        capture_output=True,
+        check=True,
+    )
+    assert run_git(repo, "show", ":docs/yamark.toml").stdout == personal
+    assert result.stdout == b"#   Keep\n"
 
 
 def test_git_filter_clean_integrates_with_git_index_and_diff() -> None:

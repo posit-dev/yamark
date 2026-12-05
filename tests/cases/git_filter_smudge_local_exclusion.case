@@ -1,5 +1,6 @@
 -- git-fixture
 {
+  "object-format": "sha1",
   "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
   "files": {
     ".gitignore": "!*/\n!*.md\n!yamark.toml\n/docs/yamark.toml\n",
@@ -18,6 +19,7 @@ git-filter process
   "git-filter-client\n", "version=2\n", null,
   "capability=clean\n", "capability=smudge\n", null,
   "command=clean\n", "pathname=docs/NEWS.md\n", null, "#   Keep\n", null,
+  "command=smudge\n", "pathname=docs/NEWS.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null, "#   Keep\n", null,
   "command=smudge\n", "pathname=docs/NEWS.md\n", "treeish=HEAD\n", null, "#   Keep\n", null,
   "command=smudge\n", "pathname=docs/NEWS.md\n", "treeish=HEAD:incoming\n", null, "#   Keep\n", null,
   "command=smudge\n", "pathname=docs/NEWS.md\n", "treeish=HEAD:invalid\n", null, "#   Keep\n", null,
@@ -27,6 +29,7 @@ git-filter process
 [
   "git-filter-server\n", "version=2\n", null,
   "capability=clean\n", "capability=smudge\n", null,
+  "status=success\n", null, "#   Keep\n", null, null,
   "status=success\n", null, "#   Keep\n", null, null,
   "status=success\n", null, "#   Keep\n", null, null,
   "status=success\n", null, "# Keep\n", null, null,
