@@ -241,15 +241,18 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
                     blob.as_deref().map(str::as_bytes),
                 ),
                 FilterSource::Worktree => {
-                    // Direct invocations may start in a subdirectory, or outside Git.
-                    let cwd = env::current_dir()
+                    // A direct filter can receive a virtual path in another worktree.
+                    let path = std::path::absolute(path)
                         .map_err(|err| crate::diagnostic::YamarkError::new(err.to_string()))?;
-                    let cdup = git_stdout(Path::new("."), ["rev-parse", "--show-cdup"]).ok();
-                    let root = cdup.as_ref().and_then(|up| {
-                        cwd.ancestors()
-                            .nth(Path::new(up.trim_end()).components().count())
-                    });
-                    worktree_config(path, root)
+                    let root = path
+                        .ancestors()
+                        .skip(1)
+                        .find(|dir| dir.is_dir())
+                        .and_then(|dir| {
+                            let up = git_stdout(dir, ["rev-parse", "--show-cdup"]).ok()?;
+                            dir.join(up.trim_end()).canonicalize().ok()
+                        });
+                    worktree_config(&path, root.as_deref())
                 }
             }
         },
