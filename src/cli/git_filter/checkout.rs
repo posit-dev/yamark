@@ -13,9 +13,12 @@ use super::process::{entry_fields, git_stdout, git_stdout_bytes};
 use crate::config::Config;
 use crate::diagnostic::{Result, YamarkError};
 
-/// Git accepts `./file` as a filter pathname but stores `file` in trees and the index.
-pub(super) fn lookup_path(path: &Path) -> &Path {
-    path.strip_prefix(".").unwrap_or(path)
+/// Use the same component spelling for Git lookups and bytewise exclusion matching.
+pub(super) fn lookup_path(path: &Path) -> PathBuf {
+    path.strip_prefix(".")
+        .unwrap_or(path)
+        .components()
+        .collect()
 }
 
 struct IndexSnapshot {

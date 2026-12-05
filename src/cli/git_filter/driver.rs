@@ -168,7 +168,7 @@ fn filter_file(
     let field = |prefix: &[u8]| fields.iter().find_map(|line| line.strip_prefix(prefix));
     let pathname = field(b"pathname=").ok_or_else(|| io::Error::other("missing pathname"))?;
     let filename = native_path(pathname)?;
-    let path = super::checkout::lookup_path(Path::new(filename));
+    let path = &super::checkout::lookup_path(Path::new(filename));
     let (command, tree) = match field(b"command=") {
         Some(b"clean") => (clean, None),
         Some(b"smudge") => (smudge, Some(field(b"treeish=").unwrap_or(b""))),
