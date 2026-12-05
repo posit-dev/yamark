@@ -439,6 +439,34 @@ def test_git_filter_check_rejects_non_roundtripping_committed_blob() -> None:
         assert "clean(smudge(blob)) != blob" in result.stderr
 
 
+def test_merge_preserves_incoming_bytes_when_the_config_conflicts(tmp_path: Path) -> None:
+    repo = tmp_path
+    init_repo(repo)
+    run_git(repo, "config", "commit.gpgSign", "false")
+    run_git(repo, "config", "core.hooksPath", ".git/no-hooks")
+    run_git(repo, "config", "merge.renormalize", "false")
+    run_git(repo, "commit", "--allow-empty", "-qm", "base")
+    run_yamark(repo, "git-filter", "setup")
+
+    run_git(repo, "checkout", "-qb", "incoming")
+    config = repo / "yamark.toml"
+    config.write_bytes(b"[format]\nexclude = ['NEWS.md']\n")
+    news = repo / "NEWS.md"
+    incoming = b"\xff\xfeN\x00\n\x00"
+    news.write_bytes(incoming)
+    run_git(repo, "add", "-f", "--", config.name, news.name)
+    run_git(repo, "commit", "-qm", "exclude UTF-16 news")
+
+    run_git(repo, "checkout", "-q", "main")
+    config.write_bytes(b"[format]\nexclude = ['other.md']\n")
+    run_git(repo, "add", "-f", "--", config.name)
+    run_git(repo, "commit", "-qm", "set local exclusions")
+    merge = subprocess.run(["git", "merge", "--no-edit", "incoming"], cwd=repo, capture_output=True)
+    assert merge.returncode == 1, merge.stderr
+    assert run_git(repo, "ls-files", "--unmerged", "--", config.name).stdout
+    assert news.read_bytes() == incoming
+
+
 def test_merge_preserves_newly_excluded_heading_and_local_paragraph(tmp_path: Path) -> None:
     repo = tmp_path
     init_repo(repo)

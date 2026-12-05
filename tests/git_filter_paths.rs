@@ -346,16 +346,16 @@ fn restores_under_pathspec_flags_use_literal_filter_config_paths() {
 }
 
 #[test]
-fn non_fast_forward_merge_preserves_newly_excluded_bytes() {
-    check_incoming_exclusion(&["merge", "--no-ff", "--no-edit", "incoming"]);
+fn non_fast_forward_merge_wraps_prose_and_preserves_newly_excluded_bytes() {
+    check_incoming_files(&["merge", "--no-ff", "--no-edit", "incoming"]);
 }
 
 #[test]
-fn cherry_pick_preserves_newly_excluded_bytes() {
-    check_incoming_exclusion(&["cherry-pick", "incoming"]);
+fn cherry_pick_wraps_prose_and_preserves_newly_excluded_bytes() {
+    check_incoming_files(&["cherry-pick", "incoming"]);
 }
 
-fn check_incoming_exclusion(integrate: &[&str]) {
+fn check_incoming_files(integrate: &[&str]) {
     let dir = tempdir().unwrap();
     let repo = dir.path();
     let git = |args: &[&str]| {
@@ -373,8 +373,11 @@ fn check_incoming_exclusion(integrate: &[&str]) {
     git(&["config", "user.email", "git-filter@example.test"]);
     git(&["config", "commit.gpgSign", "false"]);
     git(&["config", "core.autocrlf", "false"]);
+    git(&["config", "core.hooksPath", ".git/no-hooks"]);
+    git(&["config", "merge.renormalize", "false"]);
     fs::write(repo.join("doc.md"), "# Base\n").unwrap();
-    git(&["add", "doc.md"]);
+    fs::write(repo.join("notes.md"), "Old paragraph.\n").unwrap();
+    git(&["add", "-f", "--", "doc.md", "notes.md"]);
     git(&["commit", "-qm", "base"]);
     Command::cargo_bin("yamark")
         .unwrap()
@@ -387,16 +390,21 @@ fn check_incoming_exclusion(integrate: &[&str]) {
     let incoming = b"#   Leave this heading alone\n";
     fs::write(repo.join("yamark.toml"), "[format]\nexclude = ['doc.md']\n").unwrap();
     fs::write(repo.join("doc.md"), incoming).unwrap();
-    git(&["add", "doc.md", "yamark.toml"]);
+    let prose = b"First sentence. Another sentence.\n";
+    let stored_prose = b"First sentence.\nAnother sentence.\n";
+    fs::write(repo.join("notes.md"), prose).unwrap();
+    git(&["add", "-f", "--", "doc.md", "notes.md", "yamark.toml"]);
     git(&["commit", "-qm", "exclude doc"]);
     assert_eq!(git(&["show", "HEAD:doc.md"]), incoming);
     git(&["checkout", "-q", "local"]);
     fs::write(repo.join("other.txt"), "unrelated\n").unwrap();
-    git(&["add", "other.txt"]);
+    git(&["add", "-f", "--", "other.txt"]);
     git(&["commit", "-qm", "diverge"]);
 
     git(integrate);
     assert_eq!(fs::read(repo.join("doc.md")).unwrap(), incoming);
+    assert_eq!(fs::read(repo.join("notes.md")).unwrap(), prose);
+    assert_eq!(git(&["show", ":notes.md"]), stored_prose);
     assert_eq!(git(&["status", "--porcelain"]), b"");
 }
 

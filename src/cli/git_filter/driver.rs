@@ -1,6 +1,7 @@
 //! Git's v2 process filter supplies the tree being checked out for each smudge.
 //! Keep the configured single-file commands authoritative, including -c overrides.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
@@ -11,6 +12,7 @@ use crate::core::document::{FileKind, MarkdownWrap};
 
 pub(super) const SOURCE_BLOB_ENV: &str = "YAMARK_GIT_FILTER_SOURCE_BLOB";
 pub(super) const SOURCE_TREE_ENV: &str = "YAMARK_GIT_FILTER_SOURCE_TREE";
+pub(super) const DELAYED_ENV: &str = "YAMARK_GIT_FILTER_DELAYED";
 
 pub(super) fn run() -> ExitCode {
     match serve() {
@@ -67,11 +69,16 @@ fn serve() -> io::Result<()> {
     });
     let mut configs = CheckoutConfigs::default();
     let caps = read_headers(&mut input)?;
+    let delay = smudge.is_some()
+        && caps.iter().any(|cap| cap == b"capability=smudge")
+        && caps.iter().any(|cap| cap == b"capability=delay");
+    let mut delayed = BTreeMap::<Vec<u8>, DelayedFile>::new();
     let accepted: Vec<_> = caps
         .iter()
         .filter_map(|cap| match cap.as_slice() {
             b"capability=clean" if clean.is_some() => Some(b"capability=clean\n".as_slice()),
             b"capability=smudge" if smudge.is_some() => Some(b"capability=smudge\n".as_slice()),
+            b"capability=delay" if delay => Some(b"capability=delay\n".as_slice()),
             _ => None,
         })
         .collect();
@@ -79,6 +86,21 @@ fn serve() -> io::Result<()> {
 
     while !input.fill_buf()?.is_empty() {
         let fields = read_headers(&mut input)?;
+        if fields
+            .iter()
+            .any(|line| line == b"command=list_available_blobs")
+            && delay
+        {
+            for (path, file) in &mut delayed {
+                if !file.announced {
+                    write_packet(&mut output, &[b"pathname=", &path[..], b"\n"].concat())?;
+                    file.announced = true;
+                }
+            }
+            output.write_all(b"0000")?;
+            write_section(&mut output, &[b"status=success\n"])?;
+            continue;
+        }
         let mut contents = Vec::new();
         while read_packet(&mut input, &mut contents)? {}
         match filter_file(
@@ -87,8 +109,10 @@ fn serve() -> io::Result<()> {
             clean.as_ref(),
             smudge.as_ref(),
             &mut configs,
+            delay.then_some(&mut delayed),
         ) {
-            Ok(bytes) => {
+            Ok(None) => write_section(&mut output, &[b"status=delayed\n"])?,
+            Ok(Some(bytes)) => {
                 write_section(&mut output, &[b"status=success\n"])?;
                 for chunk in bytes.chunks(65516) {
                     write_packet(&mut output, chunk)?;
@@ -110,6 +134,11 @@ enum Driver {
     Custom(String),
 }
 
+struct DelayedFile {
+    input: tempfile::TempPath,
+    announced: bool,
+}
+
 /// Resolve the documented bare command in the same shell Git uses to run it.
 /// The shell's file identity test also handles symlinks and Git for Windows paths.
 fn path_resolves_to_serving_yamark(exe: &Path) -> io::Result<bool> {
@@ -129,11 +158,12 @@ fn path_resolves_to_serving_yamark(exe: &Path) -> io::Result<bool> {
 
 fn filter_file(
     fields: &[Vec<u8>],
-    contents: Vec<u8>,
+    mut contents: Vec<u8>,
     clean: Option<&Driver>,
     smudge: Option<&Driver>,
     configs: &mut CheckoutConfigs,
-) -> io::Result<Vec<u8>> {
+    delayed: Option<&mut BTreeMap<Vec<u8>, DelayedFile>>,
+) -> io::Result<Option<Vec<u8>>> {
     let field = |prefix: &[u8]| fields.iter().find_map(|line| line.strip_prefix(prefix));
     let path = field(b"pathname=").ok_or_else(|| io::Error::other("missing pathname"))?;
     let (command, tree) = match field(b"command=") {
@@ -142,6 +172,33 @@ fn filter_file(
         _ => return Err(io::Error::other("unknown filter command")),
     };
     let command = command.ok_or_else(|| io::Error::other("filter command is not configured"))?;
+    let mut replay = false;
+    if tree == Some(b"")
+        && let Some(delayed) = delayed
+    {
+        if let Some(file) = delayed.remove(path) {
+            contents = std::fs::read(file.input)?;
+            replay = true;
+        } else if field(b"can-delay=") == Some(b"1")
+            && let Some(blob) = field(b"blob=")
+            && !configs
+                .staged_blob_matches(Path::new("."), Path::new(native_path(path)?), blob)
+                .map_err(io::Error::other)?
+        {
+            // Git has not installed the incoming config yet. Keep its exact
+            // filter input (it may already contain CRLF/ident conversions).
+            let mut input = tempfile::NamedTempFile::new()?;
+            input.write_all(&contents)?;
+            delayed.insert(
+                path.to_vec(),
+                DelayedFile {
+                    input: input.into_temp_path(),
+                    announced: false,
+                },
+            );
+            return Ok(None);
+        }
+    }
     let path = Path::new(native_path(path)?);
     let tree = tree
         .map(std::str::from_utf8)
@@ -156,18 +213,19 @@ fn filter_file(
                 )));
             }
             let config = match tree {
+                _ if replay => Ok(super::delayed_config(path)),
                 Some(tree) => configs.for_smudge(Path::new("."), tree, path, field(b"blob=")),
                 None => super::worktree_config(path, Some(&std::env::current_dir()?)),
             }
             .map_err(io::Error::other)?;
             let Some(config) = config else {
-                return Ok(contents);
+                return Ok(Some(contents));
             };
             let input = super::super::decode_utf8(contents).map_err(|message| {
                 io::Error::other(format!("{}:1:1: error: {message}", path.display()))
             })?;
             return super::format_git_filter_text(path, input, *wrap, &config)
-                .map(String::into_bytes)
+                .map(|text| Some(text.into_bytes()))
                 .map_err(io::Error::other);
         }
         Driver::Custom(alias) => alias,
@@ -181,6 +239,7 @@ fn filter_file(
         .arg("yamark-single-file")
         .env("YAMARK_GIT_FILTER_PATH", path)
         .env_remove(SOURCE_TREE_ENV)
+        .env_remove(DELAYED_ENV)
         .env_remove(SOURCE_BLOB_ENV);
     // A custom command may delegate to Yamark. Give it the same checkout
     // context as the in-process driver while still running the custom command.
@@ -195,6 +254,9 @@ fn filter_file(
     if let Some(tree) = tree {
         child.env(SOURCE_TREE_ENV, tree);
     }
+    if replay {
+        child.env(DELAYED_ENV, "1");
+    }
     let result = run_with_input(&mut child, &contents)?;
     if !result.status.success() {
         return Err(io::Error::other(format!(
@@ -202,7 +264,7 @@ fn filter_file(
             result.status
         )));
     }
-    Ok(result.stdout)
+    Ok(Some(result.stdout))
 }
 
 fn driver_command(key: &str) -> io::Result<Option<String>> {
