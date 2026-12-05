@@ -188,20 +188,7 @@ impl Config {
             cwd().join(path)
         };
         let path = resolve_parent_components(&path);
-        if let Ok(relative) = path.strip_prefix(&base) {
-            return Some(relative.to_path_buf());
-        }
-        // Use the outermost matching ancestor, consistent with the prefix match.
-        let ancestors = path.ancestors().skip(1).collect::<Vec<_>>();
-        ancestors
-            .into_iter()
-            .rev()
-            .find(|ancestor| fs::canonicalize(ancestor).is_ok_and(|dir| dir == base))
-            .map(|ancestor| {
-                path.strip_prefix(ancestor)
-                    .expect("an ancestor is a prefix of its path")
-                    .to_path_buf()
-            })
+        written_path_below(&path, &base).map(Path::to_owned)
     }
 
     fn relative_formatted_path(&self, path: &Path) -> PathBuf {
@@ -210,6 +197,21 @@ impl Config {
         let base = absolute_normalized_path(base);
         path.strip_prefix(&base).unwrap_or(&path).to_path_buf()
     }
+}
+
+/// Match the directory itself by identity, leaving names below it as written.
+fn written_path_below<'a>(path: &'a Path, directory: &Path) -> Option<&'a Path> {
+    if let Ok(relative) = path.strip_prefix(directory) {
+        return Some(relative);
+    }
+    let directory = directory.canonicalize().ok()?;
+    // Use the outermost matching ancestor, consistent with the prefix match.
+    let ancestors = path.ancestors().skip(1).collect::<Vec<_>>();
+    let alias = ancestors
+        .into_iter()
+        .rev()
+        .find(|ancestor| ancestor.canonicalize().is_ok_and(|dir| dir == directory))?;
+    path.strip_prefix(alias).ok()
 }
 
 /// Preserve written symlink names while resolving each `..` to its filesystem
@@ -303,8 +305,9 @@ pub fn discover_config_path(path: &Path) -> Option<PathBuf> {
 pub(crate) fn discover_config_within(path: &Path, root: Option<&Path>) -> Option<PathBuf> {
     // Resolve relative paths before walking parents, including virtual stdin paths.
     let path = std::path::absolute(path).ok()?;
-    let path = if root.is_some() {
-        resolve_parent_components(&path)
+    let path = if let Some(root) = root {
+        let path = resolve_parent_components(&path);
+        root.join(written_path_below(&path, root)?)
     } else {
         path
     };
