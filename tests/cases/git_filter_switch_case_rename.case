@@ -1,0 +1,39 @@
+-- git-fixture
+{
+  "requires-case-insensitive": true,
+  "config": {"core.hooksPath": ".git/no-hooks", "core.autocrlf": "false", "core.ignoreCase": "true"},
+  "files": {
+    ".gitignore": "!*/\n!*.md\n!*.toml\n!/.gitattributes\n",
+    ".gitattributes": "*.md filter=yamark-md -text\n",
+    "Doc.md": "# Original\n",
+    "yamark.toml": "[format]\nexclude = ['other.md']\n"
+  },
+  "git-after-commit": [
+    ["switch", "-q", "-c", "recorded-rename"],
+    ["mv", "Doc.md", "intermediate"],
+    ["mv", "intermediate", "doc.md"],
+    ["-c", "alias.edit=!printf 'First sentence.\\nSecond sentence.\\n' >doc.md", "edit"],
+    ["commit", "-qam", "Rename and edit"],
+    ["switch", "-q", "--detach", "HEAD^"]
+  ]
+}
+-- args
+git-filter join
+-- stdin
+-- stdout
+Joined yamark Git filter in {{repo}}
+Configured local filter driver and checked 1 committed Markdown file(s).
+-- stderr
+-- status
+0
+-- next
+-- git-args
+switch -q recorded-rename
+-- stdin
+-- stdout
+-- stderr
+-- git-worktree
+{"doc.md": "First sentence. Second sentence.\n"}
+-- git-status
+-- status
+0

@@ -146,15 +146,12 @@ pub(super) enum GitFilterCommand {
 pub(super) fn run(command: GitFilterCommand) -> ExitCode {
     match command {
         GitFilterCommand::Clean { stdin_filename } => {
-            run_git_filter(stdin_filename, MarkdownWrap::Sentence)
+            run_git_filter(stdin_filename, FilterMode::Clean)
         }
         GitFilterCommand::Smudge {
             stdin_filename,
             markdown_wrap_at_column,
-        } => run_git_filter(
-            stdin_filename,
-            MarkdownWrap::Column(markdown_wrap_at_column),
-        ),
+        } => run_git_filter(stdin_filename, FilterMode::Smudge(markdown_wrap_at_column)),
         GitFilterCommand::Adopt {
             repo,
             yamark,
@@ -192,7 +189,17 @@ fn filter_options(wrap: MarkdownWrap) -> FormatOptions {
     }
 }
 
-fn run_git_filter(path: PathBuf, wrap: MarkdownWrap) -> ExitCode {
+#[derive(Clone, Copy)]
+enum FilterMode {
+    Clean,
+    Smudge(usize),
+}
+
+fn run_git_filter(path: PathBuf, mode: FilterMode) -> ExitCode {
+    let wrap = match mode {
+        FilterMode::Clean => MarkdownWrap::Sentence,
+        FilterMode::Smudge(width) => MarkdownWrap::Column(width),
+    };
     if crate::core::document::FileKind::for_path(&path) != crate::core::document::FileKind::Markdown
     {
         eprintln!("{}:1:1: error: unsupported Git filter path", path.display());
@@ -200,7 +207,7 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap) -> ExitCode {
     }
     run_stdin(
         path,
-        |path| direct_worktree_config(&checkout::lookup_path(path)),
+        |path| direct_worktree_config(&checkout::lookup_path(path), mode),
         filter_options(wrap),
         FormatExecutionOptions {
             markdown_wrap_override: Some(wrap),
@@ -209,11 +216,14 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap) -> ExitCode {
     )
 }
 
-fn direct_worktree_config(path: &Path) -> crate::diagnostic::Result<Option<Config>> {
+fn direct_worktree_config(
+    path: &Path,
+    mode: FilterMode,
+) -> crate::diagnostic::Result<Option<Config>> {
     if env::var_os("GIT_DIR").is_some() || env::var_os("GIT_WORK_TREE").is_some() {
         // Git supplies a worktree-relative %f. Resolve its environment from
         // the directory in which it launched the filter.
-        return checkout::for_clean(Path::new("."), path);
+        return checkout::from_git_environment(path, mode);
     }
 
     let absolute = std::path::absolute(path)
@@ -251,6 +261,7 @@ fn direct_worktree_config(path: &Path) -> crate::diagnostic::Result<Option<Confi
         root.as_deref().unwrap_or(Path::new(".")),
         &path,
         root.as_deref(),
+        mode,
     )
 }
 

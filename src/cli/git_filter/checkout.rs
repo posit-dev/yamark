@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::{fs, io};
 
+use super::FilterMode;
 use super::driver::{native_path, run_with_input};
 use super::process::{Repository, entry_fields, git_stdout, git_stdout_bytes};
 use crate::config::Config;
@@ -48,22 +49,29 @@ impl CheckoutPath<'_> {
 
 type ConfigEntry = Option<(PathBuf, Entry)>;
 
-fn working_config(repo: &Path, root: &Path, candidate: &Path) -> Result<Option<Config>> {
+fn working_config(
+    repo: &Path,
+    root: &Path,
+    candidate: &Path,
+    mode: FilterMode,
+) -> Result<Option<Config>> {
     let relative = candidate
         .strip_prefix(root)
         .expect("config discovered within worktree");
     let spec = index::config_spelling_spec(relative)?;
     for (tracked, entry) in index::working_entries(repo, spec)? {
         if tracked != relative {
-            if same_directory_entries(root, &tracked, relative)
+            if !same_directory_entries(root, &tracked, relative)
                 .map_err(|err| YamarkError::new(err.to_string()).with_path(candidate))?
             {
+                continue;
+            }
+            if matches!(mode, FilterMode::Clean) {
                 return Err(YamarkError::new(format!(
                     "Git records this config with a different spelling. Use git mv to move it to a temporary name, then to {}",
                     git_path(relative).to_string_lossy(),
                 )).with_path(git_path(&tracked)));
             }
-            continue;
         }
         if let Entry::Link(oid) = entry
             && !candidate.is_symlink()
@@ -110,12 +118,13 @@ fn same_directory_entries(root: &Path, tracked: &Path, candidate: &Path) -> io::
     Ok(true)
 }
 
-pub(super) fn for_clean(repo: &Path, path: &Path) -> Result<Option<Config>> {
+pub(super) fn from_git_environment(path: &Path, mode: FilterMode) -> Result<Option<Config>> {
+    let repo = Path::new(".");
     // Keep Git's relative environment paths anchored to the launching directory.
     match super::process::discover_repository(repo).map_err(YamarkError::new)? {
         Repository::Bare => Ok(Some(Config::default())),
-        Repository::Outside => worktree_config(repo, &repo.join(path), None),
-        Repository::Worktree(root) => worktree_config(repo, &root.join(path), Some(&root)),
+        Repository::Outside => worktree_config(repo, &repo.join(path), None, mode),
+        Repository::Worktree(root) => worktree_config(repo, &root.join(path), Some(&root), mode),
     }
 }
 
@@ -123,6 +132,7 @@ pub(super) fn worktree_config(
     repo: &Path,
     path: &Path,
     root: Option<&Path>,
+    mode: FilterMode,
 ) -> Result<Option<Config>> {
     let Some(candidate) = crate::config::discover_config_within(path, root) else {
         return Ok(Some(Config::default()));
@@ -131,15 +141,18 @@ pub(super) fn worktree_config(
     let Some(root) = root else {
         return Ok(Config::from_path(&candidate)?.included_for_path(path));
     };
-    let Some(config) = working_config(repo, root, &candidate)? else {
+    let Some(config) = working_config(repo, root, &candidate, mode)? else {
         return Ok(None);
     };
     if (config.format.exclude.is_some() || !config.path_configs.is_empty())
         && let Some(relative) = config.written_path_below_config_dir(path)
     {
         let parent = candidate.parent().expect("config has a parent");
-        let dir = parent.strip_prefix(root).expect("config inside worktree");
-        index::check_clean_spelling(repo, &dir.join(&relative))?;
+        // During a switch the live index can still describe the outgoing tree.
+        if matches!(mode, FilterMode::Clean) {
+            let dir = parent.strip_prefix(root).expect("config inside worktree");
+            index::check_clean_spelling(repo, &dir.join(&relative))?;
+        }
         // Git keeps the recorded case for tracked paths. A direct caller
         // can also name a file through a link, where [paths] follows the
         // target while exclusions still match the written name.

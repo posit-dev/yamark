@@ -11,6 +11,7 @@ mod symlink;
 #[derive(Default)]
 struct Case {
     args: String,
+    git_command: bool,
     env: BTreeMap<String, String>,
     stdin: String,
     stdout: String,
@@ -60,7 +61,12 @@ fn run_transcript(path: &Path) {
         (None, None)
     };
     for case in cases {
-        let mut command = Command::cargo_bin("yamark").unwrap();
+        let mut command = if case.git_command {
+            assert!(repo.is_some(), "git-args needs git-fixture");
+            Command::new("git")
+        } else {
+            Command::cargo_bin("yamark").unwrap()
+        };
         if let Some(cwd) = &cwd {
             command.current_dir(cwd);
         }
@@ -317,7 +323,10 @@ fn parse_cases(input: &str) -> Vec<Case> {
 fn flush(case: &mut Case, section: &str, body: &str) {
     let value = body.strip_suffix('\n').unwrap_or(body);
     match section {
-        "args" => case.args = value.to_owned(),
+        "args" | "git-args" => {
+            case.git_command = section == "git-args";
+            case.args = value.to_owned();
+        }
         "env" => case.env = serde_json::from_str(value).unwrap(),
         "stdin" => case.stdin = body.to_owned(),
         "stdout" => case.stdout = body.to_owned(),
