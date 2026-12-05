@@ -168,21 +168,21 @@ impl CheckoutConfigs {
             return Ok(Some(Config::default()));
         };
         let config = super::worktree_file_config(path, &candidate)?;
-        // A filesystem rename alone can leave Git tracking the old case.
-        if let Some(root) = root
-            && candidate.with_file_name("YAMARK.TOML").is_file()
-            && let Some(tracked) = self.index_snapshot(repo)?.tracked_config_path(
-                repo,
-                root,
-                candidate
-                    .strip_prefix(root)
-                    .expect("config discovered within worktree"),
-            )?
-            && tracked.file_name() != candidate.file_name()
-        {
-            return Err(YamarkError::new(
-                "Git records this config with a different spelling. Use git mv to move it to a temporary name, then to yamark.toml",
-            ).with_path(root.join(tracked)));
+        // The document and config must agree on every directory's spelling in Git.
+        if let Some(root) = root {
+            let relative = candidate
+                .strip_prefix(root)
+                .expect("config discovered within worktree");
+            if let Some(tracked) = self
+                .index_snapshot(repo)?
+                .tracked_config_path(repo, root, relative)?
+                && tracked != relative
+            {
+                return Err(YamarkError::new(format!(
+                    "Git records this config with a different spelling. Use git mv to move it to a temporary name, then to {}",
+                    git_path(relative).to_string_lossy(),
+                )).with_path(root.join(tracked)));
+            }
         }
         Ok(config)
     }
