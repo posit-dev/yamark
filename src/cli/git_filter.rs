@@ -145,28 +145,16 @@ pub(super) enum GitFilterCommand {
 
 pub(super) fn run(command: GitFilterCommand) -> ExitCode {
     match command {
-        GitFilterCommand::Clean { stdin_filename } => run_git_filter(
-            stdin_filename,
-            MarkdownWrap::Sentence,
-            FilterSource::Worktree,
-        ),
+        GitFilterCommand::Clean { stdin_filename } => {
+            run_git_filter(stdin_filename, MarkdownWrap::Sentence)
+        }
         GitFilterCommand::Smudge {
             stdin_filename,
             markdown_wrap_at_column,
-        } => {
-            let source = if env::var_os(driver::DELAYED_ENV).is_some() {
-                FilterSource::Delayed
-            } else if let Ok(tree) = env::var(driver::SOURCE_TREE_ENV) {
-                FilterSource::Checkout(tree, env::var(driver::SOURCE_BLOB_ENV).ok())
-            } else {
-                FilterSource::Worktree
-            };
-            run_git_filter(
-                stdin_filename,
-                MarkdownWrap::Column(markdown_wrap_at_column),
-                source,
-            )
-        }
+        } => run_git_filter(
+            stdin_filename,
+            MarkdownWrap::Column(markdown_wrap_at_column),
+        ),
         GitFilterCommand::Process => driver::run(),
         GitFilterCommand::Adopt {
             repo,
@@ -205,13 +193,7 @@ fn filter_options(wrap: MarkdownWrap) -> FormatOptions {
     }
 }
 
-enum FilterSource {
-    Worktree,
-    Delayed,
-    Checkout(String, Option<String>),
-}
-
-fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> ExitCode {
+fn run_git_filter(path: PathBuf, wrap: MarkdownWrap) -> ExitCode {
     if crate::core::document::FileKind::for_path(&path) != crate::core::document::FileKind::Markdown
     {
         eprintln!("{}:1:1: error: unsupported Git filter path", path.display());
@@ -222,16 +204,23 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
         |path| {
             let path = &checkout::lookup_path(path);
             let mut configs = checkout::CheckoutConfigs::default();
-            match source {
-                FilterSource::Delayed => Ok(configs.for_delayed(Path::new("."), path)),
-                FilterSource::Checkout(tree, blob) => configs.for_smudge(
-                    Path::new("."),
-                    &tree,
-                    path,
-                    blob.as_deref().map(str::as_bytes),
-                ),
-                FilterSource::Worktree => direct_worktree_config(path, &mut configs),
+            // A custom smudge command can delegate back to this binary.
+            if matches!(wrap, MarkdownWrap::Column(_)) {
+                let repo = Path::new(".");
+                if env::var_os(driver::DELAYED_ENV).is_some() {
+                    return Ok(configs.for_delayed(repo, path));
+                }
+                if let Ok(tree) = env::var(driver::SOURCE_TREE_ENV) {
+                    let blob = env::var(driver::SOURCE_BLOB_ENV).ok();
+                    return configs.for_smudge(
+                        repo,
+                        &tree,
+                        path,
+                        blob.as_deref().map(str::as_bytes),
+                    );
+                }
             }
+            direct_worktree_config(path, &mut configs)
         },
         filter_options(wrap),
         FormatExecutionOptions {
@@ -248,12 +237,7 @@ fn direct_worktree_config(
     if env::var_os("GIT_DIR").is_some() || env::var_os("GIT_WORK_TREE").is_some() {
         // Git supplies a worktree-relative %f. Resolve its environment from
         // the directory in which it launched the filter.
-        let root =
-            process::worktree_root(Path::new(".")).map_err(crate::diagnostic::YamarkError::new)?;
-        return match root {
-            Some(root) => configs.worktree_config(Path::new("."), &root.join(path), Some(&root)),
-            None => Ok(Some(Config::default())),
-        };
+        return configs.for_clean(Path::new("."), path);
     }
 
     let absolute = std::path::absolute(path)

@@ -212,15 +212,7 @@ fn filter_file(
             let config = match tree {
                 _ if replay => Ok(configs.for_delayed(Path::new("."), path)),
                 Some(tree) => configs.for_smudge(Path::new("."), tree, path, field(b"blob=")),
-                None => configs
-                    .worktree(Path::new("."))
-                    .map(|root| root.map(Path::to_owned))
-                    .and_then(|root| match root {
-                        Some(root) => {
-                            configs.worktree_config(Path::new("."), &root.join(path), Some(&root))
-                        }
-                        None => Ok(Some(crate::config::Config::default())),
-                    }),
+                None => configs.for_clean(Path::new("."), path),
             }
             .map_err(io::Error::other)?;
             let Some(config) = config else {

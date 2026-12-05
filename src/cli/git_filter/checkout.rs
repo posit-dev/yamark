@@ -114,7 +114,7 @@ pub(super) struct CheckoutConfigs {
 impl CheckoutConfigs {
     // Keep running Git from the caller's directory: GIT_DIR, GIT_WORK_TREE
     // and GIT_INDEX_FILE may be relative to it. Only file reads use this root.
-    pub(super) fn worktree(&self, repo: &Path) -> Result<Option<&Path>> {
+    fn worktree(&self, repo: &Path) -> Result<Option<&Path>> {
         if let Some(root) = self.worktree.get() {
             return Ok(root.as_deref());
         }
@@ -149,6 +149,13 @@ impl CheckoutConfigs {
 
     fn refresh_index(&mut self, repo: &Path, path: &Path) -> Result<()> {
         self.index_snapshot(repo)?.prepare(repo, path)
+    }
+
+    pub(super) fn for_clean(&mut self, repo: &Path, path: &Path) -> Result<Option<Config>> {
+        let Some(root) = self.worktree(repo)?.map(Path::to_owned) else {
+            return Ok(Some(Config::default()));
+        };
+        self.worktree_config(repo, &root.join(path), Some(&root))
     }
 
     pub(super) fn worktree_config(
