@@ -1,0 +1,31 @@
+-- git-fixture
+{
+  "config": {
+    "core.autocrlf": "false",
+    "core.hooksPath": ".git/no-hooks",
+    "submodule.sub.ignore": "all"
+  },
+  "files": {
+    ".gitignore": "!/.gitattributes\n!/.gitmodules\n!/post.md\n!/sub\n",
+    ".gitattributes": "*.md filter=yamark-md\n",
+    "post.md": "First sentence.\nSecond sentence?\n"
+  },
+  "git-after-commit": [
+    ["-c", "protocol.file.allow=always", "submodule", "add", "-q", "./", "sub"],
+    ["commit", "-qm", "Record the submodule"],
+    ["-C", "sub", "fetch", "-q", "origin", "HEAD"],
+    ["-C", "sub", "checkout", "-q", "--detach", "FETCH_HEAD"]
+  ]
+}
+-- args
+git-filter join
+-- stdin
+-- stdout
+Joined yamark Git filter in {{repo}}
+Configured local filter driver and checked 1 committed Markdown file(s).
+-- stderr
+-- git-worktree
+{"post.md": "First sentence. Second sentence?\n"}
+-- git-status
+-- status
+0

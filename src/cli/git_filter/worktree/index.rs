@@ -127,7 +127,11 @@ fn refresh_files(changed: &[&Path], git: &dyn Fn() -> Command) -> Result<bool, I
         .args(["update-index", "-z", "--index-info"])
         .stderr(std::process::Stdio::piped());
     process::checked_stdout(driver::run_with_input(&mut update, &reset))?;
-    process::checked_stdout(git().args(["update-index", "--refresh"]).output())?;
+    process::checked_stdout(
+        git()
+            .args(["update-index", "--ignore-submodules", "--refresh"])
+            .output(),
+    )?;
     Ok(true)
 }
 
