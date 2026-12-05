@@ -1,18 +1,27 @@
-//! Read the staged entries from the Git index image that supplied its checksum.
+//! Query just the paths needed for checkout from one stable Git index image.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use super::super::driver::native_path;
 use super::super::process::{checked_stdout, git_query, git_stdout, private_tempdir};
-use super::Entry;
+use super::{Entry, git_path};
 use crate::diagnostic::{Result, YamarkError};
 
 pub(super) struct IndexSnapshot {
     pub(super) version: IndexVersion,
-    pub(super) entries: BTreeMap<PathBuf, Entry>,
+    image: Option<(tempfile::TempDir, String)>,
+    pub(super) entries: HashMap<PathBuf, Entry>,
+    covered: HashMap<PathBuf, Coverage>,
+}
+
+enum Coverage {
+    One(PathBuf),
+    MarkdownSiblings,
 }
 
 #[derive(PartialEq)]
@@ -48,41 +57,114 @@ impl IndexVersion {
 
 impl IndexSnapshot {
     pub(super) fn load(repo: &Path, version: IndexVersion, file: Option<File>) -> Result<Self> {
-        let mut entries = BTreeMap::new();
-        let Some(mut file) = file else {
-            return Ok(Self { version, entries });
+        let image = if let Some(mut file) = file {
+            // Git replaces the index atomically. Query the image whose checksum we read.
+            let scratch = private_tempdir().map_err(|err| YamarkError::new(err.to_string()))?;
+            file.rewind()
+                .and_then(|()| {
+                    io::copy(&mut file, &mut File::create(scratch.path().join("index"))?)
+                })
+                .map_err(|err| YamarkError::new(err.to_string()))?;
+            let empty_tree = git_stdout(repo, ["hash-object", "-t", "tree", "--stdin"])
+                .map_err(YamarkError::new)?;
+            Some((scratch, empty_tree))
+        } else {
+            None
         };
-        // Git replaces the index atomically. Give it the image whose checksum
-        // we read, even if a writer installs another index before this query.
-        let scratch = private_tempdir().map_err(|err| YamarkError::new(err.to_string()))?;
-        let image = scratch.path().join("index");
-        file.rewind()
-            .and_then(|()| io::copy(&mut file, &mut File::create(&image)?))
+        Ok(Self {
+            version,
+            image,
+            entries: HashMap::new(),
+            covered: HashMap::new(),
+        })
+    }
+
+    pub(super) fn prepare(&mut self, repo: &Path, path: &Path) -> Result<()> {
+        let Some(dir) = path.parent() else {
+            return Ok(());
+        };
+        let mut specs = Vec::new();
+        // A preview needs one file. Once a checkout requests a second sibling,
+        // fetch the remaining Markdown entries in this directory in one call.
+        let coverage = match self.covered.get(dir) {
+            None => {
+                specs.push(literal_glob(path)?);
+                for parent in dir.ancestors() {
+                    specs.push(literal_glob(&parent.join("yamark.toml"))?);
+                }
+                Coverage::One(path.to_owned())
+            }
+            Some(Coverage::One(first)) if first != path => {
+                let mut prefix = literal_glob(dir)?;
+                if !dir.as_os_str().is_empty() {
+                    prefix.push("/");
+                }
+                for extension in ["*.[mM][dD]", "*.[qQrR][mM][dD]"] {
+                    let mut spec = prefix.clone();
+                    spec.push(extension);
+                    specs.push(spec);
+                }
+                Coverage::MarkdownSiblings
+            }
+            _ => return Ok(()),
+        };
+        self.read_entries(repo, specs)?;
+        self.covered.insert(dir.to_owned(), coverage);
+        Ok(())
+    }
+
+    fn diff(&self, repo: &Path) -> Option<Command> {
+        let (dir, empty_tree) = self.image.as_ref()?;
+        let mut cmd = git_query(repo);
+        // Against the empty tree every staged entry is added or unresolved.
+        // Intent-to-add entries are absent from this comparison.
+        cmd.env("GIT_INDEX_FILE", dir.path().join("index")).args([
+            "diff-index",
+            "--cached",
+            "--raw",
+            "--no-abbrev",
+            "--no-renames",
+            "--no-relative",
+            "--ita-invisible-in-index",
+            "-z",
+            empty_tree.trim_end(),
+        ]);
+        Some(cmd)
+    }
+
+    pub(super) fn has_directory(&self, repo: &Path, path: &Path) -> Result<bool> {
+        let Some(mut cmd) = self.diff(repo) else {
+            return Ok(false);
+        };
+        let mut spec = OsString::from(":(top,literal)");
+        spec.push(git_path(path));
+        let status = cmd
+            .args(["--quiet", "--"])
+            .arg(spec)
+            .status()
             .map_err(|err| YamarkError::new(err.to_string()))?;
-        drop(file);
-        // Compared with the empty tree, each staged file is an addition or
-        // an unresolved path. Intent-to-add has no content in that tree.
-        let empty_tree =
-            git_stdout(repo, ["hash-object", "-t", "tree", "--stdin"]).map_err(YamarkError::new)?;
-        let records = checked_stdout(
-            git_query(repo)
-                .env("GIT_INDEX_FILE", image)
-                .args([
-                    "diff-index",
-                    "--cached",
-                    "--raw",
-                    "--no-abbrev",
-                    "--no-renames",
-                    "--no-relative",
-                    "--ita-invisible-in-index",
-                    "-z",
-                    empty_tree.trim_end(),
-                    "--",
-                    ":/",
-                ])
-                .output(),
-        )
-        .map_err(YamarkError::new)?;
+        match status.code() {
+            Some(0) => Ok(false),
+            Some(1) => Ok(true),
+            _ => Err(YamarkError::new(format!(
+                "git diff-index failed with {status}"
+            ))),
+        }
+    }
+
+    pub(super) fn link_entry(&mut self, repo: &Path, path: &Path) -> Result<Option<Entry>> {
+        if !self.entries.contains_key(path) {
+            self.read_entries(repo, vec![literal_glob(path)?])?;
+        }
+        Ok(self.entries.get(path).cloned())
+    }
+
+    fn read_entries(&mut self, repo: &Path, specs: Vec<OsString>) -> Result<()> {
+        let Some(mut cmd) = self.diff(repo) else {
+            return Ok(());
+        };
+        let records =
+            checked_stdout(cmd.arg("--").args(specs).output()).map_err(YamarkError::new)?;
         let mut fields = records.split(|&byte| byte == 0);
         while let Some(metadata) = fields.next().filter(|record| !record.is_empty()) {
             let name = fields
@@ -109,8 +191,27 @@ impl IndexSnapshot {
                     ));
                 }
             };
-            entries.insert(PathBuf::from(name), entry);
+            let path = PathBuf::from(name);
+            self.entries.insert(path, entry);
         }
-        Ok(Self { version, entries })
+        Ok(())
     }
+}
+
+// Git recurses for a literal pathspec naming a directory. Escaping the first
+// byte of the basename forces wildmatch to match the complete index pathname.
+fn literal_glob(path: &Path) -> Result<OsString> {
+    let name = git_path(path);
+    let bytes = name.as_encoded_bytes();
+    let basename = bytes.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1);
+    let mut spec = b":(top,glob)".to_vec();
+    for (i, &byte) in bytes.iter().enumerate() {
+        if i == basename || matches!(byte, b'[' | b'*' | b'?' | b'\\') {
+            spec.push(b'\\');
+        }
+        spec.push(byte);
+    }
+    native_path(&spec)
+        .map(|s| s.to_owned())
+        .map_err(|err| YamarkError::new(err.to_string()))
 }

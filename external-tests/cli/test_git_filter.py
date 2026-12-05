@@ -783,6 +783,50 @@ def test_git_filter_setup_uses_default_markdown_patterns_for_repo_arg() -> None:
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX executable shim for Git checkpoint")
+def test_single_file_smudge_limits_index_records(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "docs").mkdir(parents=True)
+    init_repo(repo)
+    (repo / "docs/post.md").write_bytes(b"First sentence.\nSecond sentence?\n")
+    (repo / "docs/unrelated.md").write_bytes(b"Unrelated\n")
+    (repo / "unrelated.txt").write_bytes(b"Unrelated\n")
+    run_git(repo, "add", "-f", "--", "docs/post.md", "docs/unrelated.md", "unrelated.txt")
+    run_yamark(repo, "git-filter", "setup")
+    git = shutil.which("git")
+    assert git is not None
+    records = tmp_path / "index-records"
+    shim = tmp_path / "git"
+    shim.write_text(
+        """#!/bin/sh
+case " $* " in
+    *' diff-index --cached '*|*' ls-files '*)
+        "$REAL_GIT" "$@" >"$INDEX_RECORDS.query" || exit $?
+        cat "$INDEX_RECORDS.query" >>"$INDEX_RECORDS"
+        cat "$INDEX_RECORDS.query" ;;
+    *) exec "$REAL_GIT" "$@" ;;
+esac
+"""
+    )
+    shim.chmod(0o700)
+    run_git(
+        repo, "config", "filter.yamark-md.process",
+        'PATH="$SHIM_DIR:$PATH" exec "$YAMARK_BIN" git-filter process',
+    )
+    output = subprocess.run(
+        [git, "cat-file", "--filters", ":docs/post.md"],
+        cwd=repo,
+        env={**os.environ, "REAL_GIT": git, "INDEX_RECORDS": str(records), "SHIM_DIR": str(tmp_path)},
+        capture_output=True,
+        check=True,
+    )
+    assert output.stdout == b"First sentence. Second sentence?\n"
+    fields = records.read_bytes().split(b"\0")
+    assert b"docs/post.md" in fields
+    assert b"unrelated.txt" not in fields
+    assert b"docs/unrelated.md" not in fields
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX executable shim for Git checkpoint")
 @pytest.mark.parametrize("index_change", ["stage-after-read", "swap-during-read"])
 def test_smudge_preserves_the_index_snapshot(tmp_path: Path, index_change: str) -> None:
     repo = tmp_path / "repo"

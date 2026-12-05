@@ -73,7 +73,7 @@ impl CheckoutConfigs {
         Ok(self.worktree.get_or_init(|| root).as_deref())
     }
 
-    fn refresh_index(&mut self, repo: &Path) -> Result<()> {
+    fn refresh_index(&mut self, repo: &Path, path: &Path) -> Result<()> {
         let index_path = match &self.index_path {
             Some(path) => path,
             None => {
@@ -95,11 +95,14 @@ impl CheckoutConfigs {
             self.directories.retain(|(tree, _), _| !tree.is_empty());
             self.settings.retain(|(tree, _), _| !tree.is_empty());
         }
-        Ok(())
+        self.index
+            .as_mut()
+            .expect("refreshed index")
+            .prepare(repo, path)
     }
 
     fn staged_blob_matches(&mut self, repo: &Path, path: &Path, blob: &[u8]) -> Result<bool> {
-        self.refresh_index(repo)?;
+        self.refresh_index(repo, path)?;
         let index = self.index.as_ref().expect("refreshed index");
         Ok(matches!(index.entries.get(path), Some(Entry::File(oid)) if oid.as_bytes() == blob))
     }
@@ -111,7 +114,7 @@ impl CheckoutConfigs {
     pub(super) fn for_delayed(&mut self, repo: &Path, path: &Path) -> Option<Config> {
         // Git replays before publishing the merged index. A modify/delete
         // conflict can leave perfectly valid TOML from one side on disk.
-        self.refresh_index(repo).ok()?;
+        self.refresh_index(repo, path).ok()?;
         if self.nearest_config(repo, "", path).ok()?.is_some() {
             return None;
         }
@@ -173,7 +176,7 @@ impl CheckoutConfigs {
             if local.is_file() {
                 let file = root.join(path);
                 if needs_index {
-                    self.refresh_index(repo)?;
+                    self.refresh_index(repo, path)?;
                     needs_index = false;
                 }
                 let index = self.index.as_ref().expect("refreshed index");
@@ -194,7 +197,7 @@ impl CheckoutConfigs {
         path: &'a Path,
     ) -> Result<Option<CheckoutPath<'a>>> {
         if tree.is_empty() {
-            self.refresh_index(repo)?;
+            self.refresh_index(repo, path)?;
         }
         let selected = self.nearest_config(repo, tree, path)?;
         self.load_selected(repo, tree, path, selected)
@@ -251,7 +254,7 @@ impl CheckoutConfigs {
         let settings = match self.settings.entry((tree.to_owned(), config_path)) {
             Slot::Occupied(slot) => slot.into_mut(),
             Slot::Vacant(slot) => {
-                let config = load_config(repo, tree, &slot.key().1, entry, self.index.as_ref())?;
+                let config = load_config(repo, tree, &slot.key().1, entry, self.index.as_mut())?;
                 slot.insert(config)
             }
         };
@@ -266,7 +269,7 @@ fn load_config(
     tree: &str,
     config_path: &Path,
     entry: Entry,
-    index: Option<&IndexSnapshot>,
+    index: Option<&mut IndexSnapshot>,
 ) -> Result<Option<Config>> {
     let bytes = match entry {
         Entry::Conflict => return Ok(None),
@@ -274,7 +277,7 @@ fn load_config(
             .map(Some)
             .map_err(YamarkError::new),
         Entry::Link(oid) if tree.is_empty() => {
-            index_link_contents(repo, index.expect("staged config"), config_path, &oid)
+            index_link_contents(repo, index.expect("staged config"), config_path, oid)
         }
         Entry::Link(_) => tree_symlink_contents(repo, tree, config_path).map(Some),
     }
@@ -367,17 +370,17 @@ fn tree_symlink_contents(repo: &Path, tree: &str, path: &Path) -> Result<Vec<u8>
         .ok_or_else(|| YamarkError::new("config symlink has no file target in checkout"))
 }
 
-fn index_link_contents<'a>(
+fn index_link_contents(
     repo: &Path,
-    index: &'a IndexSnapshot,
+    index: &mut IndexSnapshot,
     path: &Path,
-    mut oid: &'a str,
+    mut oid: String,
 ) -> Result<Option<Vec<u8>>> {
     let mut current = path.to_path_buf();
     let mut pending = VecDeque::new();
     let mut links = 0;
     loop {
-        let bytes = git_stdout_bytes(repo, ["cat-file", "blob", oid]).map_err(YamarkError::new)?;
+        let bytes = git_stdout_bytes(repo, ["cat-file", "blob", &oid]).map_err(YamarkError::new)?;
         links += 1;
         if links > 40 {
             return Err(YamarkError::new("too many config symlinks in checkout"));
@@ -396,12 +399,7 @@ fn index_link_contents<'a>(
                 Some(Component::CurDir) => continue,
                 Some(Component::ParentDir) if !current.as_os_str().is_empty() => {
                     // An index represents a directory by its tracked descendants.
-                    if !index
-                        .entries
-                        .range(current.clone()..)
-                        .next()
-                        .is_some_and(|(path, _)| path.starts_with(&current))
-                    {
+                    if !index.has_directory(repo, &current)? {
                         return Err(YamarkError::new(
                             "config symlink traverses a missing directory",
                         ));
@@ -416,10 +414,10 @@ fn index_link_contents<'a>(
                     ));
                 }
             }
-            match index.entries.get(&current) {
+            match index.link_entry(repo, &current)? {
                 Some(Entry::Conflict) => return Ok(None),
                 Some(Entry::File(oid)) if pending.is_empty() => {
-                    return git_stdout_bytes(repo, ["cat-file", "blob", oid])
+                    return git_stdout_bytes(repo, ["cat-file", "blob", &oid])
                         .map(Some)
                         .map_err(YamarkError::new);
                 }

@@ -20,12 +20,14 @@ fn default_filters_reuse_configuration_for_files_in_one_directory() {
     };
     git(&["init", "-q"]);
     git(&["config", "core.autocrlf", "false"]);
-    let names = ["one.md", "two.md", "three.md"];
+    let names = ["docs[1]/one.md", "docs[1]/two.md", "docs[1]/three.QmD"];
+    fs::create_dir(root.join("docs[1]")).unwrap();
+    fs::write(root.join(".gitattributes"), "*.QmD filter=yamark-md\n").unwrap();
     fs::write(root.join("yamark.toml"), "[format]\nexclude = ['two.md']\n").unwrap();
     for name in names {
         fs::write(root.join(name), b"First sentence.\nSecond sentence?\n").unwrap();
     }
-    git(&["add", "."]);
+    git(&["add", "-f", "--", "."]);
     Command::cargo_bin("yamark")
         .unwrap()
         .current_dir(root)
@@ -76,10 +78,12 @@ fn default_filters_reuse_configuration_for_files_in_one_directory() {
     };
     let assert_reuse = |bin: &Path| {
         let single = checkout(&names[..1], bin);
+        let pair = checkout(&names[..2], bin);
         let multiple = checkout(&names, bin);
         assert!(single > 0);
+        assert!(pair <= single + 1, "expected at most one sibling lookup");
         assert_eq!(
-            multiple, single,
+            multiple, pair,
             "extra Git processes for files sharing a config"
         );
         assert_eq!(
@@ -108,7 +112,7 @@ fn default_filters_reuse_configuration_for_files_in_one_directory() {
         assert_reuse(links.path());
     }
     for name in names {
-        let expected = if name == "two.md" {
+        let expected = if name.ends_with("two.md") {
             "First sentence.\nSecond sentence?\n"
         } else {
             "First sentence. Second sentence?\n"
@@ -126,7 +130,7 @@ fn default_filters_reuse_configuration_for_files_in_one_directory() {
         fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
     }
     checkout(&names[..1], alternate.path());
-    assert_eq!(fs::read(root.join("one.md")).unwrap(), b"Separate driver\n");
+    assert_eq!(fs::read(root.join(names[0])).unwrap(), b"Separate driver\n");
 }
 
 #[test]

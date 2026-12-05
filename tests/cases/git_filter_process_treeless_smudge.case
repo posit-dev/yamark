@@ -3,8 +3,10 @@
   "object-format": "sha1",
   "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
   "files": {
-    ".gitignore": "!/doc.md\n!/docs/\n!/docs/file.md\n!/yamark.toml\n",
+    ".gitignore": "!/doc.md\n!/docs/\n!/docs/file.md\n!/docs/yamark.toml/\n!/docs/yamark.toml/*.md\n!/yamark.toml\n",
     "doc.md": "First sentence.\nSecond sentence.\n",
+    "docs/yamark.toml/first.md": "#   Keep\n",
+    "docs/yamark.toml/second.md": "#   Keep\n",
     "docs/file.md": "#   Keep\n",
     "yamark.toml": "[format]\nexclude = ['/docs/file.md']\n"
   },
@@ -26,6 +28,8 @@ git-filter process
   "#   Keep\n", null,
   "command=smudge\n", "pathname=docs//file.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null,
   "#   Keep\n", null,
+  "command=smudge\n", "pathname=docs/yamark.toml/first.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null, "#   Keep\n", null,
+  "command=smudge\n", "pathname=docs/yamark.toml/second.md\n", "blob=5c4bea764a03b8a772182846197cb177aa1b63ad\n", null, "#   Keep\n", null,
   "command=smudge\n", "pathname=doc.md\n", "blob=18facc4e56a8bce5e46541f709ee6f884bb0350c\n", null,
   "#   Incoming\n", null,
   "command=smudge\n", "pathname=doc.md\n", null,
@@ -40,6 +44,8 @@ git-filter process
   "status=success\n", null, "#   Keep\n", null, null,
   "status=success\n", null, "#   Keep\n", null, null,
   "status=success\n", null, "#   Keep\n", null, null,
+  "status=success\n", null, "# Keep\n", null, null,
+  "status=success\n", null, "# Keep\n", null, null,
   "status=success\n", null, "#   Incoming\n", null, null,
   "status=success\n", null, "#   Incoming\n", null, null
 ]
