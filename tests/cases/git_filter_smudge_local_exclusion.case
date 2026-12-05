@@ -6,7 +6,8 @@
     "yamark.toml": "[format]\nexclude = ['other.md']\n",
     "docs/NEWS.md": "#   Keep\n",
     "docs/yamark.toml": "[format]\nexclude = ['NEWS.md']\n",
-    "incoming/docs/yamark.toml": "[format]\nexclude = ['other.md']\n"
+    "incoming/docs/yamark.toml": "[format]\nexclude = ['other.md']\n",
+    "invalid/yamark.toml": "[format]\nunknown_setting = true\n"
   },
   "setup-filter": true
 }
@@ -18,7 +19,9 @@ git-filter process
   "capability=clean\n", "capability=smudge\n", null,
   "command=clean\n", "pathname=docs/NEWS.md\n", null, "#   Keep\n", null,
   "command=smudge\n", "pathname=docs/NEWS.md\n", "treeish=HEAD\n", null, "#   Keep\n", null,
-  "command=smudge\n", "pathname=docs/NEWS.md\n", "treeish=HEAD:incoming\n", null, "#   Keep\n", null
+  "command=smudge\n", "pathname=docs/NEWS.md\n", "treeish=HEAD:incoming\n", null, "#   Keep\n", null,
+  "command=smudge\n", "pathname=docs/NEWS.md\n", "treeish=HEAD:invalid\n", null, "#   Keep\n", null,
+  "command=smudge\n", "pathname=NEWS.md\n", "treeish=HEAD:invalid\n", null, "#   Keep\n", null
 ]
 -- stdout-packets
 [
@@ -26,8 +29,11 @@ git-filter process
   "capability=clean\n", "capability=smudge\n", null,
   "status=success\n", null, "#   Keep\n", null, null,
   "status=success\n", null, "#   Keep\n", null, null,
-  "status=success\n", null, "# Keep\n", null, null
+  "status=success\n", null, "# Keep\n", null, null,
+  "status=success\n", null, "#   Keep\n", null, null,
+  "status=error\n", null
 ]
 -- stderr
+error: Git filter process: yamark.toml:1:1: error: unknown format config key: format.unknown_setting
 -- status
 0

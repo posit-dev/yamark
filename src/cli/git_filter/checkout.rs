@@ -1,7 +1,7 @@
 //! Resolve checkout configuration from the incoming Git tree or stage-zero index.
 //! Git may invoke smudge before materializing the configuration in the worktree.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque, hash_map::Entry as Slot};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -88,7 +88,6 @@ impl IndexSnapshot {
 pub(super) struct CheckoutPath<'a> {
     config: &'a Config,
     relative: &'a Path,
-    tracked_dir: Option<&'a Path>,
 }
 
 impl CheckoutPath<'_> {
@@ -103,11 +102,13 @@ impl CheckoutPath<'_> {
     }
 }
 
-type DirectoryConfig = Option<(PathBuf, Config)>;
+type ConfigEntry = Option<(PathBuf, Entry)>;
 
 #[derive(Default)]
 pub(super) struct CheckoutConfigs {
-    directories: HashMap<(String, PathBuf), DirectoryConfig>,
+    directories: HashMap<(String, PathBuf), ConfigEntry>,
+    settings: HashMap<(String, PathBuf), Option<Config>>,
+    defaults: Config,
     index_path: Option<PathBuf>,
     index: Option<IndexSnapshot>,
 }
@@ -135,23 +136,9 @@ impl CheckoutConfigs {
         {
             self.index = Some(IndexSnapshot::load(repo, version)?);
             self.directories.retain(|(tree, _), _| !tree.is_empty());
+            self.settings.retain(|(tree, _), _| !tree.is_empty());
         }
         Ok(())
-    }
-
-    pub(super) fn for_staged_blob<'a>(
-        &'a mut self,
-        repo: &Path,
-        path: &'a Path,
-        blob: Option<&[u8]>,
-    ) -> Result<Option<CheckoutPath<'a>>> {
-        if let Some(blob) = blob
-            && self.staged_blob_matches(repo, path, blob)?
-        {
-            self.for_selected_source(repo, "", path)
-        } else {
-            Ok(None)
-        }
     }
 
     pub(super) fn staged_blob_matches(
@@ -172,22 +159,20 @@ impl CheckoutConfigs {
         path: &Path,
         blob: Option<&[u8]>,
     ) -> Result<Option<Config>> {
-        let snapshot = if tree.is_empty() {
-            self.for_staged_blob(repo, path, blob)?
-        } else {
-            self.for_path(repo, tree, path)?
-        };
-        let Some(snapshot) = snapshot else {
-            return Ok(None);
-        };
-        let tracked_dir = snapshot.tracked_dir.map(Path::to_owned);
-        let settings = snapshot.included();
+        if tree.is_empty() {
+            let Some(blob) = blob else { return Ok(None) };
+            if !self.staged_blob_matches(repo, path, blob)? {
+                return Ok(None);
+            }
+        }
+        let selected = self.nearest_config(repo, tree, path)?;
+        let tracked_dir = selected.as_ref().and_then(|(path, _)| path.parent());
         // Personal configurations can live outside Git. A tracked config in
         // the old worktree must never masquerade as a local override.
         for dir in path
             .ancestors()
             .skip(1)
-            .take_while(|dir| Some(*dir) != tracked_dir.as_deref())
+            .take_while(|dir| Some(*dir) != tracked_dir)
         {
             let candidate = dir.join("yamark.toml");
             let local = repo.join(&candidate);
@@ -199,7 +184,9 @@ impl CheckoutConfigs {
                 }
             }
         }
-        Ok(settings)
+        Ok(self
+            .load_selected(repo, tree, path, selected)?
+            .and_then(CheckoutPath::included))
     }
 
     pub(super) fn for_path<'a>(
@@ -211,15 +198,11 @@ impl CheckoutConfigs {
         if tree.is_empty() {
             self.refresh_index(repo)?;
         }
-        self.for_selected_source(repo, tree, path)
+        let selected = self.nearest_config(repo, tree, path)?;
+        self.load_selected(repo, tree, path, selected)
     }
 
-    fn for_selected_source<'a>(
-        &'a mut self,
-        repo: &Path,
-        tree: &str,
-        path: &'a Path,
-    ) -> Result<Option<CheckoutPath<'a>>> {
+    fn nearest_config(&mut self, repo: &Path, tree: &str, path: &Path) -> Result<ConfigEntry> {
         if path.as_os_str().is_empty()
             || !path
                 .components()
@@ -231,62 +214,80 @@ impl CheckoutConfigs {
         }
         let parent = path.parent().expect("nonempty relative path");
         let key = (tree.to_owned(), parent.to_owned());
-        use std::collections::hash_map::Entry;
-        let base = match self.directories.entry(key) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => entry.insert(config_for_directory(
-                repo,
-                tree,
-                parent,
-                self.index.as_ref(),
-            )?),
-        };
-        Ok(base.as_ref().map(|(config_path, config)| {
-            let tracked_dir = config_path.parent();
-            CheckoutPath {
-                relative: path
-                    .strip_prefix(tracked_dir.unwrap_or(Path::new("")))
-                    .expect("config is an ancestor"),
-                config,
-                tracked_dir,
+        let entry = match self.directories.entry(key) {
+            Slot::Occupied(entry) => entry.into_mut(),
+            Slot::Vacant(entry) => {
+                let mut candidates = parent.ancestors().map(|dir| dir.join("yamark.toml"));
+                let selected = if tree.is_empty() {
+                    let index = self
+                        .index
+                        .as_ref()
+                        .expect("staged configuration needs an index snapshot");
+                    candidates.find_map(|path| {
+                        index.entries.get(&path).cloned().map(|entry| (path, entry))
+                    })
+                } else {
+                    nearest_tree_entry(repo, tree, &candidates.collect::<Vec<_>>())?
+                };
+                entry.insert(selected)
             }
-        }))
+        };
+        Ok(entry.clone())
+    }
+
+    fn load_selected<'a>(
+        &'a mut self,
+        repo: &Path,
+        tree: &str,
+        path: &'a Path,
+        selected: ConfigEntry,
+    ) -> Result<Option<CheckoutPath<'a>>> {
+        let Some((config_path, entry)) = selected else {
+            return Ok(Some(CheckoutPath {
+                config: &self.defaults,
+                relative: path,
+            }));
+        };
+        let dir = config_path.parent().expect("config has a parent");
+        let relative = path.strip_prefix(dir).expect("config is an ancestor");
+        let settings = match self.settings.entry((tree.to_owned(), config_path)) {
+            Slot::Occupied(slot) => slot.into_mut(),
+            Slot::Vacant(slot) => {
+                let config = load_config(repo, tree, &slot.key().1, entry, self.index.as_ref())?;
+                slot.insert(config)
+            }
+        };
+        Ok(settings
+            .as_ref()
+            .map(|config| CheckoutPath { config, relative }))
     }
 }
 
-fn config_for_directory(
+fn load_config(
     repo: &Path,
     tree: &str,
-    parent: &Path,
+    config_path: &Path,
+    entry: Entry,
     index: Option<&IndexSnapshot>,
-) -> Result<DirectoryConfig> {
-    let mut candidates = parent.ancestors().map(|dir| dir.join("yamark.toml"));
-    let selected = if tree.is_empty() {
-        let index = index.expect("staged configuration needs an index snapshot");
-        candidates.find_map(|path| index.entries.get(&path).cloned().map(|entry| (path, entry)))
-    } else {
-        nearest_tree_entry(repo, tree, &candidates.collect::<Vec<_>>())?
-    };
-    let Some((config_path, entry)) = selected else {
-        return Ok(Some((PathBuf::new(), Config::default())));
-    };
+) -> Result<Option<Config>> {
     let bytes = match entry {
         Entry::Conflict => return Ok(None),
         Entry::File(oid) => git_stdout_bytes(repo, ["cat-file", "blob", &oid])
             .map(Some)
             .map_err(YamarkError::new),
         Entry::Link(oid) if tree.is_empty() => {
-            index_link_contents(repo, index.expect("staged config"), &config_path, &oid)
+            index_link_contents(repo, index.expect("staged config"), config_path, &oid)
         }
-        Entry::Link(_) => tree_symlink_contents(repo, tree, &config_path).map(Some),
+        Entry::Link(_) => tree_symlink_contents(repo, tree, config_path).map(Some),
     }
-    .map_err(|err| err.with_path(&config_path))?;
+    .map_err(|err| err.with_path(config_path))?;
     let Some(bytes) = bytes else { return Ok(None) };
     let input = std::str::from_utf8(&bytes).map_err(|err| {
-        YamarkError::new(format!("invalid config encoding: {err}")).with_path(&config_path)
+        YamarkError::new(format!("invalid config encoding: {err}")).with_path(config_path)
     })?;
-    let config = Config::from_toml_str(input).map_err(|err| err.with_path(&config_path))?;
-    Ok(Some((config_path, config)))
+    Ok(Some(
+        Config::from_toml_str(input).map_err(|err| err.with_path(config_path))?,
+    ))
 }
 
 fn nearest_tree_entry(
