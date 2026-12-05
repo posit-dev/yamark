@@ -359,6 +359,34 @@ enum ConfigSource<'a> {
 }
 
 impl ConfigSource<'_> {
+    fn read(&self, repo: &Path, file: &Path, oid: Option<&str>) -> Result<Option<Vec<u8>>> {
+        match self {
+            Self::Working(root, mode) => {
+                let path = root.join(file);
+                match fs::read(&path) {
+                    Ok(bytes) => Ok(Some(bytes)),
+                    // Git can remove the old link target before replacing yamark.toml.
+                    Err(err)
+                        if err.kind() == io::ErrorKind::NotFound
+                            && matches!(mode, FilterMode::Smudge(_)) =>
+                    {
+                        Ok(None)
+                    }
+                    Err(err) => {
+                        Err(YamarkError::new(format!("failed to read config: {err}"))
+                            .with_path(path))
+                    }
+                }
+            }
+            Self::Staged(_) | Self::Tree(_) => {
+                let oid = oid.expect("snapshot file has a blob");
+                git_stdout_bytes(repo, ["cat-file", "blob", oid])
+                    .map(Some)
+                    .map_err(YamarkError::new)
+            }
+        }
+    }
+
     // Anchor settings beside yamark.toml, even when the file is a link target.
     fn file(
         &self,
@@ -367,18 +395,15 @@ impl ConfigSource<'_> {
         file: &Path,
         regular_oid: Option<&str>,
     ) -> Result<Option<Config>> {
+        let Some(bytes) = self.read(repo, file, regular_oid)? else {
+            return Ok(None);
+        };
         let Self::Working(root, mode) = self else {
-            let oid = regular_oid.expect("snapshot file has a blob");
-            let bytes =
-                git_stdout_bytes(repo, ["cat-file", "blob", oid]).map_err(YamarkError::new)?;
             let text = std::str::from_utf8(&bytes)
                 .map_err(|err| YamarkError::new(format!("invalid config encoding: {err}")))?;
             return Config::from_toml_str(text).map(Some);
         };
         let file = root.join(file);
-        let bytes = fs::read(&file).map_err(|err| {
-            YamarkError::new(format!("failed to read config: {err}")).with_path(&file)
-        })?;
         let config = parse_working_config(&bytes, &root.join(config_path));
         if config.is_err()
             && matches!(mode, FilterMode::Smudge(_))
@@ -412,10 +437,6 @@ fn linked_config(
         ConfigSource::Working(root, _) => Some(root),
         ConfigSource::Staged(_) | ConfigSource::Tree(_) => None,
     };
-    let read = |path: &Path, oid: &str| match worktree {
-        Some(root) => fs::read(root.join(path)).map_err(|err| YamarkError::new(err.to_string())),
-        None => git_stdout_bytes(repo, ["cat-file", "blob", oid]).map_err(YamarkError::new),
-    };
     let mut current = path.to_path_buf();
     let mut pending = VecDeque::new();
     let mut links = 0;
@@ -430,7 +451,9 @@ fn linked_config(
         {
             fs::read_link(link).map_err(|err| YamarkError::new(err.to_string()))?
         } else {
-            let bytes = read(&current, &oid)?;
+            let Some(bytes) = source.read(repo, &current, Some(&oid))? else {
+                return Ok(None);
+            };
             if let ConfigSource::Working(root, FilterMode::Smudge(_)) = source
                 && bytes
                     != git_stdout_bytes(repo, ["cat-file", "blob", &oid])
