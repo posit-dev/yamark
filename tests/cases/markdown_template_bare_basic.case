@@ -4,9 +4,13 @@ format --wrap sentence --stdin-file-path input.md
 First
 sentence with {{ foo }}. Second
 sentence.
+
+Keep {{exe}} here.
 -- stdout
 First sentence with {{ foo }}.
 Second sentence.
+
+Keep {{exe}} here.
 -- stderr
 -- status
 0

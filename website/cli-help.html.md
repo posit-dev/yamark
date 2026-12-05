@@ -29,7 +29,15 @@ generated from the current Yamark binary.
 exits `1` when formatting fails and `0` on success otherwise. Invalid command
 syntax exits `2`.
 
-When `PATHS` is omitted from `yamark format`, Yamark uses the current directory
+For help, run `yamark format --help`. In Yamark 0.6.1, bare `yamark format`
+rewrites files in the current directory and its subdirectories.
+
+In the development version documented here, bare `yamark format` shows help.
+In-place formatting requires a path, even in a directory with a `yamark.toml`.
+Use `yamark format .` to format the current directory and its subdirectories.
+Use `yamark format --check .` to check those files or `yamark format --diff .`
+to preview changes.
+With `--check` or `--diff`, omitting the path selects the current directory
 (`.`). Format path mode counts unsupported extensions as skipped without
 failing. An unsupported `--stdin-file-path` is an error because stdin mode
 requires a supported file type.
@@ -69,7 +77,7 @@ Run `yamark &lt;COMMAND&gt; --help` for command-level help.
 <pre class="yamark-cli-help"><code><span style='color: #5555FF; font-weight: bold;'>Usage:</span> <span style='color: #00BBBB; font-weight: bold;'>yamark format</span> <span style='color: #555555;'>[OPTIONS]</span> <span style='color: #555555;'>[PATHS]...</span>
 
 <span style='color: #5555FF; font-weight: bold;'>Arguments:</span>
-  <span style='color: #555555;'>[PATHS]...</span>
+  <span style='color: #555555;'>[PATHS]...</span>  Files or directories to format in place. Use '.' for the current directory
 
 <span style='color: #5555FF; font-weight: bold;'>Options:</span>
       <span style='color: #00BBBB; font-weight: bold;'>--check</span>

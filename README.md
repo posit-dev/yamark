@@ -33,7 +33,7 @@ yamark format config.yaml docs/
 Format the current directory:
 
 ```sh
-yamark format
+yamark format .
 ```
 
 Check whether files are already formatted without writing changes:

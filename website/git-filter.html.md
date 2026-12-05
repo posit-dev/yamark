@@ -232,5 +232,5 @@ Every clone that wants the working-tree view needs the `git config` commands.
 The `.gitattributes` file selects paths, but it does not define the filter
 driver by itself.
 
-Use a pre-commit hook or CI `yamark format --check` instead when you want the
-repository storage form to match the working-tree form.
+To keep the repository storage form the same as the working-tree form, use a
+pre-commit hook or run `yamark format --check .` in CI.
