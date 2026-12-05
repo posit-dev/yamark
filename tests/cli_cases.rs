@@ -46,6 +46,20 @@ fn cli_cases() {
     }
 }
 
+#[test]
+fn git_transcripts_are_confined_to_the_fixture() {
+    let caller = tempfile::tempdir().unwrap();
+    let result = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "cli_cases"])
+        .env("YAMARK_CASE", "git_filter_check_committed_selection")
+        .env("GIT_DIR", caller.path().join(".git"))
+        .env("GIT_WORK_TREE", caller.path())
+        .env("GIT_INDEX_FILE", caller.path().join("index"))
+        .assert();
+    assert_eq!(fs::read_dir(caller.path()).unwrap().count(), 0);
+    result.success();
+}
+
 fn run_transcript(path: &Path) {
     let cases = parse_cases(&fs::read_to_string(path).unwrap());
     let (repo, cwd) = if let Some(fixture) = &cases[0].git_fixture {
@@ -68,7 +82,7 @@ fn run_transcript(path: &Path) {
             Command::cargo_bin("yamark").unwrap()
         };
         if let Some(cwd) = &cwd {
-            command.current_dir(cwd);
+            command = in_fixture(command, cwd);
         }
         for (key, value) in &case.env {
             if value == "{{repo}}"
@@ -97,8 +111,8 @@ fn run_transcript(path: &Path) {
             path.display()
         );
         if let Some(expected) = case.git_status {
-            Command::new("git")
-                .current_dir(repo.as_ref().expect("git-status needs git-fixture").path())
+            let repo = repo.as_ref().expect("git-status needs git-fixture");
+            in_fixture(Command::new("git"), repo.path())
                 .args(["status", "--porcelain"])
                 .assert()
                 .success()
@@ -108,8 +122,7 @@ fn run_transcript(path: &Path) {
         if let Some(files) = case.git_index {
             let repo = repo.as_ref().expect("git-index needs git-fixture");
             for (name, expected) in files {
-                Command::new("git")
-                    .current_dir(repo.path())
+                in_fixture(Command::new("git"), repo.path())
                     .arg("show")
                     .arg(format!(":{name}"))
                     .assert()
@@ -200,11 +213,35 @@ fn case_selection_rejects_unmatched_filters() {
     }
 }
 
+fn in_fixture(mut command: Command, cwd: &Path) -> Command {
+    command.current_dir(cwd);
+    // Hooks and Git plumbing can export paths into the caller's repository.
+    // Keep user configuration, but let Git discover the fixture from its cwd.
+    for key in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_QUARANTINE_PATH",
+        "GIT_CONFIG",
+        "GIT_PREFIX",
+        "GIT_NAMESPACE",
+        "GIT_GRAFT_FILE",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_SHALLOW_FILE",
+    ] {
+        command.env_remove(key);
+    }
+    command
+}
+
 fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> {
     let repo = tempfile::tempdir().unwrap();
     let git = |args: &[&str]| {
-        Command::new("git")
-            .current_dir(repo.path())
+        in_fixture(Command::new("git"), repo.path())
             .args(args)
             .assert()
             .success();
@@ -233,8 +270,7 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
         for file in files.as_array().unwrap() {
             let bytes: Vec<u8> = serde_json::from_value(file["name_bytes"].clone()).unwrap();
             let path = OsString::from_vec(bytes);
-            let hash = Command::new("git")
-                .current_dir(repo.path())
+            let hash = in_fixture(Command::new("git"), repo.path())
                 .args(["hash-object", "-w", "--stdin"])
                 .write_stdin(file["contents"].as_str().unwrap())
                 .assert()
@@ -243,15 +279,13 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
                 .stdout
                 .clone();
             let hash = String::from_utf8(hash).unwrap();
-            Command::new("git")
-                .current_dir(repo.path())
+            in_fixture(Command::new("git"), repo.path())
                 .args(["update-index", "--add", "--cacheinfo", "100644"])
                 .arg(hash.trim())
                 .arg(&path)
                 .assert()
                 .success();
-            Command::new("git")
-                .current_dir(repo.path())
+            in_fixture(Command::new("git"), repo.path())
                 .args(["update-index", "--skip-worktree", "--"])
                 .arg(path)
                 .assert()
