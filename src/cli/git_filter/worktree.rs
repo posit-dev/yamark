@@ -59,17 +59,20 @@ impl Checkout {
         // Even --force can skip stat-clean files. Check out all targets to a fresh
         // prefix so Git applies its conversions and leaves originals intact if
         // one of the filters fails.
-        let converted = process::private_tempdir().map_err(|err| err.to_string())?;
+        let scratch = process::private_tempdir()?;
+        let converted = scratch.path().join("checkout");
+        let backups = process::private_tempdir()?;
+        fs::create_dir(&converted)?;
         let mut prefix = OsString::from("--prefix=");
-        prefix.push(converted.path());
+        prefix.push(&converted);
         prefix.push("/");
         let mut names = Vec::new();
         for path in &paths {
             // Let the scratch filesystem decide which Git names are distinct.
             // The worktree may use different case or normalization rules.
-            let scratch = converted.path().join(path);
-            fs::create_dir_all(scratch.parent().expect("checkout path has a parent"))?;
-            fs::File::create_new(&scratch).map_err(|err| {
+            let backup = backups.path().join(path);
+            fs::create_dir_all(backup.parent().expect("backup has a parent"))?;
+            let mut original = fs::File::create_new(backup).map_err(|err| {
                 if err.kind() == io::ErrorKind::AlreadyExists {
                     InstallError::Failed(format!(
                         "temporary checkout cannot distinguish {} from another selected path",
@@ -79,11 +82,12 @@ impl Checkout {
                     err.into()
                 }
             })?;
+            io::copy(
+                &mut open_regular(&repo_root.join(path), false)?,
+                &mut original,
+            )?;
             names.extend_from_slice(path.as_os_str().as_encoded_bytes());
             names.push(0);
-        }
-        for path in &paths {
-            fs::remove_file(converted.path().join(path))?;
         }
         let mut git = process::git_query(repo_root);
         git.arg("checkout-index")
@@ -94,18 +98,16 @@ impl Checkout {
 
         // A filter can run while another operation edits and stages a working file.
         // Check the original snapshot and exclude index writers while installing.
-        let backups = process::private_tempdir()?;
         let mut install_lock = Some(snapshot.lock("checkout")?);
         let mut changed = Vec::new();
         let result = (|| {
             for path in paths {
                 let target = repo_root.join(path);
-                let source = converted.path().join(path);
+                let source = converted.join(path);
                 install_checkout_file(&source, &target, |current| {
-                    // A write can fail partway, so record the backup before touching the file.
-                    let backup = backups.path().join(path);
-                    fs::create_dir_all(backup.parent().expect("backup has a parent"))?;
-                    fs::File::create_new(backup)?.write_all(current)?;
+                    if current != fs::read(backups.path().join(path))? {
+                        return Err(io::Error::other("working file changed during checkout"));
+                    }
                     changed.push(path.as_path());
                     Ok(())
                 })
@@ -137,7 +139,7 @@ impl Checkout {
                 let restore = match &lock {
                     Ok(_) => {
                         install_checkout_file(&backups.path().join(path), &target, |current| {
-                            if current != fs::read(converted.path().join(path))? {
+                            if current != fs::read(converted.join(path))? {
                                 return Err(io::Error::other(
                                     "working file changed after installation",
                                 ));
@@ -178,33 +180,14 @@ fn install_checkout_file(
             "expected a regular file in the temporary checkout",
         ));
     }
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
-    }
-    let open = |options: &fs::OpenOptions, path: &Path| -> io::Result<fs::File> {
-        let file = options.open(path)?;
-        if !file.metadata()?.is_file() {
-            return Err(io::Error::other("expected a regular file"));
-        }
-        Ok(file)
-    };
     let mut converted = Vec::new();
-    open(&options, source)?.read_to_end(&mut converted)?;
+    open_regular(source, false)?.read_to_end(&mut converted)?;
     let mut current = Vec::new();
-    open(&options, target)?.read_to_end(&mut current)?;
+    open_regular(target, false)?.read_to_end(&mut current)?;
     if current == converted {
         return Ok(());
     }
-    let mut file = open(options.write(true), target)?;
+    let mut file = open_regular(target, true)?;
     // The first read also handles unchanged, read-only files. Back up or
     // compare the bytes of the handle we will actually write.
     current.clear();
@@ -237,4 +220,24 @@ fn install_checkout_file(
         return Err(err);
     }
     Ok(())
+}
+
+fn open_regular(path: &Path, write: bool) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true).write(write);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("expected a regular file"));
+    }
+    Ok(file)
 }

@@ -1,0 +1,33 @@
+-- git-fixture
+{
+  "config": {
+    "core.autocrlf": "false",
+    "core.hooksPath": ".git/no-hooks"
+  },
+  "files": {
+    ".gitignore": "!/.gitattributes\n!/*.md\n",
+    ".gitattributes": "*.md filter=yamark-md\n",
+    "a.md": "First sentence.\nSecond sentence?\n",
+    "z.md": "# Last\n"
+  }
+}
+-- args
+git-filter join
+-- env
+{
+  "GIT_CONFIG_COUNT": "2",
+  "GIT_CONFIG_KEY_0": "checkout.workers",
+  "GIT_CONFIG_VALUE_0": "1",
+  "GIT_CONFIG_KEY_1": "filter.yamark-md.smudge",
+  "GIT_CONFIG_VALUE_1": "if test %f = z.md; then echo '#    Saved edit' >a.md; fi; cat"
+}
+-- stdin
+-- stdout
+-- stderr
+error: {{repo}}/a.md: failed to install smudged file: working file changed during checkout
+-- git-index
+{"a.md": "First sentence.\nSecond sentence?\n"}
+-- git-worktree
+{"a.md": "#    Saved edit\n"}
+-- status
+1
