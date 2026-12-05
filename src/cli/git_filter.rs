@@ -495,7 +495,7 @@ fn adopt_git_filter_inner(
     }
 
     staging.stage(repo_root, &targets)?;
-    verify_index_roundtrip(repo_root, &targets, width)?;
+    verify_roundtrip(repo_root, &targets, BlobSource::Index, width)?;
     worktree::Checkout::Adopt.install(repo_root, &targets)?;
 
     Ok(format!(
@@ -513,14 +513,14 @@ fn join_git_filter(
     let (repo_root, _) = git_filter_repo_paths(repo)?;
     ensure_clean_worktree(&repo_root)?;
     ensure_not_behind_upstream(&repo_root)?;
-    ensure_shared_yamark_attributes(&repo_root)?;
+    let tree = shared_filter_tree(&repo_root)?;
     configure_git_filter(&repo_root, yamark, width)?;
 
     let targets = tracked_yamark_filter_paths(&repo_root, BlobSource::Index)?;
     if targets.is_empty() {
         return Err("no tracked Markdown files match filter=yamark-md".to_owned());
     }
-    verify_head_roundtrip(&repo_root, &targets, width)?;
+    verify_roundtrip(&repo_root, &targets, BlobSource::Tree(&tree), width)?;
     worktree::Checkout::Join
         .install(&repo_root, &targets)
         .map_err(|err| err.to_string())?;
@@ -536,12 +536,13 @@ fn join_git_filter(
 
 fn check_git_filter(repo: Option<PathBuf>, width: usize) -> Result<String, String> {
     let (repo_root, _) = git_filter_repo_paths(repo)?;
-    ensure_shared_yamark_attributes(&repo_root)?;
-    let targets = tracked_yamark_filter_paths(&repo_root, BlobSource::Head)?;
+    let tree = shared_filter_tree(&repo_root)?;
+    let source = BlobSource::Tree(&tree);
+    let targets = tracked_yamark_filter_paths(&repo_root, source)?;
     if targets.is_empty() {
         return Err("no tracked Markdown files match filter=yamark-md".to_owned());
     }
-    verify_head_roundtrip(&repo_root, &targets, width)?;
+    verify_roundtrip(&repo_root, &targets, source, width)?;
     Ok(format!(
         "yamark Git filter check passed for {} Markdown file(s).",
         targets.len()
@@ -560,15 +561,15 @@ fn teardown_git_filter(repo: Option<PathBuf>) -> Result<String, String> {
 }
 
 #[derive(Clone, Copy)]
-enum BlobSource {
-    Head,
+enum BlobSource<'a> {
+    Tree(&'a str),
     Index,
 }
 
-impl BlobSource {
-    fn tree(self) -> &'static str {
+impl<'a> BlobSource<'a> {
+    fn tree(self) -> &'a str {
         match self {
-            Self::Head => "HEAD",
+            Self::Tree(tree) => tree,
             Self::Index => "",
         }
     }
@@ -692,10 +693,15 @@ fn ensure_not_behind_upstream(repo_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn ensure_shared_yamark_attributes(repo_root: &Path) -> Result<(), String> {
-    let attributes = git_stdout(repo_root, ["cat-file", "blob", "HEAD:.gitattributes"])?;
+fn shared_filter_tree(repo_root: &Path) -> Result<String, String> {
+    let tree = git_stdout(repo_root, ["rev-parse", "--verify", "HEAD^{tree}"])?;
+    let tree = tree.trim_end();
+    let attributes = git_stdout(
+        repo_root,
+        ["cat-file", "blob", &format!("{tree}:.gitattributes")],
+    )?;
     if attributes.lines().any(line_has_yamark_filter_attribute) {
-        Ok(())
+        Ok(tree.to_owned())
     } else {
         Err("HEAD:.gitattributes does not contain filter=yamark-md; run yamark git-filter adopt in the maintainer checkout first".to_owned())
     }
@@ -703,7 +709,7 @@ fn ensure_shared_yamark_attributes(repo_root: &Path) -> Result<(), String> {
 
 fn tracked_yamark_filter_paths(
     repo_root: &Path,
-    source: BlobSource,
+    source: BlobSource<'_>,
 ) -> Result<Vec<PathBuf>, String> {
     // NUL records contain native filename bytes, not UTF-8 text or Git's
     // presentation quoting. Each check-attr response is path, name, then value.
@@ -711,15 +717,15 @@ fn tracked_yamark_filter_paths(
     attr.arg("check-attr");
     let legacy_index;
     let tracked = match source {
-        BlobSource::Head => {
+        BlobSource::Tree(tree) => {
             if process::supports_tree_attributes(repo_root)? {
-                attr.arg("--source=HEAD");
+                attr.arg(format!("--source={tree}"));
             } else {
-                legacy_index = process::TreeIndex::read_tree(repo_root, "HEAD")?;
+                legacy_index = process::TreeIndex::read_tree(repo_root, tree)?;
                 attr = legacy_index.git(repo_root);
                 attr.args(["check-attr", "--cached"]);
             }
-            process::git_stdout_bytes(repo_root, ["ls-tree", "-rz", "--full-tree", "HEAD"])?
+            process::git_stdout_bytes(repo_root, ["ls-tree", "-rz", "--full-tree", tree])?
         }
         BlobSource::Index => process::git_stdout_bytes(repo_root, ["ls-files", "--stage", "-z"])?,
     };
@@ -762,18 +768,10 @@ fn tracked_yamark_filter_paths(
     Ok(paths)
 }
 
-fn verify_head_roundtrip(repo_root: &Path, paths: &[PathBuf], width: usize) -> Result<(), String> {
-    verify_roundtrip(repo_root, paths, BlobSource::Head, width)
-}
-
-fn verify_index_roundtrip(repo_root: &Path, paths: &[PathBuf], width: usize) -> Result<(), String> {
-    verify_roundtrip(repo_root, paths, BlobSource::Index, width)
-}
-
 fn verify_roundtrip(
     repo_root: &Path,
     paths: &[PathBuf],
-    source: BlobSource,
+    source: BlobSource<'_>,
     width: usize,
 ) -> Result<(), String> {
     let mut failures = Vec::new();
@@ -815,7 +813,7 @@ fn verify_roundtrip(
     }
 }
 
-fn git_blob(repo_root: &Path, source: BlobSource, path: &Path) -> Result<String, String> {
+fn git_blob(repo_root: &Path, source: BlobSource<'_>, path: &Path) -> Result<String, String> {
     git_stdout(repo_root, [OsString::from("show"), source.spec(path)])
 }
 

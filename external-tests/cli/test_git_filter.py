@@ -451,6 +451,51 @@ def test_delegated_smudge_rejects_unsupported_index_path(tmp_path: Path) -> None
     assert result.stdout == b""
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX Git shim controls the ref-change checkpoint")
+def test_check_verifies_one_commit_when_head_moves(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    init_repo(repo)
+    run_git(repo, "config", "commit.gpgSign", "false")
+    run_git(repo, "config", "core.hooksPath", ".git/no-hooks")
+    (repo / ".gitattributes").write_text("*.md filter=yamark-md\n")
+    (repo / "first.md").write_text("#   First\n")
+    run_git(repo, "add", "-f", "--", ".gitattributes", "first.md")
+    run_git(repo, "commit", "-qm", "First")
+    first_error = run_yamark_failure(repo, "git-filter", "check").stderr
+    assert "first.md: roundtrip failure" in first_error
+
+    (repo / "yamark.toml").write_text("[format]\nexclude = ['/first.md']\n")
+    (repo / "second.md").write_text("#   Second\n")
+    run_git(repo, "add", "-f", "--", "yamark.toml", "second.md")
+    run_git(repo, "commit", "-qm", "Second")
+    second = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    assert "second.md: roundtrip failure" in run_yamark_failure(repo, "git-filter", "check").stderr
+    run_git(repo, "update-ref", "HEAD", "HEAD^")
+
+    # Advance HEAD once Git has returned the first commit's filter attributes.
+    shim = tmp_path / "git"
+    shim.write_text(
+        '#!/bin/sh\ncase " $* " in\n'
+        "  *' check-attr '*' --stdin '*)\n"
+        '    "$REAL_GIT" "$@" || exit $?\n'
+        '    exec "$REAL_GIT" update-ref HEAD "$NEXT_COMMIT" ;;\n'
+        'esac\nexec "$REAL_GIT" "$@"\n'
+    )
+    shim.chmod(0o700)
+    git = shutil.which("git")
+    assert git is not None
+    result = subprocess.run(
+        [os.environ["YAMARK_BIN"], "git-filter", "check"], cwd=repo,
+        env={**os.environ, "REAL_GIT": git, "NEXT_COMMIT": second,
+             "PATH": os.pathsep.join([str(tmp_path), os.environ["PATH"]])},
+        capture_output=True, text=True,
+    )
+    assert run_git(repo, "rev-parse", "HEAD").stdout.strip() == second
+    assert result.returncode == 1
+    assert result.stderr == first_error
+
+
 def test_git_filter_check_rejects_non_roundtripping_committed_blob() -> None:
     with TemporaryDirectory(prefix="yamark-pytest-git-") as temp:
         repo = Path(temp)

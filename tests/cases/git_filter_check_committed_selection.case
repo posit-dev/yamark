@@ -2,7 +2,9 @@
 {
   "config": {"core.autocrlf": "false"},
   "files": {
+    ".gitignore": "!/.gitattributes\n!/staged-attributes\n!/staged-config\n!/yamark.toml\n!*.md\n",
     ".gitattributes": "*.md filter=yamark-md\n",
+    "staged-config": "[format]\nexclude = ['bad.md', 'other.md']\n",
     "staged-attributes": "good.md filter=yamark-md\n",
     "bad.md": "#    Bad\n",
     "good.md": "# Good\n",
@@ -10,7 +12,8 @@
   },
   "git-after-commit": [
     ["rm", "--cached", "--", "bad.md"],
-    ["mv", "-f", "staged-attributes", ".gitattributes"]
+    ["mv", "-f", "staged-attributes", ".gitattributes"],
+    ["mv", "staged-config", "yamark.toml"]
   ]
 }
 -- args

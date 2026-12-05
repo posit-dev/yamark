@@ -131,9 +131,10 @@ contract:
 yamark git-filter check
 ```
 
-It checks the regular Markdown files in `HEAD`, using the committed versions of
-`.gitattributes` and `yamark.toml`, even if the files are missing from the
-working tree. Checking a commit leaves the index alone and skips its
+At startup, `check` resolves `HEAD` once. It uses that tree for the entire
+check, including file selection, `.gitattributes`, `yamark.toml`, and Markdown
+contents, even if the files are missing from the working tree.
+Checking a commit leaves the index alone and skips its
 `post-index-change` hooks. Git still applies its usual attribute
 precedence, including overrides in `.git/info/attributes`. The check fails
 if any selected file violates:
