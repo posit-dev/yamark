@@ -223,7 +223,12 @@ fn filter_file(
                     configs.for_verified_smudge(Path::new("."), tree, path)
                 }
                 Some(tree) => configs.for_smudge(Path::new("."), tree, path, field(b"blob=")),
-                None => super::worktree_config(path, Some(&std::env::current_dir()?)),
+                None => configs
+                    .worktree(Path::new("."))
+                    .and_then(|root| match root {
+                        Some(root) => super::worktree_config(&root.join(path), Some(root)),
+                        None => Ok(Some(crate::config::Config::default())),
+                    }),
             }
             .map_err(io::Error::other)?;
             let Some(config) = config else {

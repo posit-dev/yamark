@@ -1,6 +1,7 @@
 //! Resolve checkout configuration from the incoming Git tree or stage-zero index.
 //! Git may invoke smudge before materializing the configuration in the worktree.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, VecDeque, hash_map::Entry as Slot};
 use std::ffi::OsString;
 use std::fs::File;
@@ -66,8 +67,11 @@ enum Entry {
 
 impl IndexSnapshot {
     fn load(repo: &Path, version: IndexVersion) -> Result<Self> {
-        let records = git_stdout_bytes(repo, ["ls-files", "--stage", "--full-name", "-z"])
-            .map_err(YamarkError::new)?;
+        let records = git_stdout_bytes(
+            repo,
+            ["ls-files", "--stage", "--full-name", "-z", "--", ":/"],
+        )
+        .map_err(YamarkError::new)?;
         let mut entries = BTreeMap::new();
         for record in records.split(|&byte| byte == 0).filter(|r| !r.is_empty()) {
             let (name, [mode, oid, stage]) = entry_fields(record).map_err(YamarkError::new)?;
@@ -112,12 +116,30 @@ pub(super) struct CheckoutConfigs {
     directories: HashMap<(String, PathBuf), ConfigEntry>,
     settings: HashMap<(String, PathBuf), Option<Config>>,
     defaults: Config,
+    worktree: OnceCell<Option<PathBuf>>,
     index_path: Option<PathBuf>,
     index: Option<IndexSnapshot>,
     delayed_full_worktree: Option<bool>,
 }
 
 impl CheckoutConfigs {
+    // Keep running Git from the caller's directory: GIT_DIR, GIT_WORK_TREE
+    // and GIT_INDEX_FILE may be relative to it. Only file reads use this root.
+    pub(super) fn worktree(&self, repo: &Path) -> Result<Option<&Path>> {
+        if let Some(root) = self.worktree.get() {
+            return Ok(root.as_deref());
+        }
+        let up = git_stdout_bytes(repo, ["rev-parse", "--show-cdup"]).map_err(YamarkError::new)?;
+        // Git emits no record for a bare repo, an empty line at the root,
+        // and an absolute path when invoked from outside the worktree.
+        let root = up
+            .strip_suffix(b"\n")
+            .map(|up| repo.join(native_path(up)?).canonicalize())
+            .transpose()
+            .map_err(|err| YamarkError::new(err.to_string()))?;
+        Ok(self.worktree.get_or_init(|| root).as_deref())
+    }
+
     fn refresh_index(&mut self, repo: &Path) -> Result<()> {
         let index_path = match &self.index_path {
             Some(path) => path,
@@ -167,8 +189,9 @@ impl CheckoutConfigs {
         if self.nearest_config(repo, "", path).ok()?.is_some() {
             return None;
         }
+        let root = self.worktree(repo).ok()??;
         for dir in path.parent()?.ancestors() {
-            match repo.join(dir).join("yamark.toml").symlink_metadata() {
+            match root.join(dir).join("yamark.toml").symlink_metadata() {
                 Err(err) if err.kind() == io::ErrorKind::NotFound => {}
                 _ => return None,
             }
@@ -226,15 +249,19 @@ impl CheckoutConfigs {
             .take_while(|dir| Some(*dir) != tracked_dir)
         {
             let candidate = dir.join("yamark.toml");
-            let local = repo.join(&candidate);
+            let Some(root) = self.worktree(repo)? else {
+                break;
+            };
+            let local = root.join(&candidate);
             if local.is_file() {
+                let file = root.join(path);
                 if needs_index {
                     self.refresh_index(repo)?;
                     needs_index = false;
                 }
                 let index = self.index.as_ref().expect("refreshed index");
                 if !index.entries.contains_key(&candidate) {
-                    return super::worktree_file_config(&repo.join(path), &local);
+                    return super::worktree_file_config(&file, &local);
                 }
             }
         }
