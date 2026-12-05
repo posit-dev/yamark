@@ -1379,6 +1379,8 @@ fn website_documents_command_line_reference() {
             "`yamark format --diff PATHS`",
             "`yamark format --stdin-file-path PATH`",
             "`yamark to-yaml --stdin-file-path PATH`",
+            "For help, run `yamark format --help`.",
+            "In Yamark 0.6.1, bare `yamark format` rewrites files in the current directory and its subdirectories.",
             "Use `yamark format .` to format the current directory and its subdirectories.",
             "`yamark format --check .`",
             "`yamark format --diff .`",
