@@ -55,6 +55,9 @@ fn git_transcripts_are_confined_to_the_fixture() {
         .env("GIT_DIR", caller.path().join(".git"))
         .env("GIT_WORK_TREE", caller.path())
         .env("GIT_INDEX_FILE", caller.path().join("index"))
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "filter.yamark-md.clean")
+        .env("GIT_CONFIG_VALUE_0", "git hash-object --stdin")
         .assert();
     assert_eq!(fs::read_dir(caller.path()).unwrap().count(), 0);
     result.success();
@@ -292,7 +295,17 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
                 .success();
         }
     }
-    git(&["add", "."]);
+    // Seed the fixture's Markdown blobs before exercising the filter.
+    git(&[
+        "-c",
+        "filter.yamark-md.clean=",
+        "-c",
+        "filter.yamark-md.process=",
+        "-c",
+        "filter.yamark-md.required=false",
+        "add",
+        ".",
+    ]);
     if let Some(links) = fixture.get("symlinks") {
         for (name, target) in links.as_object().unwrap() {
             let link = repo.path().join(name);
