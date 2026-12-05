@@ -1,0 +1,21 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
+  "cwd": "work",
+  "files": {
+    ".gitignore": "!/work/\n!/work/docs/\n!/work/docs/input.md\n",
+    "yamark.toml": "",
+    "work/.ignore": "/.ignore\n!/docs/\n!/docs/input.md\n",
+    "work/docs/input.md": "#   Title\n"
+  }
+}
+-- args
+format --check
+-- stdin
+-- stdout
+-- stderr
+1 files scanned, 1 formatted, 0 unchanged, 0 skipped, 0 failed
+-- git-worktree
+{"work/docs/input.md": "#   Title\n"}
+-- status
+1

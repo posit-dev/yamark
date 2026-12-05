@@ -18,6 +18,6 @@
 
   <g transform="translate(88 500)">
     <rect width="342" height="64" rx="10" fill="#111827"/>
-    <text x="24" y="41" fill="#a7f3d0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="25">$ uvx yamark format</text>
+    <text x="24" y="41" fill="#a7f3d0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="25">$ uvx yamark format .</text>
   </g>
 </svg>

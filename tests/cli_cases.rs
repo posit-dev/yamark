@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -67,6 +68,7 @@ fn cli_cases() {
         }
         command.envs(&case.env).args(split_args(&case.args));
         command.write_stdin(case.stdin);
+        command.env("NO_COLOR", "1");
         let assert = command.assert().code(case.status);
         let output = assert.get_output();
         assert_eq!(
@@ -338,6 +340,8 @@ fn flush(case: &mut Case, section: &str, body: &str) {
         "stdout-packets" => case.stdout = packet_stream(value),
         "stderr" => case.stderr = body.to_owned(),
         "status" => case.status = value.trim().parse().unwrap(),
+        "stdout-template" => case.stdout = render_output_template(value),
+        "stderr-template" => case.stderr = render_output_template(value),
         "git-fixture" => case.git_fixture = Some(serde_json::from_str(value).unwrap()),
         "git-status" => case.git_status = Some(body.to_owned()),
         "git-index" => case.git_index = Some(serde_json::from_str(value).unwrap()),
@@ -345,6 +349,24 @@ fn flush(case: &mut Case, section: &str, body: &str) {
         "" => {}
         other => panic!("unknown case section {other}"),
     }
+}
+
+fn render_output_template(json: &str) -> String {
+    let binary = assert_cmd::cargo::cargo_bin("yamark");
+    let name = binary.file_name().unwrap().to_str().unwrap();
+    let mut output = String::new();
+    for line in serde_json::from_str::<Vec<String>>(json).unwrap() {
+        let line = match line.strip_prefix("{{debug-only}}") {
+            Some(_) if !cfg!(debug_assertions) => continue,
+            Some(line) => line,
+            None => &line,
+        };
+        let line = line
+            .replace("{{exe}}", name)
+            .replace("{{sep}}", std::path::MAIN_SEPARATOR_STR);
+        writeln!(output, "{line}").unwrap();
+    }
+    output
 }
 
 fn split_args(input: &str) -> Vec<String> {

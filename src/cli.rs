@@ -79,7 +79,11 @@ enum Command {
         compact: bool,
         #[arg(long)]
         skip_embedded_formatters: bool,
-        #[arg(value_name = "PATHS")]
+        #[arg(
+            value_name = "PATHS",
+            required_unless_present_any = ["check", "diff", "stdin_file_path"],
+            help = "Files or directories to format in place. Use '.' for the current directory"
+        )]
         paths: Vec<PathBuf>,
     },
     #[command(about = "Convert JSON-family input from stdin to formatted YAML")]
@@ -132,7 +136,10 @@ pub fn run<I>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = OsString>,
 {
-    let args = args.into_iter().collect::<Vec<_>>();
+    let mut args = args.into_iter().collect::<Vec<_>>();
+    if matches!(args.as_slice(), [_, subcommand] if subcommand == "format") {
+        args.push(OsString::from("--help"));
+    }
     if let Some(path) = default_format_path(&args) {
         return run_format(
             false,
