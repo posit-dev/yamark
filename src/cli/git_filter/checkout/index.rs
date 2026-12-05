@@ -16,6 +16,7 @@ pub(super) struct IndexSnapshot {
     pub(super) version: IndexVersion,
     image: Option<(tempfile::TempDir, String)>,
     pub(super) entries: HashMap<PathBuf, Entry>,
+    config_spellings: HashMap<OsString, Vec<PathBuf>>,
     covered: HashMap<PathBuf, Coverage>,
 }
 
@@ -75,6 +76,7 @@ impl IndexSnapshot {
             version,
             image,
             entries: HashMap::new(),
+            config_spellings: HashMap::new(),
             covered: HashMap::new(),
         })
     }
@@ -88,14 +90,14 @@ impl IndexSnapshot {
         // fetch the remaining Markdown entries in this directory in one call.
         let coverage = match self.covered.get(dir) {
             None => {
-                specs.push(literal_glob(path)?);
+                specs.push(literal_glob(":(top,glob)", path)?);
                 for parent in dir.ancestors() {
-                    specs.push(literal_glob(&parent.join("yamark.toml"))?);
+                    specs.push(literal_glob(":(top,glob)", &parent.join("yamark.toml"))?);
                 }
                 Coverage::One(path.to_owned())
             }
             Some(Coverage::One(first)) if first != path => {
-                let mut prefix = literal_glob(dir)?;
+                let mut prefix = literal_glob(":(top,glob)", dir)?;
                 if !dir.as_os_str().is_empty() {
                     prefix.push("/");
                 }
@@ -111,6 +113,35 @@ impl IndexSnapshot {
         self.read_entries(repo, specs)?;
         self.covered.insert(dir.to_owned(), coverage);
         Ok(())
+    }
+
+    pub(super) fn config_spellings(&mut self, repo: &Path, candidate: &Path) -> Result<&[PathBuf]> {
+        // Git folds only ASCII. Keep the depth and ASCII components exact,
+        // then let the worktree identify aliases for the remaining components.
+        let mut spec = OsString::from(":(top,icase,glob)");
+        for part in candidate.parent().expect("config has a parent") {
+            if part.as_encoded_bytes().is_ascii() {
+                spec.push(literal_glob("", Path::new(part))?);
+            } else {
+                spec.push("*");
+            }
+            spec.push("/");
+        }
+        spec.push("\\yamark.toml");
+        if !self.config_spellings.contains_key(&spec) {
+            let Some(mut cmd) = self.diff(repo) else {
+                return Ok(&[]);
+            };
+            let names = checked_stdout(cmd.args(["--name-only", "--"]).arg(&spec).output())
+                .map_err(YamarkError::new)?;
+            let paths = names
+                .split(|&b| b == 0)
+                .filter(|name| !name.is_empty())
+                .filter_map(|name| native_path(name).ok().map(PathBuf::from))
+                .collect();
+            self.config_spellings.insert(spec.clone(), paths);
+        }
+        Ok(&self.config_spellings[&spec])
     }
 
     fn diff(&self, repo: &Path) -> Option<Command> {
@@ -154,7 +185,7 @@ impl IndexSnapshot {
 
     pub(super) fn link_entry(&mut self, repo: &Path, path: &Path) -> Result<Option<Entry>> {
         if !self.entries.contains_key(path) {
-            self.read_entries(repo, vec![literal_glob(path)?])?;
+            self.read_entries(repo, vec![literal_glob(":(top,glob)", path)?])?;
         }
         Ok(self.entries.get(path).cloned())
     }
@@ -200,11 +231,11 @@ impl IndexSnapshot {
 
 // Git recurses for a literal pathspec naming a directory. Escaping the first
 // byte of the basename forces wildmatch to match the complete index pathname.
-fn literal_glob(path: &Path) -> Result<OsString> {
+fn literal_glob(magic: &str, path: &Path) -> Result<OsString> {
     let name = git_path(path);
     let bytes = name.as_encoded_bytes();
     let basename = bytes.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1);
-    let mut spec = b":(top,glob)".to_vec();
+    let mut spec = magic.as_bytes().to_vec();
     for (i, &byte) in bytes.iter().enumerate() {
         if i == basename || matches!(byte, b'[' | b'*' | b'?' | b'\\') {
             spec.push(b'\\');

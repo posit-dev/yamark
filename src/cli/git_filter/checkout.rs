@@ -51,6 +51,50 @@ impl CheckoutPath<'_> {
 
 type ConfigEntry = Option<(PathBuf, Entry)>;
 
+impl IndexSnapshot {
+    fn tracks_local_config(&mut self, repo: &Path, root: &Path, candidate: &Path) -> Result<bool> {
+        if self.entries.contains_key(candidate) {
+            return Ok(true);
+        }
+        for tracked in self.config_spellings(repo, candidate)? {
+            if same_directory_entries(root, tracked, candidate)
+                .map_err(|err| YamarkError::new(err.to_string()).with_path(root.join(candidate)))?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+// Git supplied two case variants. They match only if each component names
+// the same directory entry, including when one spelling is a symlink.
+fn same_directory_entries(root: &Path, tracked: &Path, candidate: &Path) -> io::Result<bool> {
+    let mut parent = root.to_owned();
+    for (stored, local) in tracked.iter().zip(candidate) {
+        if stored != local {
+            match same_file::is_same_file(parent.join(stored), parent.join(local)) {
+                Ok(true) => {}
+                Ok(false) => return Ok(false),
+                Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
+                Err(err) => return Err(err),
+            }
+            let mut seen = false;
+            for entry in std::fs::read_dir(&parent)? {
+                let name = entry?.file_name();
+                if name == stored || name == local {
+                    if seen {
+                        return Ok(false);
+                    }
+                    seen = true;
+                }
+            }
+        }
+        parent.push(local);
+    }
+    Ok(true)
+}
+
 #[derive(Default)]
 pub(super) struct CheckoutConfigs {
     directories: HashMap<(String, PathBuf), ConfigEntry>,
@@ -174,14 +218,14 @@ impl CheckoutConfigs {
             };
             let local = root.join(&candidate);
             if local.is_file() {
-                let file = root.join(path);
+                let root = root.to_owned();
                 if needs_index {
                     self.refresh_index(repo, path)?;
                     needs_index = false;
                 }
-                let index = self.index.as_ref().expect("refreshed index");
-                if !index.entries.contains_key(&candidate) {
-                    return super::worktree_file_config(&file, &local);
+                let index = self.index.as_mut().expect("refreshed index");
+                if !index.tracks_local_config(repo, &root, &candidate)? {
+                    return super::worktree_file_config(&root.join(path), &local);
                 }
             }
         }
