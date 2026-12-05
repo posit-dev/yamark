@@ -1,23 +1,8 @@
 //! Git subprocess invocation and local configuration access.
 
 use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command as ProcessCommand;
-
-pub(super) fn run_git_with_paths(
-    repo_root: &Path,
-    prefix: &[&str],
-    paths: &[PathBuf],
-) -> Result<(), String> {
-    checked_stdout(
-        git_query(repo_root)
-            .arg("--literal-pathspecs")
-            .args(prefix)
-            .args(paths)
-            .output(),
-    )
-    .map(|_| ())
-}
 
 // Git exports its caller's pathspec flags to filters. Each internal query
 // defines its own path selection, independent of the outer Git command.

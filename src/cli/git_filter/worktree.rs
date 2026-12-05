@@ -1,6 +1,7 @@
 //! Install Git's working-tree conversion while retaining local file metadata.
 
 mod index;
+pub(super) use index::AdoptionStaging;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Seek, Write};
@@ -20,7 +21,7 @@ pub(super) enum InstallError {
     #[error("{0}")]
     IncompleteRollback(String),
     #[error("{0}. Staged changes were preserved.")]
-    IndexBusy(&'static str),
+    IndexBusy(String),
 }
 
 impl From<String> for InstallError {

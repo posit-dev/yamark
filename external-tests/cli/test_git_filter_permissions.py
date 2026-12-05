@@ -174,8 +174,12 @@ def test_join_refresh_keeps_staged_ids_and_flags(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(os.name != "posix", reason="Unix executable wrapper")
 @pytest.mark.parametrize("change", ["blob", "flag"])
-@pytest.mark.parametrize("action", ["adopt", "join"])
-def test_checkout_retains_concurrent_index_change(tmp_path: Path, change: str, action: str) -> None:
+@pytest.mark.parametrize(("action", "checkpoint"), [
+    ("adopt", "staging"), ("adopt", "refresh"), ("join", "refresh"),
+])
+def test_checkout_retains_concurrent_index_change(
+    tmp_path: Path, change: str, action: str, checkpoint: str
+) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     init_repo(repo)
@@ -187,14 +191,17 @@ def test_checkout_retains_concurrent_index_change(tmp_path: Path, change: str, a
     run_git(repo, "commit", "-qm", "fixture")
     oid = run_git(repo, "rev-parse", ":saved.txt").stdout.strip()
 
-    # Release a staged edit exactly after Git returns the selected entries.
+    # Release an independent staged edit after renormalization or after the private refresh reads its entries.
     program = tmp_path / "git"
     program.write_text(
         """#!/usr/bin/env python3
 import os, subprocess, sys
 
 git = os.environ['REAL_GIT']
-if 'ls-files' in sys.argv and '-v' in sys.argv:
+staging = 'add' in sys.argv and '--renormalize' in sys.argv
+refresh = os.environ.get('GIT_INDEX_FILE') and 'ls-files' in sys.argv and '-v' in sys.argv and '--' not in sys.argv
+checkpoint = os.environ['CHECKPOINT']
+if (checkpoint == 'staging' and staging) or (checkpoint == 'refresh' and refresh):
     result = subprocess.run([git, *sys.argv[1:]], capture_output=True, check=True)
     env = dict(os.environ)
     env.pop('GIT_INDEX_FILE', None)
@@ -213,11 +220,11 @@ else:
         [os.environ["YAMARK_BIN"], "git-filter", action],
         cwd=repo, capture_output=True, text=True,
         env={**os.environ, "REAL_GIT": real_git, "TEST_REPO": str(repo),
-             "SAVED_OID": oid, "STAGED_CHANGE": change,
+             "SAVED_OID": oid, "STAGED_CHANGE": change, "CHECKPOINT": checkpoint,
              "PATH": os.pathsep.join([str(tmp_path), os.environ["PATH"]])},
     )
     assert proc.returncode == 1
-    assert "index changed during refresh" in proc.stderr
+    assert f"index changed during {checkpoint}" in proc.stderr
     if change == "blob":
         assert run_git(repo, "rev-parse", ":doc.md").stdout.strip() == oid
     else:

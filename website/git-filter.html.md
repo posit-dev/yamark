@@ -91,6 +91,8 @@ the path so you can separate the links before trying again. If another Git
 operation changes or locks the index during the final refresh, adoption
 leaves the staged changes available for review.
 
+Adoption prepares its index updates in a private copy. These updates skip `post-index-change` hooks. If adoption fails, rollback preserves independently staged edits and reports any working files it could not restore.
+
 Use `--markdown-wrap-at-column <n>` to change the working-tree wrap width. Pass
 paths to adopt only specific Markdown files:
 

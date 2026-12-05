@@ -5,7 +5,8 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::SystemTime;
 
 use super::{InstallError, driver, process};
@@ -14,8 +15,16 @@ pub(super) fn refresh(repo_root: &Path, changed: &[&Path]) -> Result<(), Install
     if changed.is_empty() {
         return Ok(());
     }
-    // Do both Git updates on a private copy. Only publish the completed
-    // stat refresh if the actual index still contains the input we used.
+    edit_index(repo_root, "refresh", |git| refresh_files(changed, git))
+}
+
+/// Publish an edit to the private index only if the live index still
+/// matches the exact snapshot used to select the entries.
+fn edit_index(
+    repo_root: &Path,
+    operation: &'static str,
+    edit: impl FnOnce(&dyn Fn() -> Command) -> Result<bool, InstallError>,
+) -> Result<(), InstallError> {
     let path = process::git_stdout_bytes(repo_root, ["rev-parse", "--git-path", "index"])?;
     let index = repo_root.join(
         driver::native_path(path.strip_suffix(b"\n").unwrap_or(&path))
@@ -28,11 +37,11 @@ pub(super) fn refresh(repo_root: &Path, changed: &[&Path]) -> Result<(), Install
     input.read_to_end(&mut original)?;
     drop(input);
     let private_index = scratch.path().join("index");
-    let refreshed = refresh_private(repo_root, changed, &private_index, &original, timestamp);
+    let edited = edit_private(repo_root, &private_index, &original, timestamp, edit);
     // A concurrently staged edit can make --refresh fail against our older
     // copy. Check the live index before allowing adoption to roll back.
-    let mut lock = lock_unchanged_index(&index, &original)?;
-    if refreshed? {
+    let mut lock = lock_unchanged_index(&index, &original, operation)?;
+    if edited? {
         io::copy(&mut fs::File::open(&private_index)?, lock.as_file_mut())?;
         lock.as_file()
             .set_permissions(fs::metadata(&index)?.permissions())?;
@@ -43,12 +52,12 @@ pub(super) fn refresh(repo_root: &Path, changed: &[&Path]) -> Result<(), Install
     Ok(())
 }
 
-fn refresh_private(
+fn edit_private(
     repo_root: &Path,
-    changed: &[&Path],
     private_index: &Path,
     original: &[u8],
     timestamp: SystemTime,
+    edit: impl FnOnce(&dyn Fn() -> Command) -> Result<bool, InstallError>,
 ) -> Result<bool, InstallError> {
     let mut copy = fs::File::create(private_index)?;
     copy.write_all(original)?;
@@ -76,9 +85,14 @@ fn refresh_private(
         let mut git = process::git_query(repo_root);
         git.env("GIT_INDEX_FILE", private_index)
             .env("YAMARK_DISABLE_INDEX_HOOK", "false")
-            .args(&overrides);
+            .args(&overrides)
+            .arg("--literal-pathspecs");
         git
     };
+    edit(&git)
+}
+
+fn refresh_files(changed: &[&Path], git: &dyn Fn() -> Command) -> Result<bool, InstallError> {
     // With an old, nonzero cached size, Git may report CRLF files as modified
     // without comparing their clean blobs. Reuse the staged mode and object ID
     // to clear the stat data for changed ordinary entries. Leave skip-worktree
@@ -117,6 +131,7 @@ fn refresh_private(
 fn lock_unchanged_index(
     index: &Path,
     original: &[u8],
+    operation: &'static str,
 ) -> Result<tempfile::NamedTempFile, InstallError> {
     let mut name = index.file_name().expect("index has a filename").to_owned();
     name.push(".lock");
@@ -126,13 +141,79 @@ fn lock_unchanged_index(
         .tempfile_in(index.parent().expect("index has a parent directory"))
         .map_err(|err| {
             if err.kind() == io::ErrorKind::AlreadyExists {
-                InstallError::IndexBusy("index is locked during refresh")
+                InstallError::IndexBusy(format!("index is locked during {operation}"))
             } else {
                 err.into()
             }
         })?;
     if fs::read(index)? != original {
-        return Err(InstallError::IndexBusy("index changed during refresh"));
+        return Err(InstallError::IndexBusy(format!(
+            "index changed during {operation}"
+        )));
     }
     Ok(lock)
+}
+
+#[derive(Default)]
+pub(in crate::cli::git_filter) struct AdoptionStaging {
+    entries: HashSet<Vec<u8>>,
+}
+
+impl AdoptionStaging {
+    pub(in crate::cli::git_filter) fn stage(
+        &mut self,
+        repo: &Path,
+        args: &[&str],
+        paths: &[PathBuf],
+    ) -> Result<(), String> {
+        let mut records = Vec::new();
+        edit_index(repo, "staging", |git| {
+            process::checked_stdout(git().arg("add").args(args).arg("--").args(paths).output())?;
+            records = process::checked_stdout(
+                git()
+                    .args(["ls-files", "-v", "--stage", "-z", "--"])
+                    .args(paths)
+                    .output(),
+            )?;
+            Ok(true)
+        })
+        .map_err(|err| err.to_string())?;
+        // Only a successful publication gives adoption ownership of these entries.
+        self.entries.extend(
+            records
+                .split(|&b| b == 0)
+                .filter(|entry| !entry.is_empty())
+                .map(<[u8]>::to_vec),
+        );
+        Ok(())
+    }
+
+    pub(in crate::cli::git_filter) fn rollback(&self, repo: &Path) -> Result<(), InstallError> {
+        if self.entries.is_empty() {
+            return Ok(());
+        }
+        edit_index(repo, "rollback", |git| {
+            let records =
+                process::checked_stdout(git().args(["ls-files", "-v", "--stage", "-z"]).output())?;
+            let mut paths = Vec::new();
+            for entry in records
+                .split(|&b| b == 0)
+                .filter(|entry| self.entries.contains(*entry))
+            {
+                // Compare the whole record, including mode, object ID and index flags.
+                let (name, _) = process::entry_fields(&entry[2..]).map_err(str::to_owned)?;
+                paths.push(driver::native_path(name)?);
+            }
+            if paths.is_empty() {
+                return Ok(false);
+            }
+            process::checked_stdout(
+                git()
+                    .args(["reset", "-q", "HEAD", "--"])
+                    .args(paths)
+                    .output(),
+            )?;
+            Ok(true)
+        })
+    }
 }
