@@ -99,53 +99,38 @@ def test_checkout_preserves_local_file_access(tmp_path: Path, action: str) -> No
     assert run_git(repo, "diff", "--name-only").stdout == ""
 
 
-def test_join_preserves_hard_links(tmp_path: Path) -> None:
+@pytest.mark.parametrize("action", ["adopt", "join"])
+def test_failed_install_preserves_hard_links_and_original_bytes(tmp_path: Path, action: str) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     init_repo(repo)
-    (repo / ".gitattributes").write_text("*.md filter=yamark-md\n")
-    path = repo / "doc.md"
-    original = b"First sentence.\nSecond sentence?\n"
-    path.write_bytes(original)
-    alias = tmp_path / "alias"
-    os.link(path, alias)
-    run_git(repo, "add", ".")
-    run_git(repo, "commit", "-qm", "fixture")
-    proc = subprocess.run(
-        [os.environ["YAMARK_BIN"], "git-filter", "join"],
-        cwd=repo, capture_output=True, text=True,
-    )
-    assert proc.returncode == 1
-    assert "cannot rewrite a file with multiple hard links" in proc.stderr
-    assert alias.samefile(path)
-    assert alias.read_bytes() == original
-
-
-@pytest.mark.skipif(os.name != "posix", reason="Unix file access modes")
-def test_failed_adoption_restores_local_bytes_and_access(tmp_path: Path) -> None:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    init_repo(repo)
+    if action == "join":
+        (repo / ".gitattributes").write_text("*.md filter=yamark-md\n")
     original = b"First sentence.\nSecond sentence?\n"
     first = repo / "a.md"
     linked = repo / "z.md"
     for path in (first, linked):
         path.write_bytes(original)
-        path.chmod(0o600)
+        if os.name == "posix":
+            path.chmod(0o600)
     alias = tmp_path / "z-alias"
     os.link(linked, alias)
-    run_git(repo, "add", ".")
+    run_git(repo, "add", "-f", "--", ".")
     run_git(repo, "commit", "-qm", "fixture")
 
     proc = subprocess.run(
-        [os.environ["YAMARK_BIN"], "git-filter", "adopt"],
-        cwd=repo, capture_output=True, text=True, umask=0o022,
+        [os.environ["YAMARK_BIN"], "git-filter", action],
+        cwd=repo, capture_output=True, text=True, umask=0o022 if os.name == "posix" else -1,
     )
     assert proc.returncode == 1
-    assert "Rolled back" in proc.stderr
+    assert "cannot rewrite a file with multiple hard links" in proc.stderr
+    if action == "adopt":
+        assert "Rolled back" in proc.stderr
     assert first.read_bytes() == original
-    assert first.stat().st_mode & 0o777 == 0o600
+    if os.name == "posix":
+        assert first.stat().st_mode & 0o777 == 0o600
     assert alias.samefile(linked)
+    assert alias.read_bytes() == original
     assert run_git(repo, "status", "--porcelain").stdout == ""
 
 

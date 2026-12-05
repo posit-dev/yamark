@@ -3,7 +3,7 @@
   "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
   "files": {
     ".gitignore": "!/*.md\n!/yamark.toml\n",
-    "yamark.toml": "[format]\nexclude = ['[[:digit:]]-report.md', 'range[0-9].md', 'page[[:]*.md']\n",
+    "yamark.toml": "[format]\nexclude = ['[[:digit:]]*.md', 'range[0-9].md', 'page[[:]*.md']\n",
     "1-report.md": "#   Keep\n",
     "a-report.md": "#   Format\n",
     "range5.md": "#   Keep\n",
