@@ -187,7 +187,7 @@ fn an_unmerged_config_preserves_utf16_on_checkout_from_the_index() {
     let original = [0xff, 0xfe, b'#', 0, b' ', 0, b'1', 0, b'\n', 0];
     fs::write(root.join("doc.md"), original).unwrap();
     fs::write(root.join("yamark.toml"), "[format]\nexclude = ['doc.md']\n").unwrap();
-    git(&["add", "."]);
+    git(&["add", "-f", "--", "doc.md", "yamark.toml"]);
     let oid = String::from_utf8(git(&["rev-parse", ":yamark.toml"])).unwrap();
     git(&["update-index", "--force-remove", "yamark.toml"]);
     // An add/add conflict has no stage zero for the config. Both stages
