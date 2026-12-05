@@ -1,0 +1,39 @@
+-- git-fixture
+{
+  "config": {
+    "core.hooksPath": ".git/no-hooks"
+  },
+  "files": {
+    ".gitignore": "!/yamark.toml\n",
+    "yamark.toml": "[format]\nmarkdown_horizontal_rule = '***'\n"
+  },
+  "git-after-commit": [
+    [
+      "init",
+      "-q",
+      "--separate-git-dir=metadata"
+    ]
+  ],
+  "setup-filter": true
+}
+-- unlink
+.git
+-- args
+git-filter process
+-- env
+{
+  "GIT_CONFIG_GLOBAL": "metadata/config"
+}
+-- stdin-packets
+[
+  "git-filter-client\n", "version=2\n", null, "capability=clean\n", null,
+  "command=clean\n", "pathname=doc.md\n", null, "---\n", null
+]
+-- stdout-packets
+[
+  "git-filter-server\n", "version=2\n", null, "capability=clean\n", null,
+  "status=success\n", null, "***\n", null, null
+]
+-- stderr
+-- status
+0

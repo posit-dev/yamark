@@ -9,7 +9,7 @@ use std::process::Command;
 use std::{fs, io};
 
 use super::driver::{native_path, run_with_input};
-use super::process::{entry_fields, git_stdout, git_stdout_bytes};
+use super::process::{Repository, entry_fields, git_stdout, git_stdout_bytes};
 use crate::config::Config;
 use crate::diagnostic::{Result, YamarkError};
 
@@ -139,7 +139,7 @@ pub(super) struct CheckoutConfigs {
     directories: HashMap<(String, PathBuf), ConfigEntry>,
     settings: HashMap<(String, PathBuf), Option<Config>>,
     defaults: Config,
-    worktree: OnceCell<Option<PathBuf>>,
+    repository: OnceCell<Repository>,
     index_path: Option<PathBuf>,
     index: Option<IndexSnapshot>,
     delayed_full_worktree: Option<bool>,
@@ -148,12 +148,16 @@ pub(super) struct CheckoutConfigs {
 impl CheckoutConfigs {
     // Keep running Git from the caller's directory: GIT_DIR, GIT_WORK_TREE
     // and GIT_INDEX_FILE may be relative to it. Only file reads use this root.
-    fn worktree(&self, repo: &Path) -> Result<Option<&Path>> {
-        if let Some(root) = self.worktree.get() {
-            return Ok(root.as_deref());
+    fn repository(&self, repo: &Path) -> Result<&Repository> {
+        if let Some(found) = self.repository.get() {
+            return Ok(found);
         }
-        let root = super::process::worktree_root(repo).map_err(YamarkError::new)?;
-        Ok(self.worktree.get_or_init(|| root).as_deref())
+        let found = super::process::discover_repository(repo).map_err(YamarkError::new)?;
+        Ok(self.repository.get_or_init(|| found))
+    }
+
+    fn worktree(&self, repo: &Path) -> Result<Option<&Path>> {
+        Ok(self.repository(repo)?.root())
     }
 
     fn index_snapshot(&mut self, repo: &Path) -> Result<&mut IndexSnapshot> {
@@ -191,10 +195,14 @@ impl CheckoutConfigs {
     }
 
     pub(super) fn for_clean(&mut self, repo: &Path, path: &Path) -> Result<Option<Config>> {
-        let Some(root) = self.worktree(repo)?.map(Path::to_owned) else {
-            return Ok(Some(Config::default()));
-        };
-        self.worktree_config(repo, &root.join(path), Some(&root))
+        match self.repository(repo)? {
+            Repository::Bare => Ok(Some(Config::default())),
+            Repository::Outside => self.worktree_config(repo, &repo.join(path), None),
+            Repository::Worktree(root) => {
+                let root = root.clone();
+                self.worktree_config(repo, &root.join(path), Some(&root))
+            }
+        }
     }
 
     pub(super) fn worktree_config(

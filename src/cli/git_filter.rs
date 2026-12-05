@@ -246,18 +246,24 @@ fn direct_worktree_config(
     // A virtual file may exist only on stdin. A directory link may enter a
     // different checkout. Keep the written owner's boundary while respecting
     // nested repositories that are still inside it.
-    let probe = |dir: &Path| process::worktree_root(dir).ok().flatten();
+    let probe = |dir: &Path| {
+        process::discover_repository(dir)
+            .map(|found| found.root().map(Path::to_owned))
+            .map_err(crate::diagnostic::YamarkError::new)
+    };
     let mut root = path
         .ancestors()
         .skip(1)
         .find(|dir| dir.is_dir())
-        .and_then(probe);
+        .map(probe)
+        .transpose()?
+        .flatten();
     for dir in path.ancestors().skip(1) {
         if root.as_ref().is_some_and(|root| path.starts_with(root)) {
             break;
         }
         if dir.is_symlink()
-            && let Some(owner) = dir.parent().and_then(probe)
+            && let Some(owner) = dir.parent().map(probe).transpose()?.flatten()
             && root
                 .as_ref()
                 .is_none_or(|target| !target.starts_with(&owner))

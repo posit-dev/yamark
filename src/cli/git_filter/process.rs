@@ -25,13 +25,45 @@ pub(super) fn git_stdout_bytes(
     checked_stdout(git_query(repo_root).args(args).output())
 }
 
-pub(super) fn worktree_root(dir: &Path) -> Result<Option<PathBuf>, String> {
-    let up = git_stdout_bytes(dir, ["rev-parse", "--show-cdup"])?;
+pub(super) enum Repository {
+    Worktree(PathBuf),
+    Bare,
+    Outside,
+}
+
+impl Repository {
+    pub(super) fn root(&self) -> Option<&Path> {
+        match self {
+            Self::Worktree(root) => Some(root),
+            Self::Outside | Self::Bare => None,
+        }
+    }
+}
+
+pub(super) fn discover_repository(dir: &Path) -> Result<Repository, String> {
+    let output = git_query(dir)
+        .args(["rev-parse", "--show-cdup"])
+        .env("LC_ALL", "C")
+        .output()
+        .map_err(|err| err.to_string())?;
+    if !output.status.success() {
+        // rev-parse also exits 128 for errors such as an invalid explicit GIT_DIR.
+        if output
+            .stderr
+            .starts_with(b"fatal: not a git repository (or any ")
+            && std::env::var_os("GIT_DIR").is_none()
+        {
+            return Ok(Repository::Outside);
+        }
+        return Err(format_git_error("git", output));
+    }
+    let up = output.stdout;
     // Git emits no record for a bare repo, an empty line at the root,
     // and an absolute path when invoked from outside the worktree.
     up.strip_suffix(b"\n")
         .map(|up| dir.join(super::driver::native_path(up)?).canonicalize())
         .transpose()
+        .map(|root| root.map_or(Repository::Bare, Repository::Worktree))
         .map_err(|err| err.to_string())
 }
 
