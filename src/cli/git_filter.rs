@@ -718,18 +718,8 @@ fn tracked_yamark_filter_paths(
 ) -> Result<Vec<PathBuf>, String> {
     // NUL records contain native filename bytes, not UTF-8 text or Git's
     // presentation quoting. Each check-attr response is path, name, then value.
-    let mut attr = process::git_query(repo_root);
-    attr.arg("check-attr");
-    let legacy_index;
     let tracked = match source {
         BlobSource::Tree(tree) => {
-            if process::supports_tree_attributes(repo_root)? {
-                attr.arg(format!("--source={tree}"));
-            } else {
-                legacy_index = process::TreeIndex::read_tree(repo_root, tree)?;
-                attr = legacy_index.git(repo_root);
-                attr.args(["check-attr", "--cached"]);
-            }
             process::git_stdout_bytes(repo_root, ["ls-tree", "-rz", "--full-tree", tree])?
         }
         BlobSource::Index => process::git_stdout_bytes(repo_root, ["ls-files", "--stage", "-z"])?,
@@ -755,9 +745,7 @@ fn tracked_yamark_filter_paths(
             names.push(0);
         }
     }
-    attr.args(["-z", "--stdin", "filter"])
-        .stderr(std::process::Stdio::piped());
-    let output = process::checked_stdout(driver::run_with_input(&mut attr, &names))?;
+    let output = process::filter_attributes(repo_root, source, &names)?;
     let mut fields = output.split(|&byte| byte == 0);
     let mut paths = Vec::new();
     while let Some(name) = fields.next().filter(|name| !name.is_empty()) {

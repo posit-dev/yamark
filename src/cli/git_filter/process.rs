@@ -58,51 +58,46 @@ pub(super) fn private_tempdir() -> std::io::Result<tempfile::TempDir> {
     tempfile::tempdir()
 }
 
-/// Git 2.40 introduced `check-attr --source`. Query the command's advertised
-/// options so vendor builds with backported support can use the read-only path.
-pub(super) fn supports_tree_attributes(repo: &Path) -> Result<bool, String> {
-    // Older Git prints short usage on stderr and exits with status 129.
-    let help = git_query(repo)
-        .args(["check-attr", "-h"])
-        .output()
-        .map_err(|err| format!("failed to run git: {err}"))?;
-    if !help.status.success() && help.status.code() != Some(129) {
-        return Err(format_git_error("git check-attr", help));
-    }
-    Ok([help.stdout, help.stderr]
-        .iter()
-        .any(|text| String::from_utf8_lossy(text).contains("--source")))
-}
-
-/// Older Git reads committed attributes from a private index containing the
-/// tree's entries. These releases discover hooks in the hooks directory.
-pub(super) struct TreeIndex(tempfile::TempDir);
-
-impl TreeIndex {
-    pub(super) fn read_tree(repo: &Path, tree: &str) -> Result<Self, String> {
-        let index = Self(
-            private_tempdir()
-                .map_err(|err| format!("failed to create temporary index directory: {err}"))?,
-        );
-        // Loading a private index is not a change to the user's index.
-        let mut hooks_path = OsString::from("core.hooksPath=");
-        hooks_path.push(index.0.path());
-        checked_stdout(
-            index
-                .git(repo)
-                .arg("-c")
-                .arg(hooks_path)
-                .args(["read-tree", tree])
-                .output(),
-        )?;
-        Ok(index)
+/// Read attributes directly from the commit when Git supports --source (2.40+).
+pub(super) fn filter_attributes(
+    repo: &Path,
+    source: super::BlobSource<'_>,
+    names: &[u8],
+) -> Result<Vec<u8>, String> {
+    let lookup = |git: &mut ProcessCommand| {
+        git.args(["-z", "--stdin", "filter"])
+            .stderr(std::process::Stdio::piped());
+        super::driver::run_with_input(git, names)
+    };
+    let mut git = git_query(repo);
+    git.arg("check-attr");
+    let super::BlobSource::Tree(tree) = source else {
+        return checked_stdout(lookup(&mut git));
+    };
+    let output = lookup(git.arg(format!("--source={tree}")));
+    if !matches!(&output, Ok(out) if out.status.code() == Some(129)) {
+        return checked_stdout(output);
     }
 
-    pub(super) fn git(&self, repo: &Path) -> ProcessCommand {
-        let mut command = git_query(repo);
-        command.env("GIT_INDEX_FILE", self.0.path().join("index"));
-        command
-    }
+    // Older Git rejects the option with a usage error. Read its attributes
+    // from a private index without running repository hooks.
+    let scratch = private_tempdir().map_err(|err| err.to_string())?;
+    let index = scratch.path().join("index");
+    let mut hooks = OsString::from("core.hooksPath=");
+    hooks.push(scratch.path());
+    checked_stdout(
+        git_query(repo)
+            .env("GIT_INDEX_FILE", &index)
+            .arg("-c")
+            .arg(hooks)
+            .args(["read-tree", tree])
+            .output(),
+    )?;
+    checked_stdout(lookup(
+        git_query(repo)
+            .env("GIT_INDEX_FILE", index)
+            .args(["check-attr", "--cached"]),
+    ))
 }
 
 // ls-tree and ls-files --stage emit three ASCII fields, a tab, and the raw path.

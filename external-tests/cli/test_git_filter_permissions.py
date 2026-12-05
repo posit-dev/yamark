@@ -38,7 +38,7 @@ import os, sys
 from pathlib import Path
 
 # Git before 2.40 reads committed attributes from a private index.
-if 'check-attr' in sys.argv and '-h' in sys.argv:
+if 'check-attr' in sys.argv and any(arg.startswith('--source=') for arg in sys.argv):
     print('usage: git check-attr [--cached] [--stdin]', file=sys.stderr)
     sys.exit(129)
 if 'read-tree' in sys.argv and 'GIT_INDEX_FILE' in os.environ:
