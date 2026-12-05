@@ -8,13 +8,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::super::driver::native_path;
-use super::super::process::{checked_stdout, git_query, git_stdout, private_tempdir};
+use super::super::process::{checked_stdout, git_query, git_stdout, git_stdout_bytes};
 use super::{Entry, git_path};
 use crate::diagnostic::{Result, YamarkError};
 
 pub(super) struct IndexSnapshot {
     pub(super) version: IndexVersion,
-    image: Option<(tempfile::TempDir, String)>,
+    image: Option<(tempfile::NamedTempFile, String)>,
     pub(super) entries: HashMap<PathBuf, Entry>,
     config_spellings: HashMap<OsString, Vec<PathBuf>>,
     covered: HashMap<PathBuf, Coverage>,
@@ -57,14 +57,29 @@ impl IndexVersion {
 }
 
 impl IndexSnapshot {
-    pub(super) fn load(repo: &Path, version: IndexVersion, file: Option<File>) -> Result<Self> {
+    pub(super) fn load(
+        repo: &Path,
+        root: Option<&Path>,
+        version: IndexVersion,
+        file: Option<File>,
+    ) -> Result<Self> {
         let image = if let Some(mut file) = file {
             // Git replaces the index atomically. Query the image whose checksum we read.
-            let scratch = private_tempdir().map_err(|err| YamarkError::new(err.to_string()))?;
+            // Git may scan untracked paths while the clean filter still holds this image.
+            let mut dir = std::env::temp_dir()
+                .canonicalize()
+                .map_err(|err| YamarkError::new(err.to_string()))?;
+            if root.is_some_and(|root| dir.starts_with(root)) {
+                let git_dir = git_stdout_bytes(repo, ["rev-parse", "--absolute-git-dir"])
+                    .map_err(YamarkError::new)?;
+                dir = native_path(git_dir.strip_suffix(b"\n").unwrap_or(&git_dir))
+                    .map_err(|err| YamarkError::new(err.to_string()))?
+                    .into();
+            }
+            let mut scratch = tempfile::NamedTempFile::new_in(dir)
+                .map_err(|err| YamarkError::new(err.to_string()))?;
             file.rewind()
-                .and_then(|()| {
-                    io::copy(&mut file, &mut File::create(scratch.path().join("index"))?)
-                })
+                .and_then(|()| io::copy(&mut file, &mut scratch))
                 .map_err(|err| YamarkError::new(err.to_string()))?;
             let empty_tree = git_stdout(repo, ["hash-object", "-t", "tree", "--stdin"])
                 .map_err(YamarkError::new)?;
@@ -146,11 +161,11 @@ impl IndexSnapshot {
     }
 
     fn diff(&self, repo: &Path) -> Option<Command> {
-        let (dir, empty_tree) = self.image.as_ref()?;
+        let (image, empty_tree) = self.image.as_ref()?;
         let mut cmd = git_query(repo);
         // Against the empty tree every staged entry is added or unresolved.
         // Intent-to-add entries are absent from this comparison.
-        cmd.env("GIT_INDEX_FILE", dir.path().join("index")).args([
+        cmd.env("GIT_INDEX_FILE", image.path()).args([
             "diff-index",
             "--cached",
             "--raw",

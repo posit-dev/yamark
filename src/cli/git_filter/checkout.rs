@@ -140,7 +140,12 @@ impl CheckoutConfigs {
             .as_ref()
             .is_none_or(|index| index.version != version)
         {
-            self.index = Some(IndexSnapshot::load(repo, version, file)?);
+            self.index = Some(IndexSnapshot::load(
+                repo,
+                self.worktree(repo)?,
+                version,
+                file,
+            )?);
             self.directories.retain(|(tree, _), _| !tree.is_empty());
             self.settings.retain(|(tree, _), _| !tree.is_empty());
         }
