@@ -365,10 +365,14 @@ impl ConfigSource<'_> {
                 let path = root.join(file);
                 match fs::read(&path) {
                     Ok(bytes) => Ok(Some(bytes)),
-                    // Git can remove the old link target before replacing yamark.toml.
+                    // During checkout the old target can disappear, become a
+                    // directory, or sit under a path that is now a file.
                     Err(err)
-                        if err.kind() == io::ErrorKind::NotFound
-                            && matches!(mode, FilterMode::Smudge(_)) =>
+                        if matches!(mode, FilterMode::Smudge(_))
+                            && (matches!(
+                                err.kind(),
+                                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                            ) || path.is_dir()) =>
                     {
                         Ok(None)
                     }

@@ -1,6 +1,11 @@
 -- git-fixture
 {
-  "config": {"core.hooksPath": ".git/no-hooks", "core.autocrlf": "false", "core.symlinks": "false"},
+  "config": {
+    "core.hooksPath": ".git/no-hooks",
+    "core.autocrlf": "false",
+    "core.symlinks": "false",
+    "alias.link-config": "!f() { printf %s \"$1\" >yamark.toml && git update-index --cacheinfo 120000 $(git hash-object -w yamark.toml) yamark.toml; }; f"
+  },
   "files": {
     ".gitignore": "!/.gitattributes\n!/*.toml\n!/*.md\n!/incoming-doc\n",
     ".gitattributes": "*.md filter=yamark-md -text\n",
@@ -11,14 +16,22 @@
     "z-wrap.md": "First sentence.\nSecond sentence.\n"
   },
   "git-after-commit": [
-    ["-c", "alias.link=!printf settings.toml >yamark.toml && git update-index --cacheinfo 120000 $(git hash-object -w yamark.toml) yamark.toml && printf '# Outgoing\\n' >z.md && cp z.md z-wrap.md && git add -f -- z.md z-wrap.md", "link"],
+    ["link-config", "settings.toml"],
+    ["-c", "alias.docs=!printf '# Outgoing\\n' >z.md && cp z.md z-wrap.md && git add -f -- z.md z-wrap.md", "docs"],
     ["commit", "-qm", "Use a config link"],
     ["mv", "settings.toml", "renamed.toml"],
     ["mv", "incoming-doc", "doc.md"],
-    ["-c", "alias.retarget=!printf renamed.toml >yamark.toml && git update-index --cacheinfo 120000 $(git hash-object -w yamark.toml) yamark.toml", "retarget"],
+    ["link-config", "renamed.toml"],
     ["commit", "-qm", "Rename settings"],
     ["update-ref", "refs/fixtures/renamed-target", "HEAD"],
-    ["switch", "-q", "--detach", "HEAD^"]
+    ["mv", "renamed.toml", "temporary-settings"],
+    ["-c", "alias.makedir=!mkdir renamed.toml", "makedir"],
+    ["mv", "temporary-settings", "renamed.toml/config.toml"],
+    ["mv", "doc.md", "story.md"],
+    ["link-config", "renamed.toml/config.toml"],
+    ["commit", "-qm", "Move settings into a directory"],
+    ["update-ref", "refs/fixtures/directory-target", "HEAD"],
+    ["switch", "-q", "--detach", "HEAD~2"]
   ]
 }
 -- args
@@ -61,6 +74,17 @@ switch -q --discard-changes --detach refs/fixtures/renamed-target
 -- stderr
 -- git-worktree
 {"yamark.toml": "renamed.toml", "doc.md": "First sentence.\nSecond sentence.\n"}
+-- git-status
+-- status
+0
+-- next
+-- git-args
+switch -q --discard-changes --detach refs/fixtures/directory-target
+-- stdin
+-- stdout
+-- stderr
+-- git-worktree
+{"yamark.toml": "renamed.toml/config.toml", "story.md": "First sentence.\nSecond sentence.\n"}
 -- git-status
 -- status
 0
