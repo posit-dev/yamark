@@ -5,7 +5,7 @@
   "files": {
     ".gitignore": "!/work/\n!/work/docs/\n!/work/docs/input.md\n",
     "yamark.toml": "",
-    "work/.ignore": "!/docs/\n!/docs/input.md\n",
+    "work/.ignore": "/.ignore\n!/docs/\n!/docs/input.md\n",
     "work/docs/input.md": "#   Title\n"
   }
 }
