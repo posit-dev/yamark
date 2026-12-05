@@ -83,6 +83,7 @@ impl IndexSnapshot {
 pub(super) struct CheckoutPath<'a> {
     config: &'a Config,
     relative: &'a Path,
+    tracked_dir: Option<&'a Path>,
 }
 
 impl CheckoutPath<'_> {
@@ -139,14 +140,61 @@ impl CheckoutConfigs {
         path: &'a Path,
         blob: Option<&[u8]>,
     ) -> Result<Option<CheckoutPath<'a>>> {
-        let Some(blob) = blob else { return Ok(None) };
-        self.refresh_index(repo)?;
-        let index = self.index.as_ref().expect("refreshed index");
-        if matches!(index.entries.get(path), Some(Entry::File(oid)) if oid.as_bytes() == blob) {
+        if let Some(blob) = blob
+            && self.staged_blob_matches(repo, path, blob)?
+        {
             self.for_selected_source(repo, "", path)
         } else {
             Ok(None)
         }
+    }
+
+    pub(super) fn staged_blob_matches(
+        &mut self,
+        repo: &Path,
+        path: &Path,
+        blob: &[u8],
+    ) -> Result<bool> {
+        self.refresh_index(repo)?;
+        let index = self.index.as_ref().expect("refreshed index");
+        Ok(matches!(index.entries.get(path), Some(Entry::File(oid)) if oid.as_bytes() == blob))
+    }
+
+    pub(super) fn for_smudge(
+        &mut self,
+        repo: &Path,
+        tree: &str,
+        path: &Path,
+        blob: Option<&[u8]>,
+    ) -> Result<Option<Config>> {
+        let snapshot = if tree.is_empty() {
+            self.for_staged_blob(repo, path, blob)?
+        } else {
+            self.for_path(repo, tree, path)?
+        };
+        let Some(snapshot) = snapshot else {
+            return Ok(None);
+        };
+        let tracked_dir = snapshot.tracked_dir.map(Path::to_owned);
+        let settings = snapshot.included();
+        // Personal configurations can live outside Git. A tracked config in
+        // the old worktree must never masquerade as a local override.
+        for dir in path
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| Some(*dir) != tracked_dir.as_deref())
+        {
+            let candidate = dir.join("yamark.toml");
+            let local = repo.join(&candidate);
+            if local.is_file() {
+                self.refresh_index(repo)?;
+                let index = self.index.as_ref().expect("refreshed index");
+                if !index.entries.contains_key(&candidate) {
+                    return super::worktree_file_config(&repo.join(path), &local);
+                }
+            }
+        }
+        Ok(settings)
     }
 
     pub(super) fn for_path<'a>(
@@ -189,9 +237,15 @@ impl CheckoutConfigs {
                 self.index.as_ref(),
             )?),
         };
-        Ok(base.as_ref().map(|(dir, config)| CheckoutPath {
-            relative: path.strip_prefix(dir).expect("config is an ancestor"),
-            config,
+        Ok(base.as_ref().map(|(config_path, config)| {
+            let tracked_dir = config_path.parent();
+            CheckoutPath {
+                relative: path
+                    .strip_prefix(tracked_dir.unwrap_or(Path::new("")))
+                    .expect("config is an ancestor"),
+                config,
+                tracked_dir,
+            }
         }))
     }
 }
@@ -228,8 +282,7 @@ fn config_for_directory(
         YamarkError::new(format!("invalid config encoding: {err}")).with_path(&config_path)
     })?;
     let config = Config::from_toml_str(input).map_err(|err| err.with_path(&config_path))?;
-    let dir = config_path.parent().expect("a config has a parent");
-    Ok(Some((dir.to_owned(), config)))
+    Ok(Some((config_path, config)))
 }
 
 fn nearest_tree_entry(

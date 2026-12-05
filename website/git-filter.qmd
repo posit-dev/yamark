@@ -31,17 +31,9 @@ output to keep storage diffs small.
 
 Yamark's clean and smudge commands and its round-trip checks skip external embedded formatters. Checkout applies the revision's formatting settings even before its tools are available. To format embedded code with those tools, run `yamark format <path>` in a trusted checkout. Git still runs custom clean or smudge commands you configure in your local Git settings.
 
-During checkout, Git 2.27 and later can send the incoming tree to the process
-filter. Yamark looks up the nearest tracked `yamark.toml` in that tree, so an exclusion for
-`NEWS.md` applies even if Git checks out `NEWS.md` first. When Git supplies
-no tree, smudge uses the staged configuration if Git identifies the file's
-staged blob. If the blob is missing or differs from the staged blob, as can
-happen during a merge or cherry-pick, smudge returns the incoming bytes
-unchanged. A merge conflict in the nearest staged config or its symlink target
-also preserves the bytes until you resolve the conflict. If `yamark.toml` is a
-symbolic link, its target must be present in the selected tree or index. Clean
-reads the nearest working-tree config on each request. Discovery stops at the
-worktree root, and Yamark uses its defaults if it finds no config there or below.
+During checkout, Git 2.27 and later can tell Yamark which tree it is checking out. Yamark reads the nearest tracked `yamark.toml` from that tree, so an exclusion for `NEWS.md` applies even if Git checks out `NEWS.md` first. If the tracked config is a symbolic link, its target must also be in the tree. An untracked `yamark.toml` can supply personal settings for both `git add` and `git restore`. Yamark uses it when it is closer to the file than the incoming revision’s nearest config, or when that revision has no config for the file. Configuration discovery stops at the worktree root.
+
+When Git supplies no tree, smudge uses the staged configuration if Git identifies the file's staged blob. If the blob is missing or differs from the staged blob, as can happen during a merge or cherry-pick, smudge returns the incoming bytes unchanged. A merge conflict in the nearest staged config or its symlink target also preserves the bytes until you resolve the conflict.
 
 Invoking `yamark git-filter smudge` directly uses the working-tree config.
 Pass `--source-tree <tree-ish>` to read configuration from a particular tree.

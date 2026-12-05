@@ -130,6 +130,45 @@ fn default_filters_reuse_configuration_for_files_in_one_directory() {
 }
 
 #[test]
+fn restore_preserves_a_file_excluded_by_a_personal_config() {
+    let repo = tempdir().unwrap();
+    let root = repo.path();
+    let file = root.join("NEWS.md");
+    let original = b"\xff\xfe#\0 \0N\0\n\0";
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .current_dir(root)
+            .args(args)
+            .assert()
+            .success()
+    };
+    git(&["init", "-q"]);
+    git(&["config", "core.hooksPath", ".git/no-hooks"]);
+    git(&["config", "user.name", "Git Filter Test"]);
+    git(&["config", "user.email", "git-filter@example.test"]);
+    git(&["config", "commit.gpgSign", "false"]);
+    fs::write(root.join(".git/info/exclude"), "/yamark.toml\n").unwrap();
+    fs::write(
+        root.join("yamark.toml"),
+        "[format]\nexclude = ['NEWS.md']\n",
+    )
+    .unwrap();
+    fs::write(&file, original).unwrap();
+    Command::cargo_bin("yamark")
+        .unwrap()
+        .current_dir(root)
+        .args(["git-filter", "setup"])
+        .assert()
+        .success();
+    git(&["add", "-f", "--", "NEWS.md"]);
+    git(&["commit", "-qm", "add excluded file"]);
+    assert_eq!(git(&["show", "HEAD:NEWS.md"]).get_output().stdout, original);
+    fs::remove_file(&file).unwrap();
+    git(&["restore", "--", "NEWS.md"]);
+    assert_eq!(fs::read(file).unwrap(), original);
+}
+
+#[test]
 fn an_unmerged_config_preserves_utf16_on_checkout_from_the_index() {
     let repo = tempdir().unwrap();
     let root = repo.path();

@@ -163,10 +163,9 @@ pub(super) fn run(command: GitFilterCommand) -> ExitCode {
             let source = match source_tree {
                 Some(tree) => FilterSource::Tree(tree),
                 None => match env::var(driver::SOURCE_TREE_ENV) {
-                    Ok(tree) if tree.is_empty() => {
-                        FilterSource::StagedBlob(env::var(driver::SOURCE_BLOB_ENV).ok())
+                    Ok(tree) => {
+                        FilterSource::Checkout(tree, env::var(driver::SOURCE_BLOB_ENV).ok())
                     }
-                    Ok(tree) => FilterSource::Tree(tree),
                     Err(_) => FilterSource::Worktree,
                 },
             };
@@ -217,7 +216,7 @@ fn filter_options(wrap: MarkdownWrap) -> FormatOptions {
 enum FilterSource {
     Worktree,
     Tree(String),
-    StagedBlob(Option<String>),
+    Checkout(String, Option<String>),
 }
 
 fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> ExitCode {
@@ -230,12 +229,15 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
         path,
         |path| {
             let mut configs = checkout::CheckoutConfigs::default();
-            let file = match source {
-                FilterSource::Tree(tree) => configs.for_path(Path::new("."), &tree, path),
-                FilterSource::StagedBlob(blob) => configs.for_staged_blob(
+            match source {
+                FilterSource::Tree(tree) => configs
+                    .for_path(Path::new("."), &tree, path)
+                    .map(|file| file.and_then(checkout::CheckoutPath::included)),
+                FilterSource::Checkout(tree, blob) => configs.for_smudge(
                     Path::new("."),
+                    &tree,
                     path,
-                    blob.as_ref().map(String::as_bytes),
+                    blob.as_deref().map(str::as_bytes),
                 ),
                 FilterSource::Worktree => {
                     // Direct invocations may start in a subdirectory, or outside Git.
@@ -246,10 +248,9 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
                         cwd.ancestors()
                             .nth(Path::new(up.trim_end()).components().count())
                     });
-                    return worktree_config(path, root);
+                    worktree_config(path, root)
                 }
-            }?;
-            Ok(file.and_then(checkout::CheckoutPath::included))
+            }
         },
         filter_options(wrap),
         FormatExecutionOptions {
@@ -263,7 +264,14 @@ fn worktree_config(path: &Path, root: Option<&Path>) -> crate::diagnostic::Resul
     let Some(candidate) = discover_config_within(path, root) else {
         return Ok(Some(Config::default()));
     };
-    let config = Config::from_path(&candidate)?;
+    worktree_file_config(path, &candidate)
+}
+
+fn worktree_file_config(
+    path: &Path,
+    candidate: &Path,
+) -> crate::diagnostic::Result<Option<Config>> {
+    let config = Config::from_path(candidate)?;
     Ok((!config.excludes(path)).then(|| config.for_formatted_path(path)))
 }
 
