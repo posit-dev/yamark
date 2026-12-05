@@ -49,6 +49,9 @@ fn edit_index(
             .set_permissions(fs::metadata(&index)?.permissions())?;
         lock.as_file()
             .set_modified(fs::metadata(&private_index)?.modified()?)?;
+        // Git's configured flush applies to its private index. The copy we
+        // publish can carry independently staged changes, so flush it too.
+        lock.as_file().sync_all()?;
         lock.persist(&index).map_err(|err| err.error)?;
     }
     Ok(())
