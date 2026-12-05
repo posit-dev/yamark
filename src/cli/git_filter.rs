@@ -16,7 +16,7 @@ use std::process::{Command as ProcessCommand, ExitCode};
 use clap::Subcommand;
 
 use super::{parse_positive_usize, run_stdin};
-use crate::config::{Config, discover_config_within};
+use crate::config::Config;
 use crate::core::document::{FormatOptions, MarkdownWrap};
 use crate::workspace::{FormatExecutionOptions, format_source_with_config};
 use attributes::{
@@ -240,7 +240,7 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
                     path,
                     blob.as_deref().map(str::as_bytes),
                 ),
-                FilterSource::Worktree => direct_worktree_config(path),
+                FilterSource::Worktree => direct_worktree_config(path, &mut configs),
             }
         },
         filter_options(wrap),
@@ -251,14 +251,17 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap, source: FilterSource) -> Ex
     )
 }
 
-fn direct_worktree_config(path: &Path) -> crate::diagnostic::Result<Option<Config>> {
+fn direct_worktree_config(
+    path: &Path,
+    configs: &mut checkout::CheckoutConfigs,
+) -> crate::diagnostic::Result<Option<Config>> {
     if env::var_os("GIT_DIR").is_some() || env::var_os("GIT_WORK_TREE").is_some() {
         // Git supplies a worktree-relative %f. Resolve its environment from
         // the directory in which it launched the filter.
         let root =
             process::worktree_root(Path::new(".")).map_err(crate::diagnostic::YamarkError::new)?;
         return match root {
-            Some(root) => worktree_config(&root.join(path), Some(&root)),
+            Some(root) => configs.worktree_config(Path::new("."), &root.join(path), Some(&root)),
             None => Ok(Some(Config::default())),
         };
     }
@@ -288,14 +291,11 @@ fn direct_worktree_config(path: &Path) -> crate::diagnostic::Result<Option<Confi
             root = Some(owner);
         }
     }
-    worktree_config(&path, root.as_deref())
-}
-
-fn worktree_config(path: &Path, root: Option<&Path>) -> crate::diagnostic::Result<Option<Config>> {
-    let Some(candidate) = discover_config_within(path, root) else {
-        return Ok(Some(Config::default()));
-    };
-    worktree_file_config(path, &candidate)
+    configs.worktree_config(
+        root.as_deref().unwrap_or(Path::new(".")),
+        &path,
+        root.as_deref(),
+    )
 }
 
 fn worktree_file_config(

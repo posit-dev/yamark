@@ -413,6 +413,16 @@ def test_git_filter_config_spelling_for_utf16_checkout(tmp_path: Path) -> None:
     assert add.returncode != 0, add.stderr
     if (repo / "yamark.toml").is_file():
         assert b"rename the Git filter configuration file to exactly yamark.toml" in add.stderr
+        run_git(repo, "config", "core.ignoreCase", "true")
+        (repo / "YAMARK.TOML").rename(repo / "config.tmp")
+        (repo / "config.tmp").rename(repo / "yamark.toml")
+        add = subprocess.run(
+            ["git", "add", "-A", "-f", "--", "yamark.toml", "NEWS.md"],
+            cwd=repo, capture_output=True,
+        )
+        assert add.returncode != 0, add.stderr
+        assert b"Use git mv to move it to a temporary name, then to yamark.toml" in add.stderr
+        assert run_git(repo, "ls-files", "--", ":(icase)yamark.toml").stdout == "YAMARK.TOML\n"
     else:
         assert b"unsupported encoding: UTF-16 BOM" in add.stderr
     assert run_git(repo, "ls-files", "--", "NEWS.md").stdout == ""

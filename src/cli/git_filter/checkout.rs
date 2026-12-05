@@ -52,18 +52,23 @@ impl CheckoutPath<'_> {
 type ConfigEntry = Option<(PathBuf, Entry)>;
 
 impl IndexSnapshot {
-    fn tracks_local_config(&mut self, repo: &Path, root: &Path, candidate: &Path) -> Result<bool> {
+    fn tracked_config_path(
+        &mut self,
+        repo: &Path,
+        root: &Path,
+        candidate: &Path,
+    ) -> Result<Option<PathBuf>> {
         if self.entries.contains_key(candidate) {
-            return Ok(true);
+            return Ok(Some(candidate.to_owned()));
         }
         for tracked in self.config_spellings(repo, candidate)? {
             if same_directory_entries(root, tracked, candidate)
                 .map_err(|err| YamarkError::new(err.to_string()).with_path(root.join(candidate)))?
             {
-                return Ok(true);
+                return Ok(Some(tracked.clone()));
             }
         }
-        Ok(false)
+        Ok(None)
     }
 }
 
@@ -117,7 +122,7 @@ impl CheckoutConfigs {
         Ok(self.worktree.get_or_init(|| root).as_deref())
     }
 
-    fn refresh_index(&mut self, repo: &Path, path: &Path) -> Result<()> {
+    fn index_snapshot(&mut self, repo: &Path) -> Result<&mut IndexSnapshot> {
         let index_path = match &self.index_path {
             Some(path) => path,
             None => {
@@ -139,10 +144,40 @@ impl CheckoutConfigs {
             self.directories.retain(|(tree, _), _| !tree.is_empty());
             self.settings.retain(|(tree, _), _| !tree.is_empty());
         }
-        self.index
-            .as_mut()
-            .expect("refreshed index")
-            .prepare(repo, path)
+        Ok(self.index.as_mut().expect("refreshed index"))
+    }
+
+    fn refresh_index(&mut self, repo: &Path, path: &Path) -> Result<()> {
+        self.index_snapshot(repo)?.prepare(repo, path)
+    }
+
+    pub(super) fn worktree_config(
+        &mut self,
+        repo: &Path,
+        path: &Path,
+        root: Option<&Path>,
+    ) -> Result<Option<Config>> {
+        let Some(candidate) = crate::config::discover_config_within(path, root) else {
+            return Ok(Some(Config::default()));
+        };
+        let config = super::worktree_file_config(path, &candidate)?;
+        // A filesystem rename alone can leave Git tracking the old case.
+        if let Some(root) = root
+            && candidate.with_file_name("YAMARK.TOML").is_file()
+            && let Some(tracked) = self.index_snapshot(repo)?.tracked_config_path(
+                repo,
+                root,
+                candidate
+                    .strip_prefix(root)
+                    .expect("config discovered within worktree"),
+            )?
+            && tracked.file_name() != candidate.file_name()
+        {
+            return Err(YamarkError::new(
+                "Git records this config with a different spelling. Use git mv to move it to a temporary name, then to yamark.toml",
+            ).with_path(root.join(tracked)));
+        }
+        Ok(config)
     }
 
     fn staged_blob_matches(&mut self, repo: &Path, path: &Path, blob: &[u8]) -> Result<bool> {
@@ -224,7 +259,10 @@ impl CheckoutConfigs {
                     needs_index = false;
                 }
                 let index = self.index.as_mut().expect("refreshed index");
-                if !index.tracks_local_config(repo, &root, &candidate)? {
+                if index
+                    .tracked_config_path(repo, &root, &candidate)?
+                    .is_none()
+                {
                     return super::worktree_file_config(&root.join(path), &local);
                 }
             }

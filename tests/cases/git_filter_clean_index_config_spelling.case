@@ -1,0 +1,22 @@
+-- git-fixture
+{
+  "requires-case-insensitive": true,
+  "config": {"core.autocrlf": "false", "core.ignoreCase": "true", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/YAMARK.TOML\n",
+    "YAMARK.TOML": "[format]\nexclude = ['NEWS.md']\n"
+  },
+  "git-after-commit": [
+    ["-c", "alias.rename-file=!mv YAMARK.TOML intermediate && mv intermediate yamark.toml", "rename-file"],
+    ["add", "-A"]
+  ]
+}
+-- args
+git-filter clean --stdin-filename NEWS.md
+-- stdin
+#   Keep
+-- stdout
+-- stderr
+{{repo}}/YAMARK.TOML:1:1: error: Git records this config with a different spelling. Use git mv to move it to a temporary name, then to yamark.toml
+-- status
+1

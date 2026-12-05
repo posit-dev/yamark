@@ -214,8 +214,11 @@ fn filter_file(
                 Some(tree) => configs.for_smudge(Path::new("."), tree, path, field(b"blob=")),
                 None => configs
                     .worktree(Path::new("."))
+                    .map(|root| root.map(Path::to_owned))
                     .and_then(|root| match root {
-                        Some(root) => super::worktree_config(&root.join(path), Some(root)),
+                        Some(root) => {
+                            configs.worktree_config(Path::new("."), &root.join(path), Some(&root))
+                        }
                         None => Ok(Some(crate::config::Config::default())),
                     }),
             }

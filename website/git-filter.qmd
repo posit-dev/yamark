@@ -33,7 +33,7 @@ Yamark's clean and smudge commands and its round-trip checks skip external embed
 
 During checkout, Git 2.27 and later can tell Yamark which tree it is checking out. Yamark reads the nearest tracked `yamark.toml` from that tree, so an exclusion for `NEWS.md` applies even if Git checks out `NEWS.md` first. If the tracked config is a symbolic link, its target must also be in the tree. An untracked `yamark.toml` can supply personal settings for both `git add` and `git restore`. Yamark uses it when it is closer to the file than the incoming revision’s nearest config, or when that revision has no config for the file. Configuration discovery stops at the worktree root.
 
-Name the config file exactly `yamark.toml` in lowercase. Git stores filenames case-sensitively. If the working filesystem finds a differently capitalized config, the filter reports an error before staging the Markdown file. To record a case-only rename in Git, use `git mv` to move the config to a temporary name, then to `yamark.toml`.
+Name the config file exactly `yamark.toml` in lowercase. Git stores filenames case-sensitively. If the working file or its Git index entry uses a different capitalization, the filter reports an error before staging the Markdown file. A case-only rename on disk can leave the old spelling in the index even after `git add -A`. To record a case-only rename in Git, use `git mv` to move the config to a temporary name, then to `yamark.toml`.
 
 For an index read such as `git cat-file --filters :doc.md`, Git supplies the blob without a source tree or a delay request. Yamark uses the staged settings if the incoming file matches the staged blob. A conflict in the staged config or its symlink target preserves the incoming bytes.
 
