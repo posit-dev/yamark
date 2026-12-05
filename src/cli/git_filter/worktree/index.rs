@@ -25,36 +25,63 @@ fn edit_index(
     operation: &'static str,
     edit: impl FnOnce(&dyn Fn() -> Command) -> Result<bool, InstallError>,
 ) -> Result<(), InstallError> {
-    let path = process::git_stdout_bytes(repo_root, ["rev-parse", "--git-path", "index"])?;
-    // Git locks and renames the target of a symlinked index.
-    let index = repo_root
-        .join(driver::native_path(
-            path.strip_suffix(b"\n").unwrap_or(&path),
-        )?)
-        .canonicalize()?;
-    let scratch = process::private_tempdir().map_err(|err| err.to_string())?;
-    let mut input = fs::File::open(&index)?;
-    let timestamp = input.metadata()?.modified()?;
-    let mut original = Vec::new();
-    input.read_to_end(&mut original)?;
-    drop(input);
-    let private_index = scratch.path().join("index");
-    let edited = edit_private(repo_root, &private_index, &original, timestamp, edit);
-    // A concurrently staged edit can make --refresh fail against our older
-    // copy. Check the live index before allowing adoption to roll back.
-    let mut lock = lock_unchanged_index(&index, &original, operation)?;
-    if edited? {
-        io::copy(&mut fs::File::open(&private_index)?, lock.as_file_mut())?;
-        lock.as_file()
-            .set_permissions(fs::metadata(&index)?.permissions())?;
-        lock.as_file()
-            .set_modified(fs::metadata(&private_index)?.modified()?)?;
-        // Git's configured flush applies to its private index. The copy we
-        // publish can carry independently staged changes, so flush it too.
-        lock.as_file().sync_all()?;
-        lock.persist(&index).map_err(|err| err.error)?;
+    IndexSnapshot::read(repo_root)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Git index is missing"))?
+        .edit(repo_root, operation, edit)
+}
+
+struct IndexSnapshot {
+    path: PathBuf,
+    contents: Vec<u8>,
+    timestamp: SystemTime,
+}
+
+impl IndexSnapshot {
+    fn read(repo: &Path) -> Result<Option<Self>, InstallError> {
+        let name = process::git_stdout_bytes(repo, ["rev-parse", "--git-path", "index"])?;
+        let path = repo.join(driver::native_path(
+            name.strip_suffix(b"\n").unwrap_or(&name),
+        )?);
+        let mut file = match fs::File::open(&path) {
+            Ok(file) => file,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err.into()),
+        };
+        let timestamp = file.metadata()?.modified()?;
+        let mut contents = Vec::new();
+        file.read_to_end(&mut contents)?;
+        Ok(Some(Self {
+            path,
+            contents,
+            timestamp,
+        }))
     }
-    Ok(())
+
+    fn edit(
+        self,
+        repo: &Path,
+        operation: &'static str,
+        edit: impl FnOnce(&dyn Fn() -> Command) -> Result<bool, InstallError>,
+    ) -> Result<(), InstallError> {
+        let scratch = process::private_tempdir()?;
+        let private_index = scratch.path().join("index");
+        let edited = edit_private(repo, &private_index, &self.contents, self.timestamp, edit);
+        // Git locks and renames the target of a symlinked index. Check it even
+        // when a concurrent edit caused the private refresh to fail.
+        let index = self.path.canonicalize()?;
+        let mut lock = lock_unchanged_index(&index, &self.contents, operation)?;
+        if edited? {
+            io::copy(&mut fs::File::open(&private_index)?, lock.as_file_mut())?;
+            lock.as_file()
+                .set_permissions(fs::metadata(&index)?.permissions())?;
+            lock.as_file()
+                .set_modified(fs::metadata(&private_index)?.modified()?)?;
+            // Git flushed the private index. Flush the copy before publishing it.
+            lock.as_file().sync_all()?;
+            lock.persist(&index).map_err(|err| err.error)?;
+        }
+        Ok(())
+    }
 }
 
 fn edit_private(
@@ -163,30 +190,46 @@ fn lock_unchanged_index(
     Ok(lock)
 }
 
-#[derive(Default)]
 pub(in crate::cli::git_filter) struct AdoptionStaging {
+    initial: Option<IndexSnapshot>,
     entries: HashSet<Vec<u8>>,
 }
 
 impl AdoptionStaging {
+    pub(in crate::cli::git_filter) fn begin(repo: &Path) -> Result<Self, String> {
+        Ok(Self {
+            initial: IndexSnapshot::read(repo).map_err(|err| err.to_string())?,
+            entries: HashSet::new(),
+        })
+    }
+
     pub(in crate::cli::git_filter) fn stage(
         &mut self,
         repo: &Path,
-        args: &[&str],
-        paths: &[PathBuf],
+        targets: &[PathBuf],
     ) -> Result<(), String> {
         let mut records = Vec::new();
-        edit_index(repo, "staging", |git| {
-            process::checked_stdout(git().arg("add").args(args).arg("--").args(paths).output())?;
-            records = process::checked_stdout(
-                git()
-                    .args(["ls-files", "-v", "--stage", "-z", "--"])
-                    .args(paths)
-                    .output(),
-            )?;
-            Ok(true)
-        })
-        .map_err(|err| err.to_string())?;
+        let initial = self.initial.take().ok_or("index changed during staging")?;
+        initial
+            .edit(repo, "staging", |git| {
+                // Publish attributes and normalized targets together. Taking a new
+                // snapshot between these adds could adopt another writer's staged blob.
+                process::checked_stdout(git().args(["add", "--", ".gitattributes"]).output())?;
+                process::checked_stdout(
+                    git()
+                        .args(["add", "--renormalize", "--"])
+                        .args(targets)
+                        .output(),
+                )?;
+                records = process::checked_stdout(
+                    git()
+                        .args(["ls-files", "-v", "--stage", "-z", "--", ".gitattributes"])
+                        .args(targets)
+                        .output(),
+                )?;
+                Ok(true)
+            })
+            .map_err(|err| err.to_string())?;
         // Only a successful publication gives adoption ownership of these entries.
         self.entries.extend(
             records

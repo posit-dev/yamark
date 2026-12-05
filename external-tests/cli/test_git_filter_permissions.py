@@ -175,7 +175,8 @@ def test_join_refresh_keeps_staged_ids_and_flags(tmp_path: Path) -> None:
 @pytest.mark.skipif(os.name != "posix", reason="Unix executable wrapper")
 @pytest.mark.parametrize("change", ["blob", "flag"])
 @pytest.mark.parametrize(("action", "checkpoint"), [
-    ("adopt", "staging"), ("adopt", "refresh"), ("join", "refresh"),
+    ("adopt", "clean-status"), ("adopt", "published"), ("adopt", "staging"),
+    ("adopt", "refresh"), ("join", "refresh"),
 ])
 def test_checkout_retains_concurrent_index_change(
     tmp_path: Path, change: str, action: str, checkpoint: str
@@ -185,29 +186,47 @@ def test_checkout_retains_concurrent_index_change(
     init_repo(repo)
     if action == "join":
         (repo / ".gitattributes").write_text("*.md filter=yamark-md\n")
+    run_git(repo, "config", "core.hooksPath", ".git/no-hooks")
+    (repo / ".gitignore").write_text("!/.gitattributes\n")
     (repo / "doc.md").write_bytes(b"First sentence.\nSecond sentence?\n")
     (repo / "saved.txt").write_bytes(b"Staged separately\n")
-    run_git(repo, "add", ".")
+    if checkpoint == "published":
+        # Make installation fail after staging, so adoption has to roll back.
+        (repo / ".git" / "doc-link").hardlink_to(repo / "doc.md")
+    run_git(repo, "add", "-f", "--", ".gitignore", "doc.md", "saved.txt")
+    if action == "join":
+        run_git(repo, "add", "-f", "--", ".gitattributes")
     run_git(repo, "commit", "-qm", "fixture")
     oid = run_git(repo, "rev-parse", ":saved.txt").stdout.strip()
 
-    # Release an independent staged edit after renormalization or after the private refresh reads its entries.
+    # Release an edit after the initial clean check, after attributes become
+    # visible in the live index, during private staging, or during refresh.
     program = tmp_path / "git"
     program.write_text(
         """#!/usr/bin/env python3
 import os, subprocess, sys
+from pathlib import Path
 
 git = os.environ['REAL_GIT']
 staging = 'add' in sys.argv and '--renormalize' in sys.argv
 refresh = os.environ.get('GIT_INDEX_FILE') and 'ls-files' in sys.argv and '-v' in sys.argv and '--' not in sys.argv
 checkpoint = os.environ['CHECKPOINT']
-if (checkpoint == 'staging' and staging) or (checkpoint == 'refresh' and refresh):
+env = dict(os.environ)
+env.pop('GIT_INDEX_FILE', None)
+repo = os.environ['TEST_REPO']
+published = False
+if sys.argv[-3:] == ['rev-parse', '--git-path', 'index'] and checkpoint == 'published':
+    marker = Path(repo, '.git', 'independent-edit')
+    if not marker.exists() and subprocess.run([git, '-C', repo, 'cat-file', '-e', ':.gitattributes'],
+                                              env=env, stderr=subprocess.DEVNULL).returncode == 0:
+        marker.touch()
+        published = True
+clean_status = checkpoint == 'clean-status' and sys.argv[-2:] == ['status', '--porcelain']
+if clean_status or published or (checkpoint == 'staging' and staging) or (checkpoint == 'refresh' and refresh):
     result = subprocess.run([git, *sys.argv[1:]], capture_output=True, check=True)
-    env = dict(os.environ)
-    env.pop('GIT_INDEX_FILE', None)
     args = (['--cacheinfo', '100644', os.environ['SAVED_OID'], 'doc.md']
             if os.environ['STAGED_CHANGE'] == 'blob' else ['--assume-unchanged', 'doc.md'])
-    subprocess.run([git, '-C', os.environ['TEST_REPO'], 'update-index', *args], env=env, check=True)
+    subprocess.run([git, '-C', repo, 'update-index', *args], env=env, check=True)
     sys.stdout.buffer.write(result.stdout)
 else:
     os.execv(git, [git, *sys.argv[1:]])
@@ -224,7 +243,13 @@ else:
              "PATH": os.pathsep.join([str(tmp_path), os.environ["PATH"]])},
     )
     assert proc.returncode == 1
-    assert f"index changed during {checkpoint}" in proc.stderr
+    if checkpoint == "published":
+        assert (repo / ".git" / "independent-edit").is_file()
+        assert "cannot rewrite a file with multiple hard links" in proc.stderr
+        assert "Rolled back yamark Git filter adoption." in proc.stderr
+    else:
+        operation = "staging" if checkpoint == "clean-status" else checkpoint
+        assert f"index changed during {operation}" in proc.stderr
     if change == "blob":
         assert run_git(repo, "rev-parse", ":doc.md").stdout.strip() == oid
     else:

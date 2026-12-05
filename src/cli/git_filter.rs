@@ -379,12 +379,12 @@ fn adopt_git_filter(
     paths: Vec<PathBuf>,
 ) -> Result<String, String> {
     let (repo_root, info_attributes_path) = git_filter_repo_paths(repo)?;
+    let mut staging = worktree::AdoptionStaging::begin(&repo_root)?;
     ensure_clean_worktree(&repo_root)?;
     ensure_no_local_yamark_filter_setup(&repo_root, &info_attributes_path)?;
 
     let attributes_path = repo_root.join(".gitattributes");
     let previous_attributes = read_optional_file(&attributes_path)?;
-    let mut staging = worktree::AdoptionStaging::default();
     match adopt_git_filter_inner(
         &repo_root,
         yamark,
@@ -429,9 +429,7 @@ fn adopt_git_filter_inner(
             .into());
     }
 
-    let attributes = PathBuf::from(".gitattributes");
-    staging.stage(repo_root, &[], std::slice::from_ref(&attributes))?;
-    staging.stage(repo_root, &["--renormalize"], &targets)?;
+    staging.stage(repo_root, &targets)?;
     verify_index_roundtrip(repo_root, &targets, width)?;
     worktree::Checkout::Adopt.install(repo_root, &targets)?;
 
