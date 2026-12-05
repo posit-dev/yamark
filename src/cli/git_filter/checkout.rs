@@ -68,7 +68,7 @@ impl IndexSnapshot {
             return Err(YamarkError::new(format!(
                 "Git records this config with a different spelling. Use git mv to move it to a temporary name, then to {}",
                 git_path(relative).to_string_lossy(),
-            )).with_path(root.join(tracked)));
+            )).with_path(git_path(&tracked)));
         }
         if !candidate.is_symlink()
             && let Some(Entry::Link(oid)) = self.link_entry(repo, relative)?

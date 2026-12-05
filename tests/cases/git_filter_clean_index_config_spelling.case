@@ -17,6 +17,6 @@ git-filter clean --stdin-filename NEWS.md
 #   Keep
 -- stdout
 -- stderr
-{{repo}}/YAMARK.TOML:1:1: error: Git records this config with a different spelling. Use git mv to move it to a temporary name, then to yamark.toml
+YAMARK.TOML:1:1: error: Git records this config with a different spelling. Use git mv to move it to a temporary name, then to yamark.toml
 -- status
 1
