@@ -352,7 +352,6 @@ def test_git_filter_config_spelling_for_utf16_checkout(tmp_path: Path, intent_to
     repo = tmp_path / "repo"
     repo.mkdir()
     init_repo(repo)
-    run_git(repo, "config", "commit.gpgSign", "false")
     run_git(repo, "config", "core.hooksPath", ".git/no-hooks")
     (repo / ".gitattributes").write_bytes(b"*.md filter=yamark-md -text\n")
     (repo / "YAMARK.TOML").write_bytes(b"[format]\nexclude = ['NEWS.md']\n")
@@ -393,7 +392,6 @@ def test_check_verifies_one_commit_when_head_moves(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     init_repo(repo)
-    run_git(repo, "config", "commit.gpgSign", "false")
     run_git(repo, "config", "core.hooksPath", ".git/no-hooks")
     (repo / ".gitattributes").write_text("*.md filter=yamark-md\n")
     (repo / "first.md").write_text("#   First\n")
@@ -698,6 +696,7 @@ def init_repo(repo: Path) -> None:
 
 
 def configure_git_user(repo: Path) -> None:
+    run_git(repo, "config", "commit.gpgSign", "false")
     run_git(repo, "config", "user.email", "yamark@example.test")
     run_git(repo, "config", "user.name", "Yamark Test")
 
