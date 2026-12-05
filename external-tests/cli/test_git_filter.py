@@ -347,7 +347,8 @@ def test_git_filter_join_installs_local_config_and_keeps_checkout_clean(
         ).encode("utf-8")
 
 
-def test_git_filter_config_spelling_for_utf16_checkout(tmp_path: Path) -> None:
+@pytest.mark.parametrize("intent_to_add", [False, True], ids=["staged", "intent-to-add"])
+def test_git_filter_config_spelling_for_utf16_checkout(tmp_path: Path, intent_to_add: bool) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     init_repo(repo)
@@ -357,7 +358,9 @@ def test_git_filter_config_spelling_for_utf16_checkout(tmp_path: Path) -> None:
     (repo / "YAMARK.TOML").write_bytes(b"[format]\nexclude = ['NEWS.md']\n")
     original = b"\xff\xfeN\x00\n\x00"
     (repo / "NEWS.md").write_bytes(original)
-    run_git(repo, "add", "-f", "--", ".gitattributes", "YAMARK.TOML")
+    run_git(repo, "add", "-f", "--", ".gitattributes")
+    options = ["-N"] if intent_to_add else []
+    run_git(repo, "add", *options, "-f", "--", "YAMARK.TOML")
     run_yamark(repo, "git-filter", "setup")
 
     add = subprocess.run(["git", "add", "-f", "--", "NEWS.md"], cwd=repo, capture_output=True)
@@ -380,7 +383,7 @@ def test_git_filter_config_spelling_for_utf16_checkout(tmp_path: Path) -> None:
 
     run_git(repo, "mv", "YAMARK.TOML", "config.tmp")
     run_git(repo, "mv", "config.tmp", "yamark.toml")
-    run_git(repo, "add", "-f", "--", "NEWS.md")
+    run_git(repo, "add", "-f", "--", "yamark.toml", "NEWS.md")
     run_git(repo, "commit", "-qm", "Exclude news")
     run_yamark(repo, "git-filter", "check")
 

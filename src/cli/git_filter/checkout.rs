@@ -1,6 +1,5 @@
 //! Read filter settings from the worktree and round-trip settings from the tree or index being verified.
 
-use std::cell::OnceCell;
 use std::collections::{HashMap, VecDeque, hash_map::Entry as Slot};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
@@ -21,9 +20,8 @@ pub(super) fn lookup_path(path: &Path) -> PathBuf {
 }
 
 mod index;
-use index::{IndexSnapshot, IndexVersion};
+use index::StagedIndex;
 
-#[derive(Clone)]
 enum Entry {
     File(String),
     Link(String),
@@ -50,30 +48,28 @@ impl CheckoutPath<'_> {
 
 type ConfigEntry = Option<(PathBuf, Entry)>;
 
-impl IndexSnapshot {
-    fn working_config(
-        &mut self,
-        repo: &Path,
-        root: &Path,
-        candidate: &Path,
-    ) -> Result<Option<Config>> {
-        let relative = candidate
-            .strip_prefix(root)
-            .expect("config discovered within worktree");
-        let Some(tracked) = self.tracked_config_path(repo, root, relative)? else {
-            return Config::from_path(candidate).map(Some);
-        };
+fn working_config(repo: &Path, root: &Path, candidate: &Path) -> Result<Option<Config>> {
+    let relative = candidate
+        .strip_prefix(root)
+        .expect("config discovered within worktree");
+    let spec = index::config_spelling_spec(relative)?;
+    for (tracked, entry) in index::working_entries(repo, spec)? {
         if tracked != relative {
-            return Err(YamarkError::new(format!(
-                "Git records this config with a different spelling. Use git mv to move it to a temporary name, then to {}",
-                git_path(relative).to_string_lossy(),
-            )).with_path(git_path(&tracked)));
+            if same_directory_entries(root, &tracked, relative)
+                .map_err(|err| YamarkError::new(err.to_string()).with_path(candidate))?
+            {
+                return Err(YamarkError::new(format!(
+                    "Git records this config with a different spelling. Use git mv to move it to a temporary name, then to {}",
+                    git_path(relative).to_string_lossy(),
+                )).with_path(git_path(&tracked)));
+            }
+            continue;
         }
-        if !candidate.is_symlink()
-            && let Some(Entry::Link(oid)) = self.link_entry(repo, relative)?
+        if let Entry::Link(oid) = entry
+            && !candidate.is_symlink()
             && !super::process::git_bool(repo, "core.symlinks", "true").map_err(YamarkError::new)?
         {
-            return linked_config_contents(repo, self, relative, oid, Some(root))?
+            return linked_config_contents(repo, LinkSource::Working(root), relative, oid)?
                 .map(|bytes| {
                     let text = std::str::from_utf8(&bytes)
                         .map_err(|err| YamarkError::new(err.to_string()))?;
@@ -82,27 +78,8 @@ impl IndexSnapshot {
                 .transpose()
                 .map_err(|err| err.with_path(candidate));
         }
-        Config::from_path(candidate).map(Some)
     }
-
-    fn tracked_config_path(
-        &mut self,
-        repo: &Path,
-        root: &Path,
-        candidate: &Path,
-    ) -> Result<Option<PathBuf>> {
-        if self.entries.contains_key(candidate) {
-            return Ok(Some(candidate.to_owned()));
-        }
-        for tracked in self.config_spellings(repo, candidate)? {
-            if same_directory_entries(root, tracked, candidate)
-                .map_err(|err| YamarkError::new(err.to_string()).with_path(root.join(candidate)))?
-            {
-                return Ok(Some(tracked.clone()));
-            }
-        }
-        Ok(None)
-    }
+    Config::from_path(candidate).map(Some)
 }
 
 // Two spellings match only if each component names the same directory entry.
@@ -133,130 +110,83 @@ fn same_directory_entries(root: &Path, tracked: &Path, candidate: &Path) -> io::
     Ok(true)
 }
 
-#[derive(Default)]
-pub(super) struct CheckoutConfigs {
-    directories: HashMap<(String, PathBuf), ConfigEntry>,
-    settings: HashMap<(String, PathBuf), Option<Config>>,
-    defaults: Config,
-    repository: OnceCell<Repository>,
-    index_path: Option<PathBuf>,
-    index: Option<IndexSnapshot>,
+pub(super) fn for_clean(repo: &Path, path: &Path) -> Result<Option<Config>> {
+    // Keep Git's relative environment paths anchored to the launching directory.
+    match super::process::discover_repository(repo).map_err(YamarkError::new)? {
+        Repository::Bare => Ok(Some(Config::default())),
+        Repository::Outside => worktree_config(repo, &repo.join(path), None),
+        Repository::Worktree(root) => worktree_config(repo, &root.join(path), Some(&root)),
+    }
 }
 
-impl CheckoutConfigs {
-    // Keep running Git from the caller's directory: GIT_DIR, GIT_WORK_TREE
-    // and GIT_INDEX_FILE may be relative to it. Only file reads use this root.
-    fn repository(&self, repo: &Path) -> Result<&Repository> {
-        if let Some(found) = self.repository.get() {
-            return Ok(found);
-        }
-        let found = super::process::discover_repository(repo).map_err(YamarkError::new)?;
-        Ok(self.repository.get_or_init(|| found))
-    }
-
-    fn worktree(&self, repo: &Path) -> Result<Option<&Path>> {
-        Ok(self.repository(repo)?.root())
-    }
-
-    fn index_snapshot(&mut self, repo: &Path) -> Result<&mut IndexSnapshot> {
-        let index_path = match &self.index_path {
-            Some(path) => path,
-            None => {
-                let bytes = git_stdout_bytes(repo, ["rev-parse", "--git-path", "index"])
-                    .map_err(YamarkError::new)?;
-                let path = native_path(bytes.strip_suffix(b"\n").unwrap_or(&bytes))
-                    .map_err(|err| YamarkError::new(err.to_string()))?;
-                self.index_path.insert(repo.join(path))
-            }
-        };
-        let (version, file) = IndexVersion::open(index_path)
-            .map_err(|err| YamarkError::new(err.to_string()).with_path(index_path))?;
-        if self
-            .index
-            .as_ref()
-            .is_none_or(|index| index.version != version)
+pub(super) fn worktree_config(
+    repo: &Path,
+    path: &Path,
+    root: Option<&Path>,
+) -> Result<Option<Config>> {
+    let Some(candidate) = crate::config::discover_config_within(path, root) else {
+        return Ok(Some(Config::default()));
+    };
+    super::check_config_name(&candidate)?;
+    let Some(root) = root else {
+        return Ok(Config::from_path(&candidate)?.included_for_path(path));
+    };
+    let Some(config) = working_config(repo, root, &candidate)? else {
+        return Ok(None);
+    };
+    if (config.format.exclude.is_some() || !config.path_configs.is_empty())
+        && let Some(relative) = config.written_path_below_config_dir(path)
+    {
+        let parent = candidate.parent().expect("config has a parent");
+        let dir = parent.strip_prefix(root).expect("config inside worktree");
+        index::check_clean_spelling(repo, &dir.join(&relative))?;
+        // Git keeps the recorded case for tracked paths. A direct caller
+        // can also name a file through a link, where [paths] follows the
+        // target while exclusions still match the written name.
+        if !config.path_configs.is_empty()
+            && relative.ancestors().any(|p| parent.join(p).is_symlink())
         {
-            self.index = Some(IndexSnapshot::load(
-                repo,
-                self.worktree(repo)?,
-                version,
-                file,
-            )?);
-            self.directories.retain(|(tree, _), _| !tree.is_empty());
-            self.settings.retain(|(tree, _), _| !tree.is_empty());
+            return Ok(config.included_for_path(path));
         }
-        Ok(self.index.as_mut().expect("refreshed index"))
-    }
-
-    fn refresh_index(&mut self, repo: &Path, path: &Path) -> Result<()> {
-        self.index_snapshot(repo)?.prepare(repo, path)
-    }
-
-    pub(super) fn for_clean(&mut self, repo: &Path, path: &Path) -> Result<Option<Config>> {
-        match self.repository(repo)? {
-            Repository::Bare => Ok(Some(Config::default())),
-            Repository::Outside => self.worktree_config(repo, &repo.join(path), None),
-            Repository::Worktree(root) => {
-                let root = root.clone();
-                self.worktree_config(repo, &root.join(path), Some(&root))
-            }
+        return Ok(CheckoutPath {
+            config: &config,
+            relative: &relative,
         }
+        .included());
     }
+    Ok(Some(config))
+}
 
-    pub(super) fn worktree_config(
-        &mut self,
-        repo: &Path,
-        path: &Path,
-        root: Option<&Path>,
-    ) -> Result<Option<Config>> {
-        let Some(candidate) = crate::config::discover_config_within(path, root) else {
-            return Ok(Some(Config::default()));
+enum VerificationSource<'a> {
+    Tree(&'a str),
+    Index(StagedIndex),
+}
+
+/// Cache only the settings and directories used by this round-trip check.
+pub(super) struct CheckoutConfigs<'a> {
+    repo: &'a Path,
+    source: VerificationSource<'a>,
+    directories: HashMap<PathBuf, ConfigEntry>,
+    settings: HashMap<PathBuf, Option<Config>>,
+    defaults: Config,
+}
+
+impl<'a> CheckoutConfigs<'a> {
+    pub(super) fn new(repo: &'a Path, source: super::BlobSource<'a>) -> Result<Self> {
+        let source = match source {
+            super::BlobSource::Tree(tree) => VerificationSource::Tree(tree),
+            super::BlobSource::Index => VerificationSource::Index(StagedIndex::open(repo)?),
         };
-        super::check_config_name(&candidate)?;
-        let Some(root) = root else {
-            return Ok(Config::from_path(&candidate)?.included_for_path(path));
-        };
-        let index = self.index_snapshot(repo)?;
-        let Some(config) = index.working_config(repo, root, &candidate)? else {
-            return Ok(None);
-        };
-        if (config.format.exclude.is_some() || !config.path_configs.is_empty())
-            && let Some(relative) = config.written_path_below_config_dir(path)
-        {
-            let parent = candidate.parent().expect("config has a parent");
-            let dir = parent.strip_prefix(root).expect("config inside worktree");
-            index.check_clean_spelling(repo, &dir.join(&relative))?;
-            // Git keeps the recorded case for tracked paths. A direct caller
-            // can also name a file through a link, where [paths] follows the
-            // target while exclusions still match the written name.
-            if !config.path_configs.is_empty()
-                && relative.ancestors().any(|p| parent.join(p).is_symlink())
-            {
-                return Ok(config.included_for_path(path));
-            }
-            return Ok(CheckoutPath {
-                config: &config,
-                relative: &relative,
-            }
-            .included());
-        }
-        Ok(Some(config))
+        Ok(Self {
+            repo,
+            source,
+            directories: HashMap::new(),
+            settings: HashMap::new(),
+            defaults: Config::default(),
+        })
     }
 
-    pub(super) fn for_path<'a>(
-        &'a mut self,
-        repo: &Path,
-        tree: &str,
-        path: &'a Path,
-    ) -> Result<Option<CheckoutPath<'a>>> {
-        if tree.is_empty() {
-            self.refresh_index(repo, path)?;
-        }
-        let selected = self.nearest_config(repo, tree, path)?;
-        self.load_selected(repo, tree, path, selected)
-    }
-
-    fn nearest_config(&mut self, repo: &Path, tree: &str, path: &Path) -> Result<ConfigEntry> {
+    pub(super) fn for_path<'p>(&'p mut self, path: &'p Path) -> Result<Option<CheckoutPath<'p>>> {
         if path.as_os_str().is_empty()
             || !path
                 .components()
@@ -267,35 +197,27 @@ impl CheckoutConfigs {
             ));
         }
         let parent = path.parent().expect("nonempty relative path");
-        let key = (tree.to_owned(), parent.to_owned());
-        let entry = match self.directories.entry(key) {
+        let selected = match self.directories.entry(parent.to_owned()) {
             Slot::Occupied(entry) => entry.into_mut(),
             Slot::Vacant(entry) => {
-                let mut candidates = parent.ancestors().map(|dir| dir.join("yamark.toml"));
-                let selected = if tree.is_empty() {
-                    let index = self
-                        .index
-                        .as_ref()
-                        .expect("staged configuration needs an index snapshot");
-                    candidates.find_map(|path| {
-                        index.entries.get(&path).cloned().map(|entry| (path, entry))
-                    })
-                } else {
-                    nearest_tree_entry(repo, tree, &candidates.collect::<Vec<_>>())?
+                let candidates: Vec<_> = parent
+                    .ancestors()
+                    .map(|dir| dir.join("yamark.toml"))
+                    .collect();
+                let selected = match &self.source {
+                    VerificationSource::Tree(tree) => {
+                        nearest_tree_entry(self.repo, tree, &candidates)?
+                    }
+                    VerificationSource::Index(index) => {
+                        let mut entries = index.entries(self.repo, &candidates)?;
+                        candidates
+                            .into_iter()
+                            .find_map(|path| entries.remove(&path).map(|e| (path, e)))
+                    }
                 };
                 entry.insert(selected)
             }
         };
-        Ok(entry.clone())
-    }
-
-    fn load_selected<'a>(
-        &'a mut self,
-        repo: &Path,
-        tree: &str,
-        path: &'a Path,
-        selected: ConfigEntry,
-    ) -> Result<Option<CheckoutPath<'a>>> {
         let Some((config_path, entry)) = selected else {
             return Ok(Some(CheckoutPath {
                 config: &self.defaults,
@@ -304,35 +226,56 @@ impl CheckoutConfigs {
         };
         let dir = config_path.parent().expect("config has a parent");
         let relative = path.strip_prefix(dir).expect("config is an ancestor");
-        let settings = match self.settings.entry((tree.to_owned(), config_path)) {
+        let settings = match self.settings.entry(config_path.clone()) {
             Slot::Occupied(slot) => slot.into_mut(),
             Slot::Vacant(slot) => {
-                let config = load_config(repo, tree, &slot.key().1, entry, self.index.as_mut())?;
-                slot.insert(config)
+                slot.insert(load_config(self.repo, &self.source, config_path, entry)?)
             }
         };
         Ok(settings
             .as_ref()
             .map(|config| CheckoutPath { config, relative }))
     }
+
+    pub(super) fn blob(&self, path: &Path) -> std::result::Result<String, String> {
+        let (mut git, source) = match &self.source {
+            VerificationSource::Tree(tree) => (
+                super::process::git_query(self.repo),
+                super::BlobSource::Tree(tree),
+            ),
+            VerificationSource::Index(index) => {
+                (index.command(self.repo), super::BlobSource::Index)
+            }
+        };
+        let bytes = super::process::checked_stdout(
+            git.arg("cat-file")
+                .arg("blob")
+                .arg(source.spec(path))
+                .output(),
+        )?;
+        String::from_utf8(bytes).map_err(|err| format!("git output was not UTF-8: {err}"))
+    }
 }
 
 fn load_config(
     repo: &Path,
-    tree: &str,
+    source: &VerificationSource<'_>,
     config_path: &Path,
-    entry: Entry,
-    index: Option<&mut IndexSnapshot>,
+    entry: &Entry,
 ) -> Result<Option<Config>> {
     let bytes = match entry {
         Entry::Conflict => return Ok(None),
-        Entry::File(oid) => git_stdout_bytes(repo, ["cat-file", "blob", &oid])
+        Entry::File(oid) => git_stdout_bytes(repo, ["cat-file", "blob", oid])
             .map(Some)
             .map_err(YamarkError::new),
-        Entry::Link(oid) if tree.is_empty() => {
-            linked_config_contents(repo, index.expect("staged config"), config_path, oid, None)
-        }
-        Entry::Link(_) => tree_symlink_contents(repo, tree, config_path).map(Some),
+        Entry::Link(oid) => match source {
+            VerificationSource::Index(index) => {
+                linked_config_contents(repo, LinkSource::Staged(index), config_path, oid.clone())
+            }
+            VerificationSource::Tree(tree) => {
+                tree_symlink_contents(repo, tree, config_path).map(Some)
+            }
+        },
     }
     .map_err(|err| err.with_path(config_path))?;
     let Some(bytes) = bytes else { return Ok(None) };
@@ -423,15 +366,23 @@ fn tree_symlink_contents(repo: &Path, tree: &str, path: &Path) -> Result<Vec<u8>
         .ok_or_else(|| YamarkError::new("config symlink has no file target in checkout"))
 }
 
+enum LinkSource<'a> {
+    Working(&'a Path),
+    Staged(&'a StagedIndex),
+}
+
 // Git stores the link mode in the index even when core.symlinks=false makes
 // its checkout a plain file. Clean reads both link text and settings locally.
 fn linked_config_contents(
     repo: &Path,
-    index: &mut IndexSnapshot,
+    source: LinkSource,
     path: &Path,
     mut oid: String,
-    worktree: Option<&Path>,
 ) -> Result<Option<Vec<u8>>> {
+    let worktree = match source {
+        LinkSource::Working(root) => Some(root),
+        LinkSource::Staged(_) => None,
+    };
     let read = |path: &Path, oid: &str| match worktree {
         Some(root) => fs::read(root.join(path)).map_err(|err| YamarkError::new(err.to_string())),
         None => git_stdout_bytes(repo, ["cat-file", "blob", oid]).map_err(YamarkError::new),
@@ -465,9 +416,9 @@ fn linked_config_contents(
                 Some(Component::CurDir) => continue,
                 Some(Component::ParentDir) if !current.as_os_str().is_empty() => {
                     // An index represents a directory by its tracked descendants.
-                    let exists = match worktree {
-                        Some(root) => root.join(&current).is_dir(),
-                        None => index.has_directory(repo, &current)?,
+                    let exists = match source {
+                        LinkSource::Working(root) => root.join(&current).is_dir(),
+                        LinkSource::Staged(index) => index.has_directory(repo, &current)?,
                     };
                     if !exists {
                         return Err(YamarkError::new(
@@ -487,7 +438,18 @@ fn linked_config_contents(
             if worktree.is_some_and(|root| root.join(&current).is_symlink()) {
                 break;
             }
-            match index.link_entry(repo, &current)? {
+            let entry = match source {
+                LinkSource::Working(_) => {
+                    index::working_entries(repo, index::literal_glob(":(top,glob)", &current)?)?
+                        .into_iter()
+                        .find(|(name, _)| *name == current)
+                        .map(|(_, entry)| entry)
+                }
+                LinkSource::Staged(index) => index
+                    .entries(repo, std::slice::from_ref(&current))?
+                    .remove(&current),
+            };
+            match entry {
                 Some(Entry::Conflict) if worktree.is_none() => return Ok(None),
                 Some(Entry::File(oid)) if pending.is_empty() => {
                     return read(&current, &oid).map(Some);

@@ -200,11 +200,7 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap) -> ExitCode {
     }
     run_stdin(
         path,
-        |path| {
-            let path = &checkout::lookup_path(path);
-            let mut configs = checkout::CheckoutConfigs::default();
-            direct_worktree_config(path, &mut configs)
-        },
+        |path| direct_worktree_config(&checkout::lookup_path(path)),
         filter_options(wrap),
         FormatExecutionOptions {
             markdown_wrap_override: Some(wrap),
@@ -213,14 +209,11 @@ fn run_git_filter(path: PathBuf, wrap: MarkdownWrap) -> ExitCode {
     )
 }
 
-fn direct_worktree_config(
-    path: &Path,
-    configs: &mut checkout::CheckoutConfigs,
-) -> crate::diagnostic::Result<Option<Config>> {
+fn direct_worktree_config(path: &Path) -> crate::diagnostic::Result<Option<Config>> {
     if env::var_os("GIT_DIR").is_some() || env::var_os("GIT_WORK_TREE").is_some() {
         // Git supplies a worktree-relative %f. Resolve its environment from
         // the directory in which it launched the filter.
-        return configs.for_clean(Path::new("."), path);
+        return checkout::for_clean(Path::new("."), path);
     }
 
     let absolute = std::path::absolute(path)
@@ -254,7 +247,7 @@ fn direct_worktree_config(
             root = Some(owner);
         }
     }
-    configs.worktree_config(
+    checkout::worktree_config(
         root.as_deref().unwrap_or(Path::new(".")),
         &path,
         root.as_deref(),
@@ -701,11 +694,12 @@ fn verify_roundtrip(
     width: usize,
 ) -> Result<(), String> {
     let mut failures = Vec::new();
-    let mut configs = checkout::CheckoutConfigs::default();
+    let mut configs =
+        checkout::CheckoutConfigs::new(repo_root, source).map_err(|err| err.diagnostic.render())?;
     for path in paths {
         let source_path = repo_root.join(path);
         let Some(file) = configs
-            .for_path(repo_root, source.tree(), path)
+            .for_path(path)
             .map_err(|err| err.diagnostic.render())?
         else {
             return Err(format!(
@@ -716,7 +710,7 @@ fn verify_roundtrip(
         let Some(config) = file.included() else {
             continue;
         };
-        let blob = git_blob(repo_root, source, path)?;
+        let blob = configs.blob(path)?;
         let smudged = format_git_filter_text(
             &source_path,
             blob.clone(),
@@ -767,10 +761,6 @@ fn write_smudged_worktree(repo_root: &Path, paths: &[PathBuf]) -> Result<(), Str
         &["checkout-index", "--force", "--index", "--"],
         paths,
     )
-}
-
-fn git_blob(repo_root: &Path, source: BlobSource<'_>, path: &Path) -> Result<String, String> {
-    git_stdout(repo_root, [OsString::from("show"), source.spec(path)])
 }
 
 fn format_git_filter_text(
