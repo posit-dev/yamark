@@ -120,11 +120,28 @@ fn same_directory_entries(root: &Path, tracked: &Path, candidate: &Path) -> io::
 
 pub(super) fn from_git_environment(path: &Path, mode: FilterMode) -> Result<Option<Config>> {
     let repo = Path::new(".");
-    // Keep Git's relative environment paths anchored to the launching directory.
+    let prefix = std::env::var_os("GIT_PREFIX");
+    if prefix.as_ref().is_some_and(|prefix| !prefix.is_empty()) {
+        // Git has moved from this prefix to the worktree root to run the
+        // filter. Plumbing can leave GIT_WORK_TREE relative to its old cwd.
+        let root = repo
+            .canonicalize()
+            .map_err(|err| YamarkError::new(err.to_string()))?;
+        return worktree_config(repo, path, Some(&root), mode);
+    }
     match super::process::discover_repository(repo).map_err(YamarkError::new)? {
         Repository::Bare => Ok(Some(Config::default())),
-        Repository::Outside => worktree_config(repo, &repo.join(path), None, mode),
-        Repository::Worktree(root) => worktree_config(repo, &root.join(path), Some(&root), mode),
+        Repository::Outside => worktree_config(repo, path, None, mode),
+        Repository::Worktree(root) => {
+            // Plumbing started outside the worktree still supplies a Git path.
+            // A direct CLI invocation takes a filename relative to its caller.
+            let file = if prefix.is_some() {
+                root.join(path)
+            } else {
+                path.to_owned()
+            };
+            worktree_config(repo, &file, Some(&root), mode)
+        }
     }
 }
 

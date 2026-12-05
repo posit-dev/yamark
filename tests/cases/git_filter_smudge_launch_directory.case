@@ -1,0 +1,29 @@
+-- git-fixture
+{
+  "cwd": "docs",
+  "config": {"core.hooksPath": ".git/no-hooks", "core.autocrlf": "false"},
+  "files": {
+    ".gitignore": "!*/\n!*.md\n!*.toml\n!/.gitattributes\n",
+    ".gitattributes": "*.md filter=yamark-md -text\n",
+    "docs/doc.md": "#   Keep\n",
+    "docs/yamark.toml": "[format]\nexclude = ['doc.md']\n"
+  }
+}
+-- args
+git-filter join --repo ..
+-- stdin
+-- stdout
+Joined yamark Git filter in {{repo}}
+Configured local filter driver and checked 1 committed Markdown file(s).
+-- stderr
+-- status
+0
+-- next
+-- git-args
+--git-dir=../.git --work-tree=.. cat-file --filters HEAD:docs/doc.md
+-- stdin
+-- stdout
+#   Keep
+-- stderr
+-- status
+0
