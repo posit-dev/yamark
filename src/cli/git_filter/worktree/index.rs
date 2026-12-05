@@ -38,10 +38,7 @@ impl IndexSnapshot {
         }))
     }
 
-    pub(super) fn lock(
-        &self,
-        operation: &'static str,
-    ) -> Result<tempfile::NamedTempFile, InstallError> {
+    pub(super) fn lock(&self, operation: &'static str) -> Result<IndexLock, InstallError> {
         lock_unchanged_index(&self.path.canonicalize()?, &self.contents, operation)
     }
 
@@ -71,13 +68,14 @@ impl IndexSnapshot {
             let timestamp = file.metadata()?.modified()?;
             let mut contents = Vec::new();
             file.read_to_end(&mut contents)?;
-            lock.write_all(&contents)?;
-            lock.as_file()
+            lock.file.write_all(&contents)?;
+            lock.file
+                .as_file()
                 .set_permissions(fs::metadata(&index)?.permissions())?;
-            lock.as_file().set_modified(timestamp)?;
+            lock.file.as_file().set_modified(timestamp)?;
             // Git flushed the private index. Flush the copy before publishing it.
-            lock.as_file().sync_all()?;
-            lock.persist(&index).map_err(|err| err.error)?;
+            lock.file.as_file().sync_all()?;
+            lock.file.persist(&index).map_err(|err| err.error)?;
             self.contents = contents;
             self.timestamp = timestamp;
         }
@@ -167,16 +165,50 @@ fn refresh_files(changed: &[&Path], git: &dyn Fn() -> Command) -> Result<bool, I
     Ok(true)
 }
 
+pub(super) struct IndexLock {
+    // Fields drop in declaration order. Unlink the lock before delivering a
+    // pending signal, including on a failed index comparison or publication.
+    file: tempfile::NamedTempFile,
+    #[cfg(unix)]
+    _signals: DeferredSignals,
+}
+
+#[cfg(unix)]
+struct DeferredSignals(nix::sys::signal::SigSet);
+
+#[cfg(unix)]
+impl DeferredSignals {
+    fn block() -> io::Result<Self> {
+        use nix::sys::signal::{SigSet, SigmaskHow, Signal::*};
+        let mut signals = SigSet::empty();
+        for signal in [SIGHUP, SIGINT, SIGQUIT, SIGTERM] {
+            signals.add(signal);
+        }
+        Ok(Self(signals.thread_swap_mask(SigmaskHow::SIG_BLOCK)?))
+    }
+}
+
+#[cfg(unix)]
+impl Drop for DeferredSignals {
+    fn drop(&mut self) {
+        self.0.thread_set_mask().expect("restore saved signal mask");
+    }
+}
+
 /// Use Git's lock-file convention: exclusive creation followed by an
 /// atomic rename. A failed comparison or write drops the lock untouched.
 fn lock_unchanged_index(
     index: &Path,
     original: &[u8],
     operation: &'static str,
-) -> Result<tempfile::NamedTempFile, InstallError> {
+) -> Result<IndexLock, InstallError> {
     let mut name = index.file_name().expect("index has a filename").to_owned();
     name.push(".lock");
-    let lock = tempfile::Builder::new()
+    // Only the CLI thread is live in this section. Git subprocesses and their
+    // pipe writers run before acquiring the lock or after releasing it.
+    #[cfg(unix)]
+    let signals = DeferredSignals::block()?;
+    let file = tempfile::Builder::new()
         .prefix(&name)
         .rand_bytes(0)
         .tempfile_in(index.parent().expect("index has a parent directory"))
@@ -187,6 +219,11 @@ fn lock_unchanged_index(
                 err.into()
             }
         })?;
+    let lock = IndexLock {
+        file,
+        #[cfg(unix)]
+        _signals: signals,
+    };
     if fs::read(index)? != original {
         return Err(InstallError::IndexBusy(format!(
             "index changed during {operation}"

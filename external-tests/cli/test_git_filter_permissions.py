@@ -276,3 +276,47 @@ def test_join_refresh_preserves_git_index_variants(
     assert path.read_bytes() == b"First sentence. Second sentence?\n"
     assert not unexpected.exists()
     assert index.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX interrupt and FIFO checkpoint")
+def test_interrupted_join_releases_its_index_lock(tmp_path: Path) -> None:
+    import signal
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    init_repo(repo)
+    (repo / ".gitattributes").write_text("*.md filter=yamark-md\n")
+    (repo / "doc.md").write_bytes(b"# Heading\n")
+    run_git(repo, "add", "-f", "--", ".")
+    run_git(repo, "commit", "-qm", "fixture")
+    git = shutil.which("git")
+    assert git is not None
+    shim = tmp_path / "git"
+    shim.write_text("""#!/bin/sh
+case " $* " in
+  *' checkout-index --prefix='*)
+    "$REAL_GIT" "$@" || exit $?
+    # Yamark opens the live index to compare it only after it acquires the lock.
+    mv .git/index .git/saved-index && mkfifo .git/index || exit 1
+    owner=$PPID
+    (
+      exec 3>.git/index
+      mv .git/saved-index .git/index && test -f .git/index.lock || exit 1
+      kill -INT "$owner"
+      cat .git/index >&3
+    ) </dev/null >/dev/null 2>&1 &
+    ;;
+  *) exec "$REAL_GIT" "$@" ;;
+esac
+""")
+    shim.chmod(0o700)
+    result = subprocess.run(
+        [os.environ["YAMARK_BIN"], "git-filter", "join"], cwd=repo, capture_output=True,
+        env={**os.environ, "REAL_GIT": git, "PATH": os.pathsep.join([str(tmp_path), os.environ["PATH"]])},
+        timeout=30,
+    )
+    assert result.returncode == -signal.SIGINT, result.stderr
+    assert not (repo / ".git/index.lock").exists()
+    (repo / "doc.md").write_text("# Edited\n")
+    run_git(repo, "add", "--", "doc.md")
+    assert run_git(repo, "show", ":doc.md").stdout == "# Edited\n"
