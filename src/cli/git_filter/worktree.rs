@@ -60,13 +60,30 @@ impl Checkout {
         prefix.push("/");
         let mut names = Vec::new();
         for path in &paths {
+            // Let the scratch filesystem decide which Git names are distinct.
+            // The worktree may use different case or normalization rules.
+            let scratch = converted.path().join(path);
+            fs::create_dir_all(scratch.parent().expect("checkout path has a parent"))?;
+            fs::File::create_new(&scratch).map_err(|err| {
+                if err.kind() == io::ErrorKind::AlreadyExists {
+                    InstallError::Failed(format!(
+                        "temporary checkout cannot distinguish {} from another selected path",
+                        path.display()
+                    ))
+                } else {
+                    err.into()
+                }
+            })?;
             names.extend_from_slice(path.as_os_str().as_encoded_bytes());
             names.push(0);
+        }
+        for path in &paths {
+            fs::remove_file(converted.path().join(path))?;
         }
         let mut git = process::git_query(repo_root);
         git.arg("checkout-index")
             .arg(prefix)
-            .args(["--force", "-z", "--stdin"])
+            .args(["-z", "--stdin"])
             .stderr(std::process::Stdio::piped());
         process::checked_stdout(driver::run_with_input(&mut git, &names))?;
 

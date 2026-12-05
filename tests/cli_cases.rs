@@ -217,7 +217,10 @@ fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> 
     } else {
         git(&["init", "-q"]);
     }
-    if fixture["requires-case-insensitive"] == true && !repo.path().join(".GIT").is_dir() {
+    let case_insensitive = repo.path().join(".GIT").is_dir();
+    if fixture["requires-case-insensitive"] == true && !case_insensitive
+        || fixture["requires-case-sensitive"] == true && case_insensitive
+    {
         return None;
     }
     git(&["config", "user.name", "CLI Case"]);
