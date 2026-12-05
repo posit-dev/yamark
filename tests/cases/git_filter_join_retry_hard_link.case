@@ -1,0 +1,39 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/.gitattributes\n!/*.md\n",
+    ".gitattributes": "*.md text eol=crlf filter=yamark-md\n",
+    "a.md": "First sentence.\r\nSecond sentence?\r\n",
+    "z.md": "Third sentence.\r\nFourth sentence?\r\n"
+  },
+  "hard-links": {".git/extra-link": "z.md"}
+}
+-- args
+git-filter join
+-- stdin
+-- stdout
+-- stderr
+error: {{repo}}/z.md: failed to install smudged file: cannot rewrite a file with multiple hard links
+-- git-worktree
+{"a.md": "First sentence.\r\nSecond sentence?\r\n", "z.md": "Third sentence.\r\nFourth sentence?\r\n"}
+-- git-status
+-- status
+1
+-- next
+-- unlink
+.git/extra-link
+-- args
+git-filter join
+-- stdin
+-- stdout
+Joined yamark Git filter in {{repo}}
+Configured local filter driver and checked 2 committed Markdown file(s).
+-- stderr
+-- git-worktree
+{"a.md": "First sentence. Second sentence?\r\n", "z.md": "Third sentence. Fourth sentence?\r\n"}
+-- git-index
+{"a.md": "First sentence.\nSecond sentence?\n", "z.md": "Third sentence.\nFourth sentence?\n"}
+-- git-status
+-- status
+0

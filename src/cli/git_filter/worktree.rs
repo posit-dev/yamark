@@ -102,10 +102,8 @@ impl Checkout {
                 let source = converted.path().join(path);
                 install_checkout_file(&source, &target, |current| {
                     // A write can fail partway, so record the backup before touching the file.
-                    if matches!(self, Self::Adopt) {
-                        fs::remove_file(&source)?;
-                        fs::File::create_new(&source)?.write_all(current)?;
-                    }
+                    fs::remove_file(&source)?;
+                    fs::File::create_new(&source)?.write_all(current)?;
                     changed.push(path.as_path());
                     Ok(())
                 })
@@ -126,7 +124,6 @@ impl Checkout {
             Ok(())
         })();
         if let Err(InstallError::Failed(err)) = &result
-            && matches!(self, Self::Adopt)
             && !changed.is_empty()
         {
             let lock = install_lock

@@ -80,6 +80,8 @@ The `git_filter_adopt_*.case` transcripts cover adoption with automatic CRLF con
 
 The optional `-- git-backups` mapping checks original file bytes in the backup directory reported after an incomplete adoption rollback. The transcript uses `{{backups}}` for the directory after verifying its contents.
 
+Use `-- next` for a second invocation in the same fixture. Each invocation has its own arguments, environment, and expected output. An optional `-- unlink` section names a fixture file to remove before that invocation. The hard-link retry case checks both files after the failed join, removes the extra link, and checks the successful join.
+
 Use `git-after-commit` in a Git fixture to run an ordered list of Git argument arrays after creating its commit. The `git_filter_check_committed_selection` and `git_filter_check_removed_attributes` cases use it to change the index and checkout while verifying the original commit.
 
 Set `"object-format": "sha1"` in a Git fixture when its protocol packets contain literal SHA-1 object IDs. Other fixtures use Git's default object format.

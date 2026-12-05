@@ -26,6 +26,6 @@ error: git failed: fatal: post.md: clean filter 'yamark-md' failed
 -- git-index
 {"post.md": "# Keep\n"}
 -- git-worktree
-{"post.md": "#    Keep\n"}
+{"post.md": "# Keep\n"}
 -- status
 1

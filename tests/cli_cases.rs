@@ -21,6 +21,7 @@ struct Case {
     git_index: Option<BTreeMap<String, String>>,
     git_worktree: Option<BTreeMap<String, String>>,
     git_backups: Option<BTreeMap<String, String>>,
+    unlink: Option<String>,
 }
 
 #[test]
@@ -42,30 +43,38 @@ fn cli_cases() {
     }
 
     for path in cases {
-        let case = parse_case(&fs::read_to_string(&path).unwrap());
-        if !cfg!(unix)
-            && case
-                .git_fixture
-                .as_ref()
-                .is_some_and(|fixture| fixture.get("unix-index-files").is_some())
-        {
-            continue;
+        run_transcript(&path);
+    }
+}
+
+fn run_transcript(path: &Path) {
+    let cases = parse_cases(&fs::read_to_string(path).unwrap());
+    let (repo, cwd) = if let Some(fixture) = &cases[0].git_fixture {
+        if !cfg!(unix) && fixture.get("unix-index-files").is_some() {
+            return;
         }
-        let repo = if let Some(fixture) = &case.git_fixture {
-            let Some(repo) = create_git_fixture(fixture) else {
-                continue;
-            };
-            Some(repo)
-        } else {
-            None
+        let Some(repo) = create_git_fixture(fixture) else {
+            return;
         };
+        let cwd = repo.path().join(fixture["cwd"].as_str().unwrap_or("."));
+        (Some(repo), Some(cwd))
+    } else {
+        (None, None)
+    };
+    for case in cases {
+        if let Some(name) = case.unlink {
+            fs::remove_file(
+                repo.as_ref()
+                    .expect("unlink needs git-fixture")
+                    .path()
+                    .join(name),
+            )
+            .unwrap();
+        }
         let mut command = Command::cargo_bin("yamark").unwrap();
         command.env("YAMARK_CASE_BIN", env!("CARGO_BIN_EXE_yamark"));
-        if let Some(repo) = &repo {
-            let cwd = case.git_fixture.as_ref().unwrap()["cwd"]
-                .as_str()
-                .unwrap_or(".");
-            command.current_dir(repo.path().join(cwd));
+        if let Some(cwd) = &cwd {
+            command.current_dir(cwd);
         }
         command.envs(&case.env).args(split_args(&case.args));
         command.write_stdin(case.stdin);
@@ -330,11 +339,9 @@ fn redact_repo(bytes: &[u8], repo: Option<&tempfile::TempDir>) -> String {
     }
 }
 
-fn parse_case(input: &str) -> Case {
-    let mut case = Case {
-        status: 0,
-        ..Case::default()
-    };
+fn parse_cases(input: &str) -> Vec<Case> {
+    let mut cases = Vec::new();
+    let mut case = Case::default();
     let mut section = String::new();
     let mut body = String::new();
 
@@ -342,6 +349,10 @@ fn parse_case(input: &str) -> Case {
         if let Some(name) = line.strip_prefix("-- ") {
             flush(&mut case, &section, &body);
             section = name.trim().to_owned();
+            if section == "next" {
+                cases.push(std::mem::take(&mut case));
+                section.clear();
+            }
             body.clear();
         } else {
             body.push_str(line);
@@ -349,7 +360,8 @@ fn parse_case(input: &str) -> Case {
         }
     }
     flush(&mut case, &section, &body);
-    case
+    cases.push(case);
+    cases
 }
 
 fn flush(case: &mut Case, section: &str, body: &str) {
@@ -370,6 +382,7 @@ fn flush(case: &mut Case, section: &str, body: &str) {
         "git-index" => case.git_index = Some(serde_json::from_str(value).unwrap()),
         "git-worktree" => case.git_worktree = Some(serde_json::from_str(value).unwrap()),
         "git-backups" => case.git_backups = Some(serde_json::from_str(value).unwrap()),
+        "unlink" => case.unlink = Some(value.to_owned()),
         "" => {}
         other => panic!("unknown case section {other}"),
     }
