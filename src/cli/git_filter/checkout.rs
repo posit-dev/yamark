@@ -67,8 +67,8 @@ impl IndexSnapshot {
     }
 }
 
-// Git supplied two case variants. They match only if each component names
-// the same directory entry, including when one spelling is a symlink.
+// Two spellings match only if each component names the same directory entry.
+// Distinct symlinks can resolve to the same target.
 fn same_directory_entries(root: &Path, tracked: &Path, candidate: &Path) -> io::Result<bool> {
     let mut parent = root.to_owned();
     for (stored, local) in tracked.iter().zip(candidate) {

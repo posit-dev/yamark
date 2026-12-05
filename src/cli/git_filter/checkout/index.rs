@@ -116,12 +116,13 @@ impl IndexSnapshot {
     }
 
     pub(super) fn config_spellings(&mut self, repo: &Path, candidate: &Path) -> Result<&[PathBuf]> {
-        // Git folds only ASCII. Keep the depth and ASCII components exact,
-        // then let the worktree identify aliases for the remaining components.
+        // Git folds only ASCII. Match one directory level per component and
+        // let the worktree identify aliases for the non-ASCII names.
         let mut spec = OsString::from(":(top,icase,glob)");
         for part in candidate.parent().expect("config has a parent") {
             if part.as_encoded_bytes().is_ascii() {
-                spec.push(literal_glob("", Path::new(part))?);
+                // Wildmatch compares a backslash-escaped byte to folded input.
+                spec.push(literal_glob("", Path::new(&part.to_ascii_lowercase()))?);
             } else {
                 spec.push("*");
             }
