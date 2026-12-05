@@ -26,10 +26,12 @@ fn edit_index(
     edit: impl FnOnce(&dyn Fn() -> Command) -> Result<bool, InstallError>,
 ) -> Result<(), InstallError> {
     let path = process::git_stdout_bytes(repo_root, ["rev-parse", "--git-path", "index"])?;
-    let index = repo_root.join(
-        driver::native_path(path.strip_suffix(b"\n").unwrap_or(&path))
-            .map_err(|err| err.to_string())?,
-    );
+    // Git locks and renames the target of a symlinked index.
+    let index = repo_root
+        .join(driver::native_path(
+            path.strip_suffix(b"\n").unwrap_or(&path),
+        )?)
+        .canonicalize()?;
     let scratch = process::private_tempdir().map_err(|err| err.to_string())?;
     let mut input = fs::File::open(&index)?;
     let timestamp = input.metadata()?.modified()?;

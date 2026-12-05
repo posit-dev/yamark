@@ -1,0 +1,30 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false", "core.fsync": "index", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/post.md\n!/.gitattributes\n",
+    "post.md": "First sentence. Second sentence?\n"
+  },
+  "symlinks": {".git/index-alias": ".git/index"}
+}
+-- args
+git-filter adopt
+-- env
+{"GIT_INDEX_FILE": ".git/index-alias"}
+-- stdin
+-- stdout
+Adopted yamark Git filter in {{repo}}
+Updated .gitattributes with 4 new attribute pattern(s)
+Staged .gitattributes and 1 normalized Markdown file(s).
+
+Review and commit with:
+  git diff --cached
+  git commit -m "Normalize Markdown with yamark Git filter"
+-- stderr
+-- git-index
+{
+  ".gitattributes": "*.md filter=yamark-md\n*.qmd filter=yamark-md\n*.Rmd filter=yamark-md\n*.rmd filter=yamark-md\n",
+  "post.md": "First sentence.\nSecond sentence?\n"
+}
+-- status
+0
