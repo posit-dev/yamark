@@ -34,7 +34,7 @@ source files.
 
 Clean and smudge read the nearest `yamark.toml` on disk, up to the worktree root. Both use declarative settings and skip external embedded formatters. Name the config exactly `yamark.toml` and use Git’s recorded spelling for paths. To record a case-only rename, run `git mv` through a temporary name.
 
-During checkout, Git can run the single-file smudge command before writing the incoming `yamark.toml`. For a path that must bypass Yamark in every checkout, put a rule such as `NEWS.md -filter` after the Markdown filter rule in the tracked `.gitattributes`.
+During checkout, Git can run the single-file smudge command before writing the incoming `yamark.toml`. To keep a path out of the shared filter, put a rule such as `NEWS.md -filter` after the Markdown filter rule in the tracked `.gitattributes`. For a personal filter installed with `setup`, put the exception after the rule in `.git/info/attributes`.
 
 ## VS Code diff preview
 
@@ -109,6 +109,8 @@ contract:
 ```sh
 yamark git-filter check
 ```
+
+The committed root `.gitattributes` must contain a `filter=yamark-md` rule. The check exercises Yamark’s built-in clean and smudge conversions on the selected regular Markdown files. Use a real checkout to exercise custom Git driver commands.
 
 At startup, `check` resolves `HEAD` once. It uses that tree for the entire
 check, including file selection, `.gitattributes`, `yamark.toml`, and Markdown
