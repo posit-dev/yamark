@@ -28,8 +28,7 @@ impl ExcludePatterns {
                 }
                 text = prefix;
             }
-            if let Some(pattern) = Pattern::from_bytes(text.as_bytes()) {
-                validate_classes(text)?;
+            if let Some(pattern) = parse_pattern(text)? {
                 patterns.push(pattern);
             }
         }
@@ -73,13 +72,15 @@ impl ExcludePatterns {
 
 // Wildmatch treats malformed classes as nonmatches. Diagnose them while loading
 // the config so a typo in an exclusion cannot silently allow an in-place write.
-fn validate_classes(pattern: &str) -> Result<()> {
+fn parse_pattern(pattern: &str) -> Result<Option<Pattern>> {
     let error = |msg: &str| {
         YamarkError::new(format!(
             "format.exclude: error parsing glob '{pattern}': {msg}"
         ))
     };
     let mut bytes = pattern.as_bytes().iter();
+    let mut normalized = Vec::new();
+    let mut start = 0;
     let next_member = |bytes: &mut std::slice::Iter<'_, u8>| {
         bytes
             .next()
@@ -141,9 +142,21 @@ fn validate_classes(pattern: &str) -> Result<()> {
             } else if byte == b'\\' {
                 previous = Some(next_member(&mut bytes)?);
             } else {
+                if byte == b'[' && bytes.as_slice().starts_with(b":") {
+                    // Without a terminating ":]", Git treats the '[' as a
+                    // literal member. Escape it explicitly for gix wildmatch.
+                    let bracket = pattern.len() - bytes.len() - 1;
+                    normalized.extend_from_slice(&pattern.as_bytes()[start..bracket]);
+                    normalized.push(b'\\');
+                    start = bracket;
+                }
                 previous = Some(byte);
             }
         }
     }
-    Ok(())
+    if normalized.is_empty() {
+        return Ok(Pattern::from_bytes(pattern.as_bytes()));
+    }
+    normalized.extend_from_slice(&pattern.as_bytes()[start..]);
+    Ok(Pattern::from_bytes(&normalized))
 }

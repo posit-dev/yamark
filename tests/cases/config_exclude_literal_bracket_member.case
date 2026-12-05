@@ -1,0 +1,20 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/*.md\n!/yamark.toml\n",
+    "yamark.toml": "[format]\nexclude = ['page[[:]*.md']\n",
+    "page[en].md": "#   Keep\n",
+    "page-en.md": "#   Format\n"
+  }
+}
+-- args
+format page[en].md page-en.md
+-- stdin
+-- stdout
+2 files scanned, 1 formatted, 0 unchanged, 1 skipped, 0 failed
+-- stderr
+-- git-worktree
+{"page[en].md": "#   Keep\n", "page-en.md": "# Format\n"}
+-- status
+0
