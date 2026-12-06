@@ -7,7 +7,7 @@ use std::{fs, io};
 
 use super::FilterMode;
 use super::driver::native_path;
-use super::process::{Repository, entry_fields, git_stdout_bytes};
+use super::process::{Repository, checked_stdout, entry_fields, git_stdout_bytes, snapshot_query};
 use crate::config::Config;
 use crate::diagnostic::{Result, YamarkError};
 
@@ -273,10 +273,9 @@ impl<'a> CheckoutConfigs<'a> {
 
     pub(super) fn blob(&self, path: &Path) -> std::result::Result<String, String> {
         let (mut git, source) = match &self.source {
-            VerificationSource::Tree(tree) => (
-                super::process::git_query(self.repo),
-                super::BlobSource::Tree(tree),
-            ),
+            VerificationSource::Tree(tree) => {
+                (snapshot_query(self.repo), super::BlobSource::Tree(tree))
+            }
             VerificationSource::Index(index) => {
                 (index.command(self.repo), super::BlobSource::Index)
             }
@@ -310,19 +309,21 @@ fn load_config(
 }
 
 fn tree_records(repo: &Path, tree: &str, candidates: &[PathBuf]) -> Result<Vec<u8>> {
-    let mut args = [
-        "--literal-pathspecs",
-        "ls-tree",
-        "--full-tree",
-        "-z",
-        "--end-of-options",
-        tree,
-        "--",
-    ]
-    .map(OsString::from)
-    .to_vec();
-    args.extend(candidates.iter().map(|path| git_path(path)));
-    git_stdout_bytes(repo, args).map_err(YamarkError::new)
+    checked_stdout(
+        snapshot_query(repo)
+            .args([
+                "--literal-pathspecs",
+                "ls-tree",
+                "--full-tree",
+                "-z",
+                "--end-of-options",
+                tree,
+                "--",
+            ])
+            .args(candidates.iter().map(|path| git_path(path)))
+            .output(),
+    )
+    .map_err(YamarkError::new)
 }
 
 fn nearest_tree_entry(

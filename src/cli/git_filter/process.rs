@@ -18,6 +18,14 @@ pub(super) fn git_query(repo: &Path) -> ProcessCommand {
     command
 }
 
+/// Snapshot path arguments already have the spelling stored by Git. On macOS,
+/// Git would otherwise recompose them as if they came from the filesystem.
+pub(super) fn snapshot_query(repo: &Path) -> ProcessCommand {
+    let mut command = git_query(repo);
+    command.args(["-c", "core.precomposeUnicode=false"]);
+    command
+}
+
 pub(super) fn run_git_with_paths(
     repo_root: &Path,
     prefix: &[&str],

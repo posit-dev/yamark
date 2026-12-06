@@ -10,7 +10,7 @@ use std::process::Command;
 
 use super::super::driver::native_path;
 use super::super::process::{
-    checked_stdout, entry_fields, git_bool, git_query, git_stdout, git_stdout_bytes,
+    checked_stdout, entry_fields, git_bool, git_query, git_stdout, git_stdout_bytes, snapshot_query,
 };
 use super::{Entry, git_path};
 use crate::diagnostic::{Result, YamarkError};
@@ -45,7 +45,7 @@ impl StagedIndex {
     }
 
     pub(super) fn command(&self, repo: &Path) -> Command {
-        let mut cmd = git_query(repo);
+        let mut cmd = snapshot_query(repo);
         cmd.env("GIT_INDEX_FILE", self.image.path());
         cmd
     }
