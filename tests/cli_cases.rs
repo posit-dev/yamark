@@ -5,6 +5,10 @@ use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 
+#[path = "support/git.rs"]
+mod git_fixture;
+use git_fixture::in_fixture;
+
 #[path = "support/symlink.rs"]
 mod symlink;
 
@@ -229,41 +233,9 @@ fn case_selection_rejects_unmatched_filters() {
     }
 }
 
-fn in_fixture(mut command: Command, cwd: &Path) -> Command {
-    command.current_dir(cwd);
-    // Hooks and Git plumbing can export paths into the caller's repository.
-    // Discover the fixture from its cwd and leave the caller's -c options behind.
-    for key in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_IMPLICIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_QUARANTINE_PATH",
-        "GIT_CONFIG",
-        "GIT_CONFIG_COUNT",
-        "GIT_CONFIG_PARAMETERS",
-        "GIT_PREFIX",
-        "GIT_NAMESPACE",
-        "GIT_GRAFT_FILE",
-        "GIT_REPLACE_REF_BASE",
-        "GIT_SHALLOW_FILE",
-    ] {
-        command.env_remove(key);
-    }
-    command
-}
-
 fn create_git_fixture(fixture: &serde_json::Value) -> Option<tempfile::TempDir> {
     let repo = tempfile::tempdir().unwrap();
-    let git = |args: &[&str]| {
-        in_fixture(Command::new("git"), repo.path())
-            .args(args)
-            .assert()
-            .success();
-    };
+    let git = |args: &[&str]| git_fixture::git(repo.path(), args);
     git(&["init", "-q"]);
     let case_insensitive = repo.path().join(".GIT").is_dir();
     if fixture["requires-case-insensitive"] == true && !case_insensitive {

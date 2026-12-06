@@ -1,10 +1,43 @@
 use std::fs;
+use std::path::Path;
 
 use assert_cmd::Command;
 use tempfile::tempdir;
 
 #[path = "support/git.rs"]
 mod support;
+
+fn init(repo: &Path) {
+    support::git(repo, &["init", "-q"]);
+    for (key, value) in [
+        ("user.name", "Git Filter Test"),
+        ("user.email", "git-filter@example.test"),
+        ("commit.gpgSign", "false"),
+        ("core.autocrlf", "false"),
+        ("core.hooksPath", ".git/no-hooks"),
+    ] {
+        support::git(repo, &["config", key, value]);
+    }
+}
+
+fn yamark(repo: &Path) -> Command {
+    support::in_fixture(Command::cargo_bin("yamark").unwrap(), repo)
+}
+
+#[test]
+fn git_path_fixtures_leave_the_callers_index_untouched() {
+    let caller = tempdir().unwrap();
+    let index = caller.path().join("index");
+    Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "check_excludes_a_blob_after_its_directory_is_deleted",
+        ])
+        .env("GIT_INDEX_FILE", &index)
+        .assert()
+        .success();
+    assert!(!index.exists());
+}
 
 #[test]
 fn git_filter_adopts_quoted_names() {
@@ -40,21 +73,11 @@ fn git_filter_preserves_native_paths_through_adopt_check_and_join() {
         let binary_contents = b"\0\xff\n\x80\r";
         let canonical = b"First sentence.\nSecond sentence?\n";
         let wrapped = b"First sentence. Second sentence?\n";
-        let git = |args: &[&str]| {
-            Command::new("git")
-                .current_dir(dir.path())
-                .args(args)
-                .assert()
-                .success()
-                .get_output()
-                .stdout
-                .clone()
-        };
+        let git = |args: &[&str]| support::git(dir.path(), args);
         let index_blob = |path: &OsString| {
             let mut spec = OsString::from(":");
             spec.push(path);
-            Command::new("git")
-                .current_dir(dir.path())
+            support::in_fixture(Command::new("git"), dir.path())
                 .arg("show")
                 .arg(spec)
                 .assert()
@@ -83,9 +106,7 @@ fn git_filter_preserves_native_paths_through_adopt_check_and_join() {
             );
         };
         let check = || {
-            Command::cargo_bin("yamark")
-                .unwrap()
-                .current_dir(dir.path())
+            yamark(dir.path())
                 .args(["git-filter", "check", "--markdown-wrap-at-column", "32"])
                 .assert()
                 .success()
@@ -93,11 +114,7 @@ fn git_filter_preserves_native_paths_through_adopt_check_and_join() {
                 .stderr("");
         };
 
-        git(&["init", "-q"]);
-        git(&["config", "user.name", "Git Filter Test"]);
-        git(&["config", "user.email", "git-filter@example.test"]);
-        git(&["config", "commit.gpgSign", "false"]);
-        git(&["config", "core.autocrlf", "false"]);
+        init(dir.path());
         git(&["config", "core.quotePath", quote_paths]);
         for path in &markdown_paths {
             fs::write(dir.path().join(path), wrapped).unwrap();
@@ -106,9 +123,7 @@ fn git_filter_preserves_native_paths_through_adopt_check_and_join() {
         git(&["add", "."]);
         git(&["commit", "-q", "-m", "fixture"]);
 
-        Command::cargo_bin("yamark")
-            .unwrap()
-            .current_dir(dir.path())
+        yamark(dir.path())
             .args(["git-filter", "adopt", "--markdown-wrap-at-column", "32"])
             .assert()
             .success()
@@ -117,9 +132,7 @@ fn git_filter_preserves_native_paths_through_adopt_check_and_join() {
         git(&["commit", "-q", "-m", "adopt"]);
         check();
 
-        Command::cargo_bin("yamark")
-            .unwrap()
-            .current_dir(dir.path())
+        yamark(dir.path())
             .args(["git-filter", "teardown"])
             .assert()
             .success()
@@ -134,9 +147,7 @@ fn git_filter_preserves_native_paths_through_adopt_check_and_join() {
         assert_files("after teardown and fresh checkout", canonical);
         assert_eq!(git(&["status", "--porcelain"]), b"");
 
-        Command::cargo_bin("yamark")
-            .unwrap()
-            .current_dir(dir.path())
+        yamark(dir.path())
             .args(["git-filter", "join", "--markdown-wrap-at-column", "32"])
             .assert()
             .success()
@@ -150,22 +161,9 @@ fn git_filter_preserves_native_paths_through_adopt_check_and_join() {
 #[test]
 fn git_filter_adopts_a_repository_with_an_excluded_non_utf8_file() {
     let dir = tempdir().unwrap();
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .current_dir(dir.path())
-            .args(args)
-            .assert()
-            .success()
-            .get_output()
-            .stdout
-            .clone()
-    };
+    let git = |args: &[&str]| support::git(dir.path(), args);
     let utf16 = [0xff, 0xfe, b'#', 0x00, b'\n', 0x00];
-    git(&["init", "-q"]);
-    git(&["config", "user.name", "Git Filter Test"]);
-    git(&["config", "user.email", "git-filter@example.test"]);
-    git(&["config", "commit.gpgSign", "false"]);
-    git(&["config", "core.autocrlf", "false"]);
+    init(dir.path());
     fs::write(
         dir.path().join("yamark.toml"),
         "[format]\nexclude = [\"NEWS.md\"]\n",
@@ -180,9 +178,7 @@ fn git_filter_adopts_a_repository_with_an_excluded_non_utf8_file() {
     git(&["add", "."]);
     git(&["commit", "-q", "-m", "fixture"]);
 
-    Command::cargo_bin("yamark")
-        .unwrap()
-        .current_dir(dir.path())
+    yamark(dir.path())
         .args(["git-filter", "adopt", "--markdown-wrap-at-column", "32"])
         .assert()
         .success()
@@ -195,9 +191,7 @@ fn git_filter_adopts_a_repository_with_an_excluded_non_utf8_file() {
     );
     git(&["commit", "-q", "-m", "adopt"]);
 
-    Command::cargo_bin("yamark")
-        .unwrap()
-        .current_dir(dir.path())
+    yamark(dir.path())
         .args(["git-filter", "check", "--markdown-wrap-at-column", "32"])
         .assert()
         .success()
@@ -226,19 +220,20 @@ fn check_excludes_a_blob_after_its_directory_is_deleted() {
     )
     .unwrap();
     fs::write(nested.join("keep.md"), utf16).unwrap();
-    support::init(&repo);
+    init(&repo);
     git(&["add", "-f", "--", "."]);
     git(&["commit", "-qm", "fixture"]);
-    support::setup_filter(&repo);
+    yamark(&repo)
+        .args(["git-filter", "setup"])
+        .assert()
+        .success();
     fs::remove_dir_all(nested).unwrap();
 
     // On case-insensitive volumes Git retains the worktree spelling supplied
     // here, while canonicalization may restore the directory entry's case.
     let alias = tmp.path().join("REPO");
     let worktree = if alias.is_dir() { &alias } else { &repo };
-    Command::cargo_bin("yamark")
-        .unwrap()
-        .current_dir(&repo)
+    yamark(&repo)
         .env("GIT_WORK_TREE", worktree)
         .args(["git-filter", "check"])
         .assert()
@@ -248,30 +243,15 @@ fn check_excludes_a_blob_after_its_directory_is_deleted() {
 
 fn check_git_filter_paths(paths: &[&str]) {
     let dir = tempdir().unwrap();
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .current_dir(dir.path())
-            .args(args)
-            .assert()
-            .success()
-            .get_output()
-            .stdout
-            .clone()
-    };
-    git(&["init", "-q"]);
-    git(&["config", "user.name", "Git Filter Test"]);
-    git(&["config", "user.email", "git-filter@example.test"]);
-    git(&["config", "commit.gpgSign", "false"]);
-    git(&["config", "core.autocrlf", "false"]);
+    let git = |args: &[&str]| support::git(dir.path(), args);
+    init(dir.path());
     git(&["config", "core.quotePath", "true"]);
     for path in paths {
         fs::write(dir.path().join(path), "First sentence. Second sentence?\n").unwrap();
     }
     git(&["add", "."]);
     git(&["commit", "-q", "-m", "fixture"]);
-    Command::cargo_bin("yamark")
-        .unwrap()
-        .current_dir(dir.path())
+    yamark(dir.path())
         .args(["git-filter", "adopt", "--markdown-wrap-at-column", "32"])
         .assert()
         .success()

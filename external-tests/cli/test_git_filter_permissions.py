@@ -9,6 +9,8 @@ import pytest
 
 from test_git_filter import init_repo, run_git
 
+pytestmark = pytest.mark.usefixtures("git_fixture_environment")
+
 
 @pytest.mark.skipif(os.name != "posix", reason="Unix directory access modes")
 def test_check_uses_private_scratch_directory(tmp_path: Path) -> None:

@@ -13,6 +13,8 @@ import pytest
 
 from _support import decode_output, run_cli_case
 
+pytestmark = pytest.mark.usefixtures("git_fixture_environment")
+
 
 def test_git_filter_clean_writes_sentence_per_line_markdown_to_stdout() -> None:
     run_cli_case(
