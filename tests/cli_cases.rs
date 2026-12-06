@@ -49,18 +49,31 @@ fn cli_cases() {
 #[test]
 fn git_transcripts_are_confined_to_the_fixture() {
     let caller = tempfile::tempdir().unwrap();
-    let result = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "cli_cases"])
-        .env("YAMARK_CASE", "git_filter_check_committed_selection")
-        .env("GIT_DIR", caller.path().join(".git"))
-        .env("GIT_WORK_TREE", caller.path())
-        .env("GIT_INDEX_FILE", caller.path().join("index"))
-        .env("GIT_CONFIG_COUNT", "1")
-        .env("GIT_CONFIG_KEY_0", "filter.yamark-md.clean")
-        .env("GIT_CONFIG_VALUE_0", "git hash-object --stdin")
-        .assert();
-    assert_eq!(fs::read_dir(caller.path()).unwrap().count(), 0);
-    result.success();
+    let global = tempfile::NamedTempFile::new().unwrap();
+    fs::write(
+        global.path(),
+        "[filter \"yamark-md\"]\nclean = git hash-object --stdin\n",
+    )
+    .unwrap();
+    for case in [
+        "git_filter_check_committed_selection",
+        "git_filter_adopt_lf.case",
+    ] {
+        let result = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "cli_cases"])
+            .env("YAMARK_CASE", case)
+            .env("GIT_DIR", caller.path().join(".git"))
+            .env("GIT_WORK_TREE", caller.path())
+            .env("GIT_INDEX_FILE", caller.path().join("index"))
+            .env("GIT_CONFIG_GLOBAL", global.path())
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", "filter.yamark-md.clean")
+            .env("GIT_CONFIG_VALUE_0", "cat")
+            .env("GIT_CONFIG_PARAMETERS", "'filter.yamark-md.clean'='cat'")
+            .assert();
+        assert_eq!(fs::read_dir(caller.path()).unwrap().count(), 0);
+        result.success();
+    }
 }
 
 fn run_transcript(path: &Path) {
@@ -219,7 +232,7 @@ fn case_selection_rejects_unmatched_filters() {
 fn in_fixture(mut command: Command, cwd: &Path) -> Command {
     command.current_dir(cwd);
     // Hooks and Git plumbing can export paths into the caller's repository.
-    // Keep user configuration, but let Git discover the fixture from its cwd.
+    // Discover the fixture from its cwd and leave the caller's -c options behind.
     for key in [
         "GIT_DIR",
         "GIT_WORK_TREE",
@@ -230,6 +243,8 @@ fn in_fixture(mut command: Command, cwd: &Path) -> Command {
         "GIT_ALTERNATE_OBJECT_DIRECTORIES",
         "GIT_QUARANTINE_PATH",
         "GIT_CONFIG",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
         "GIT_PREFIX",
         "GIT_NAMESPACE",
         "GIT_GRAFT_FILE",
