@@ -1,0 +1,18 @@
+-- git-fixture
+{
+  "requires-case-insensitive": true,
+  "config": {"core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/YAMARK.TOML\n",
+    "YAMARK.TOML": "[format]\nexclude = ['NEWS.md']\n"
+  }
+}
+-- args
+git-filter clean --stdin-filename NEWS.md
+-- stdin
+#   Keep
+-- stdout
+-- stderr
+{{repo}}/YAMARK.TOML:1:1: error: rename the Git filter configuration file to exactly yamark.toml
+-- status
+1

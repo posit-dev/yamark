@@ -32,6 +32,12 @@ output to keep storage diffs small.
 Unsupported paths fail. The filter is for Markdown-like files, not YAML or
 source files.
 
+Clean and smudge read the nearest `yamark.toml` on disk, up to the worktree root. Both use declarative settings and skip external embedded formatters. Name the config exactly `yamark.toml` and use Git’s recorded spelling for paths. To record a case-only rename, run `git mv` through a temporary name.
+
+During checkout, Git can run the single-file smudge command before writing the incoming `yamark.toml`. To keep a path out of the shared filter, put a rule such as `NEWS.md -filter` after the Markdown filter rule in the tracked `.gitattributes`. For a personal filter installed with `setup`, put the exception after the rule in `.git/info/attributes`.
+
+With `core.symlinks=false`, Git writes a symbolic link as a plain file containing its target name. During a branch switch, smudge follows that name only while its bytes match the indexed link. It can read incoming TOML settings directly. If it cannot identify the settings, it leaves the Markdown as stored in Git. A file left in sentence-per-line form is safe to edit.
+
 ## VS Code diff preview
 
 Command-line `git diff` applies the clean filter to the working-tree side, so
@@ -54,6 +60,8 @@ markers through the public extension API. The underlying VS Code behavior is
 tracked in [microsoft/vscode#302990](https://github.com/microsoft/vscode/issues/302990).
 
 ## Adopt a repository
+
+Run `adopt` and `join` in a clean, full checkout with no other process editing files or staging changes. These commands rewrite working files. Use `git-filter check` for read-only verification.
 
 For a shared repository, the maintainer path is:
 
@@ -104,7 +112,15 @@ contract:
 yamark git-filter check
 ```
 
-It fails if any tracked Markdown file selected by `.gitattributes` violates:
+The committed root `.gitattributes` must contain a `filter=yamark-md` rule. The check exercises Yamark’s built-in clean and smudge conversions on the selected regular Markdown files. Use a real checkout to exercise custom Git driver commands.
+
+At startup, `check` resolves `HEAD` once. It uses that tree for the entire
+check, including file selection, `.gitattributes`, `yamark.toml`, and Markdown
+contents, even if the files are missing from the working tree.
+Checking a commit leaves the index alone and skips its
+`post-index-change` hooks. Git still applies its usual attribute
+precedence, including overrides in `.git/info/attributes`. The check fails
+if any selected file violates:
 
 ```text
 clean(smudge(blob)) == blob

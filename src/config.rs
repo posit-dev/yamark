@@ -2,9 +2,10 @@ use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
 
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
+mod exclude;
+
+pub use exclude::ExcludePatterns;
 
 use crate::core::directives::TemplateDelimiter;
 use crate::core::document::{AbbreviationOverrides, MarkdownTableWidths, MarkdownWrap};
@@ -22,6 +23,16 @@ pub struct Config {
     pub config_dir: Option<PathBuf>,
 }
 
+/// Formatting settings from the `[format]` table.
+///
+/// ```
+/// use yamark::config::FormatConfig;
+///
+/// let format = FormatConfig {
+///     compact: Some(true),
+///     ..Default::default()
+/// };
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct FormatConfig {
     pub compact: Option<bool>,
@@ -29,9 +40,7 @@ pub struct FormatConfig {
     pub markdown_table_widths: Option<MarkdownTableWidths>,
     pub markdown_horizontal_rule: Option<&'static str>,
     pub abbreviations: AbbreviationOverrides,
-    /// Compiled `exclude` patterns, matched against paths relative to the
-    /// config directory.
-    pub(crate) exclude: Option<Arc<Gitignore>>,
+    pub exclude: Option<ExcludePatterns>,
 }
 
 #[derive(Debug, Clone)]
@@ -65,9 +74,12 @@ impl Config {
                 Diagnostic::error(format!("failed to read config: {err}")).with_path(path),
             )
         })?;
-        let mut config = Self::from_toml_str(&input).map_err(|err| err.with_path(path))?;
-        let absolute = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        config.config_dir = absolute.parent().map(Path::to_path_buf);
+        Self::from_toml_at(&input, path)
+    }
+
+    pub(crate) fn from_toml_at(input: &str, path: &Path) -> Result<Self> {
+        let mut config = Self::from_toml_str(input).map_err(|err| err.with_path(path))?;
+        config.config_dir = path.parent().map(absolute_normalized_path);
         Ok(config)
     }
 
@@ -120,12 +132,19 @@ impl Config {
         Ok(config)
     }
 
+    pub(crate) fn included_for_path(&self, path: &Path) -> Option<Self> {
+        (!self.excludes(path)).then(|| self.for_formatted_path(path))
+    }
+
     pub fn for_formatted_path(&self, path: &Path) -> Self {
         if self.path_configs.is_empty() {
             return self.clone();
         }
+        self.for_relative_path(&self.relative_formatted_path(path))
+    }
+
+    pub(crate) fn for_relative_path(&self, relative: &Path) -> Self {
         let mut config = self.clone();
-        let relative = self.relative_formatted_path(path);
         let mut matching = self
             .path_configs
             .iter()
@@ -158,14 +177,7 @@ impl Config {
         let Some(relative) = self.written_path_below_config_dir(path) else {
             return false;
         };
-        // As in Git, a `!` pattern cannot re-include a file below an excluded
-        // directory. Check ancestors before matching the file itself.
-        relative
-            .ancestors()
-            .skip(1)
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .any(|dir| exclude.matched(dir, true).is_ignore())
-            || exclude.matched(&relative, false).is_ignore()
+        exclude.excludes(&relative)
     }
 
     /// Returns the path below the config directory, or `None` outside it.
@@ -175,7 +187,7 @@ impl Config {
     /// target's. The config directory is identified by its canonical path,
     /// allowing symlinks above it and nonexistent virtual stdin paths.
     /// `[paths]` keys instead match the resolved location of a file.
-    fn written_path_below_config_dir(&self, path: &Path) -> Option<PathBuf> {
+    pub(crate) fn written_path_below_config_dir(&self, path: &Path) -> Option<PathBuf> {
         let cwd = || fs::canonicalize(".").unwrap_or_else(|_| PathBuf::from("."));
         let base = self.config_dir.clone().unwrap_or_else(cwd);
         let path = if path.is_absolute() {
@@ -184,20 +196,7 @@ impl Config {
             cwd().join(path)
         };
         let path = resolve_parent_components(&path);
-        if let Ok(relative) = path.strip_prefix(&base) {
-            return Some(relative.to_path_buf());
-        }
-        // Use the outermost matching ancestor, consistent with the prefix match.
-        let ancestors = path.ancestors().skip(1).collect::<Vec<_>>();
-        ancestors
-            .into_iter()
-            .rev()
-            .find(|ancestor| fs::canonicalize(ancestor).is_ok_and(|dir| dir == base))
-            .map(|ancestor| {
-                path.strip_prefix(ancestor)
-                    .expect("an ancestor is a prefix of its path")
-                    .to_path_buf()
-            })
+        written_path_below(&path, &base)
     }
 
     fn relative_formatted_path(&self, path: &Path) -> PathBuf {
@@ -208,24 +207,45 @@ impl Config {
     }
 }
 
-/// Resolves an absolute `path` through its last `..` component using the
-/// filesystem when possible, keeping later names as written.
-///
-/// The filesystem resolves `..` after following symlinks, so collapsing it
-/// lexically could name a different file.
-fn resolve_parent_components(path: &Path) -> PathBuf {
-    let components = path.components().collect::<Vec<_>>();
-    let Some(last_parent) = components
-        .iter()
-        .rposition(|component| *component == Component::ParentDir)
-    else {
-        return push_normalized(PathBuf::new(), path);
-    };
-    let (resolved, written) = components.split_at(last_parent + 1);
-    push_normalized(
-        absolute_normalized_path(&resolved.iter().collect::<PathBuf>()),
-        &written.iter().collect::<PathBuf>(),
-    )
+/// Follow a directory alias only as far as needed to enter the requested tree.
+/// Keep all names below that point as written, including other symlinks.
+fn written_path_below(path: &Path, directory: &Path) -> Option<PathBuf> {
+    if let Ok(relative) = path.strip_prefix(directory) {
+        return Some(relative.to_owned());
+    }
+    let directory = directory.canonicalize().ok()?;
+    let ancestors = path.ancestors().skip(1).collect::<Vec<_>>();
+    ancestors.into_iter().rev().find_map(|ancestor| {
+        let resolved = ancestor.canonicalize().ok()?;
+        let inside = resolved.strip_prefix(&directory).ok()?;
+        Some(inside.join(path.strip_prefix(ancestor).ok()?))
+    })
+}
+
+/// Preserve written symlink names while resolving each `..` to its filesystem
+/// parent. A missing directory in a virtual stdin path has only a lexical parent.
+pub(crate) fn resolve_parent_components(path: &Path) -> PathBuf {
+    let mut written = PathBuf::new();
+    for component in path.components() {
+        if component != Component::ParentDir {
+            written.push(component.as_os_str());
+            continue;
+        }
+        let parent = fs::canonicalize(written.join(".."));
+        written.pop();
+        if let Ok(parent) = parent {
+            // A symlink followed by `..` can land elsewhere. Keep the deepest
+            // written prefix that still leads to this parent.
+            written = written
+                .ancestors()
+                .find_map(|prefix| {
+                    let resolved = fs::canonicalize(prefix).ok()?;
+                    Some(prefix.join(parent.strip_prefix(resolved).ok()?))
+                })
+                .unwrap_or(parent);
+        }
+    }
+    written
 }
 
 fn absolute_normalized_path(path: &Path) -> PathBuf {
@@ -287,18 +307,23 @@ fn default_template_delimiters() -> Vec<TemplateDelimiter> {
 }
 
 pub fn discover_config_path(path: &Path) -> Option<PathBuf> {
-    // Resolve relative paths before walking parents, including virtual stdin
-    // paths that do not exist. Otherwise discovery stops at the working directory.
+    discover_config_within(path, None)
+}
+
+pub(crate) fn discover_config_within(path: &Path, root: Option<&Path>) -> Option<PathBuf> {
+    // Resolve relative paths before walking parents, including virtual stdin paths.
     let path = std::path::absolute(path).ok()?;
-    let mut dir = path.parent().unwrap_or_else(|| Path::new("."));
-    loop {
-        let candidate = dir.join("yamark.toml");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-        let parent = dir.parent()?;
-        dir = parent;
-    }
+    let path = if let Some(root) = root {
+        let path = resolve_parent_components(&path);
+        root.join(written_path_below(&path, root)?)
+    } else {
+        path
+    };
+    path.parent()?
+        .ancestors()
+        .take_while(|dir| root.is_none_or(|root| dir.starts_with(root)))
+        .map(|dir| dir.join("yamark.toml"))
+        .find(|candidate| candidate.is_file())
 }
 
 fn apply_template_layer(
@@ -386,32 +411,9 @@ fn apply_format_layer(value: &toml::Value, format: &mut FormatConfig) -> Result<
         format.abbreviations = parse_abbreviations(value)?;
     }
     if let Some(value) = table.get("exclude") {
-        format.exclude = Some(Arc::new(parse_exclude(value)?));
+        format.exclude = Some(ExcludePatterns::parse(value)?);
     }
     Ok(())
-}
-
-fn parse_exclude(value: &toml::Value) -> Result<Gitignore> {
-    let patterns = value
-        .as_array()
-        .and_then(|patterns| {
-            patterns
-                .iter()
-                .map(toml::Value::as_str)
-                .collect::<Option<Vec<_>>>()
-        })
-        .ok_or_else(|| YamarkError::new("format.exclude must be an array of strings"))?;
-    // The empty root matches patterns against paths that are already relative
-    // to the config directory, which is unknown while parsing TOML text.
-    let mut builder = GitignoreBuilder::new("");
-    for pattern in patterns {
-        builder
-            .add_line(None, pattern)
-            .map_err(|err| YamarkError::new(format!("format.exclude: {err}")))?;
-    }
-    builder
-        .build()
-        .map_err(|err| YamarkError::new(format!("format.exclude: {err}")))
 }
 
 fn parse_abbreviations(value: &toml::Value) -> Result<AbbreviationOverrides> {

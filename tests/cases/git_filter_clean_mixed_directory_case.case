@@ -1,0 +1,24 @@
+-- git-fixture
+{
+  "requires-case-insensitive": true,
+  "config": {"core.hooksPath": ".git/no-hooks", "core.autocrlf": "false", "core.ignoreCase": "false"},
+  "files": {
+    ".gitignore": "!*/\n!*.md\n!*.toml\n!/.gitattributes\n",
+    "Docs/x.md": "#   Keep\n",
+    "Docs/y.md": "Second.\n",
+    "yamark.toml": "[format]\nexclude = ['/Docs/x.md']\n"
+  },
+  "git-after-commit": [
+    ["-c", "alias.record=!oid=$(git rev-parse :Docs/y.md) && git update-index --force-remove Docs/y.md && git update-index --add --cacheinfo 100644 $oid docs/y.md", "record"],
+    ["config", "core.ignoreCase", "true"]
+  ]
+}
+-- args
+git-filter clean --stdin-filename Docs/x.md
+-- stdin
+#   Keep
+-- stdout
+#   Keep
+-- stderr
+-- status
+0

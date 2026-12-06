@@ -41,14 +41,22 @@ exclude = ["slides/", "*.generated.md", "/NEWS.md"]
 `exclude` lists files that `yamark format` leaves unchanged. Patterns use
 [gitignore syntax](https://git-scm.com/docs/gitignore#_pattern_format) and are
 relative to the directory containing `yamark.toml` or the file passed with
-`--config`. Names below that directory are matched as written, so a symbolic
-link matches by its own name, not its target's. A pattern without a slash
-matches at any depth. A leading slash anchors the pattern to the config
-directory, and a trailing slash matches a directory and everything below it. A
+`--config`. For example, if `project/yamark.toml` is a symbolic link to shared
+settings, `/NEWS.md` selects `project/NEWS.md`. Names below the config
+directory match as written, including symbolic link names.
+
+A pattern without a slash matches at any depth. Braces match literally, so
+`{id}.md` selects files named `{id}.md`. A leading slash anchors the pattern to
+the config directory, and a trailing slash matches a directory and everything below it. A
 later `!` pattern re-includes a file matched by a file-level pattern. As in
 Git, a `!` pattern cannot re-include a file below an excluded directory,
 regardless of pattern order. Patterns never match a file outside the config
 directory.
+
+Character classes match one byte within a path component. For example,
+`[[:digit:]]*.md` matches `1-report.md`, and `[a\-c].md` matches `a.md`,
+`-.md`, and `c.md`. A negated class such as `[!0-9]` cannot match a path
+separator. Yamark reports malformed classes before formatting.
 
 Ignore files such as `.gitignore` and `.ignore` affect only directory traversal.
 `exclude` also applies to explicit paths and stdin:

@@ -1,0 +1,19 @@
+-- git-fixture
+{
+  "config": {
+    "core.autocrlf": "false"
+  },
+  "files": {
+    ".gitattributes": "*.md filter=yamark-md\n",
+    "yamark.toml": "[format]\nmarkdown_horizontal_rule = \"***\"\n\n[embedded.example]\nformatter = { command = [\"yamark-test-formatter-not-installed\", \"{path}\"], path_suffix = \".txt\" }\n",
+    "post.md": "***\n\n```example\nunformatted  input\n```\n"
+  }
+}
+-- args
+git-filter check
+-- stdin
+-- stdout
+yamark Git filter check passed for 1 Markdown file(s).
+-- stderr
+-- status
+0

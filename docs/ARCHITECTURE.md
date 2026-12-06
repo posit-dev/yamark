@@ -98,6 +98,8 @@ Workspace traversal owns configuration discovery and writes. Format stdin uses i
 
 `[format] exclude` applies to each path after configuration discovery, so it covers explicit paths and stdin as well as directory walks. Excluded files are skipped before reading; excluded stdin is returned as bytes without decoding for editors and Git filters. Ignore files only prune directory walks. Patterns match names below the config directory as written, so a symbolic link matches by its own name, not its target's. They never exclude paths outside the config directory. `[paths]` keys match a file's resolved location.
 
+Direct clean and smudge resolve the nearest working-tree config from the input path. Clean checks the spelling Git will stage, including names reserved by intent-to-add. Smudge uses the incoming filename because the index may still describe the outgoing tree. A round-trip check selects its config from the same source as the blob. Staged verification shares one index image across the batch and looks up only candidate configs and their link targets when loading settings. The committed check pins the tree at startup and matches each repository-relative path before reading its contents. Built-in conversions use declarative settings and skip external embedded formatters.
+
 The plugin registry selects embedded formatters. External process code owns stdin/stdout exchange and diagnostics; recursive emitters own dedenting, reindenting, and restoring structural delimiters. Keep these responsibilities separate when changing an external formatter contract.
 
 The editor extension passes text to the CLI and applies returned edits. It does not maintain an independent Markdown or YAML formatter.

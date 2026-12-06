@@ -1,0 +1,20 @@
+-- git-fixture
+{
+  "config": {"core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!*/\n!*.md\n!yamark.toml\n",
+    "left/doc.md": "Current repository.\n",
+    "right/yamark.toml": "[format]\nexclude = ['NEWS.md']\n"
+  },
+  "git-after-commit": [["init", "-q", "left"], ["init", "-q", "right"]],
+  "cwd": "left"
+}
+-- args
+git-filter clean --stdin-filename ../right/missing/NEWS.md
+-- stdin
+#   Keep
+-- stdout
+#   Keep
+-- stderr
+-- status
+0

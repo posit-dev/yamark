@@ -1,0 +1,20 @@
+-- git-fixture
+{
+  "config": {"core.precomposeUnicode": "false", "core.autocrlf": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!/.gitattributes\n!*/\n!yamark.toml\n!*.md\n",
+    ".gitattributes": "*.md filter=yamark-md -text\n",
+    "cafe\u0301/yamark.toml": "[format]\nexclude = ['keep.md']\n",
+    "cafe\u0301/keep.md": "#   Preserve\n",
+    "cafe\u0301/post.md": "# Canonical\n"
+  },
+  "git-after-commit": [["config", "core.precomposeUnicode", "true"]]
+}
+-- args
+git-filter check
+-- stdin
+-- stdout
+yamark Git filter check passed for 2 Markdown file(s).
+-- stderr
+-- status
+0

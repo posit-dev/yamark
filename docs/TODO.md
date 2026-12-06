@@ -2,6 +2,12 @@
 
 Record reproduced unresolved bugs and agreed follow-up work here, with the owning boundary and the evidence needed to close each item. Keep historical proposals in `design-sketches/`; they are not pending release requirements.
 
+## Git checkout and worktree installation
+
+Git can smudge Markdown before checking out its tracked `yamark.toml`. Resolve the incoming settings from Git’s checkout request and verify byte preservation in a fresh worktree, through merges, and when the incoming config is uncertain.
+
+The shared filter installation commands need exclusive access to a full checkout. Give `adopt` and `join` their own conversion and rollback step that preserves intervening index and working-file edits, local permissions, and sparse entries.
+
 ## File-scoped YAML directives override narrower scopes
 
 After parsing, `YamlParser::parse` in `src/core/yaml.rs` replays the accumulated `scope=file` delta over every AST node and nested Markdown document. The replay overwrites a `scope=next` or `scope=from-here` directive that sets the same option or corrects the same abbreviation, even when that directive comes later. For example, after `# fmt: wrap=sentence scope=file`, a later `# fmt: wrap=none scope=next` has no effect. The replay also overwrites a `scope=file` directive inside a nested Markdown scalar. The Markdown parser patches existing nodes when it reaches a file-scoped directive, so a later directive takes precedence there.

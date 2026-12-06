@@ -1,0 +1,23 @@
+-- git-fixture
+{
+  "requires-case-insensitive": true,
+  "config": {"core.autocrlf": "false", "core.ignoreCase": "false", "core.hooksPath": ".git/no-hooks"},
+  "files": {
+    ".gitignore": "!*/\n!yamark.toml\n!*.md\n",
+    "Docs/yamark.toml": "[format]\nexclude = ['doc.md']\n",
+    "Docs/doc.md": "# Draft\n"
+  },
+  "git-after-commit": [
+    ["-c", "alias.record-path=!oid=$(git rev-parse :Docs/doc.md) && git update-index --force-remove Docs/doc.md && git update-index --add --cacheinfo 100644 $oid docs/doc.md", "record-path"],
+    ["config", "core.ignoreCase", "true"]
+  ]
+}
+-- args
+git-filter clean --stdin-filename docs/doc.md
+-- stdin
+#   Keep
+-- stdout
+-- stderr
+Docs/yamark.toml:1:1: error: Git records this config with a different spelling. Use git mv to move it to a temporary name, then to docs/yamark.toml
+-- status
+1

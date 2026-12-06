@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import shlex
 import subprocess
 from pathlib import Path
@@ -11,6 +12,8 @@ from tempfile import TemporaryDirectory
 import pytest
 
 from _support import decode_output, run_cli_case
+
+pytestmark = pytest.mark.usefixtures("git_fixture_environment")
 
 
 def test_git_filter_clean_writes_sentence_per_line_markdown_to_stdout() -> None:
@@ -346,6 +349,90 @@ def test_git_filter_join_installs_local_config_and_keeps_checkout_clean(
         ).encode("utf-8")
 
 
+@pytest.mark.parametrize("intent_to_add", [False, True], ids=["staged", "intent-to-add"])
+def test_git_filter_config_spelling_for_utf16_checkout(tmp_path: Path, intent_to_add: bool) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    init_repo(repo)
+    run_git(repo, "config", "core.hooksPath", ".git/no-hooks")
+    (repo / ".gitattributes").write_bytes(b"*.md filter=yamark-md -text\n")
+    (repo / "YAMARK.TOML").write_bytes(b"[format]\nexclude = ['NEWS.md']\n")
+    original = b"\xff\xfeN\x00\n\x00"
+    (repo / "NEWS.md").write_bytes(original)
+    run_git(repo, "add", "-f", "--", ".gitattributes")
+    options = ["-N"] if intent_to_add else []
+    run_git(repo, "add", *options, "-f", "--", "YAMARK.TOML")
+    run_yamark(repo, "git-filter", "setup")
+
+    add = subprocess.run(["git", "add", "-f", "--", "NEWS.md"], cwd=repo, capture_output=True)
+    assert add.returncode != 0, add.stderr
+    if (repo / "yamark.toml").is_file():
+        assert b"rename the Git filter configuration file to exactly yamark.toml" in add.stderr
+        run_git(repo, "config", "core.ignoreCase", "true")
+        (repo / "YAMARK.TOML").rename(repo / "config.tmp")
+        (repo / "config.tmp").rename(repo / "yamark.toml")
+        add = subprocess.run(
+            ["git", "add", "-A", "-f", "--", "yamark.toml", "NEWS.md"],
+            cwd=repo, capture_output=True,
+        )
+        assert add.returncode != 0, add.stderr
+        assert b"Use git mv to move it to a temporary name, then to yamark.toml" in add.stderr
+        assert run_git(repo, "ls-files", "--", ":(icase)yamark.toml").stdout == "YAMARK.TOML\n"
+    else:
+        assert b"unsupported encoding: UTF-16 BOM" in add.stderr
+    assert run_git(repo, "ls-files", "--", "NEWS.md").stdout == ""
+
+    run_git(repo, "mv", "YAMARK.TOML", "config.tmp")
+    run_git(repo, "mv", "config.tmp", "yamark.toml")
+    run_git(repo, "add", "-f", "--", "yamark.toml", "NEWS.md")
+    run_git(repo, "commit", "-qm", "Exclude news")
+    run_yamark(repo, "git-filter", "check")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX Git shim controls the ref-change checkpoint")
+def test_check_verifies_one_commit_when_head_moves(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    init_repo(repo)
+    run_git(repo, "config", "core.hooksPath", ".git/no-hooks")
+    (repo / ".gitattributes").write_text("*.md filter=yamark-md\n")
+    (repo / "first.md").write_text("#   First\n")
+    run_git(repo, "add", "-f", "--", ".gitattributes", "first.md")
+    run_git(repo, "commit", "-qm", "First")
+    first_error = run_yamark_failure(repo, "git-filter", "check").stderr
+    assert "first.md: roundtrip failure" in first_error
+
+    (repo / "yamark.toml").write_text("[format]\nexclude = ['/first.md']\n")
+    (repo / "second.md").write_text("#   Second\n")
+    run_git(repo, "add", "-f", "--", "yamark.toml", "second.md")
+    run_git(repo, "commit", "-qm", "Second")
+    second = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    assert "second.md: roundtrip failure" in run_yamark_failure(repo, "git-filter", "check").stderr
+    run_git(repo, "update-ref", "HEAD", "HEAD^")
+
+    # Advance HEAD once Git has returned the first commit's filter attributes.
+    shim = tmp_path / "git"
+    shim.write_text(
+        '#!/bin/sh\ncase " $* " in\n'
+        "  *' check-attr '*' --stdin '*)\n"
+        '    "$REAL_GIT" "$@" || exit $?\n'
+        '    exec "$REAL_GIT" update-ref HEAD "$NEXT_COMMIT" ;;\n'
+        'esac\nexec "$REAL_GIT" "$@"\n'
+    )
+    shim.chmod(0o700)
+    git = shutil.which("git")
+    assert git is not None
+    result = subprocess.run(
+        [os.environ["YAMARK_BIN"], "git-filter", "check"], cwd=repo,
+        env={**os.environ, "REAL_GIT": git, "NEXT_COMMIT": second,
+             "PATH": os.pathsep.join([str(tmp_path), os.environ["PATH"]])},
+        capture_output=True, text=True,
+    )
+    assert run_git(repo, "rev-parse", "HEAD").stdout.strip() == second
+    assert result.returncode == 1
+    assert result.stderr == first_error
+
+
 def test_git_filter_check_rejects_non_roundtripping_committed_blob() -> None:
     with TemporaryDirectory(prefix="yamark-pytest-git-") as temp:
         repo = Path(temp)
@@ -611,6 +698,7 @@ def init_repo(repo: Path) -> None:
 
 
 def configure_git_user(repo: Path) -> None:
+    run_git(repo, "config", "commit.gpgSign", "false")
     run_git(repo, "config", "user.email", "yamark@example.test")
     run_git(repo, "config", "user.name", "Yamark Test")
 

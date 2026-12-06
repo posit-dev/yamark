@@ -366,7 +366,15 @@ fn run_format(
     };
 
     if let Some(path) = stdin_file_path {
-        return run_stdin(path, config, options, execution);
+        return run_stdin(
+            path,
+            |path| {
+                let config = load_config_for_formatted_path(path, config.as_deref())?;
+                Ok((!config.excludes(path)).then_some(config))
+            },
+            options,
+            execution,
+        );
     }
 
     let mode = if diff {
@@ -411,7 +419,7 @@ fn run_format(
 
 fn run_stdin(
     path: PathBuf,
-    config: Option<PathBuf>,
+    load_config: impl FnOnce(&Path) -> crate::diagnostic::Result<Option<crate::config::Config>>,
     options: FormatOptions,
     execution: FormatExecutionOptions,
 ) -> ExitCode {
@@ -422,17 +430,15 @@ fn run_stdin(
             return ExitCode::from(1);
         }
     };
-    let config = match load_config_for_formatted_path(&path, config.as_deref()) {
-        Ok(config) => config,
+    let config = match load_config(&path) {
+        Ok(Some(config)) => config,
+        // Preserve excluded input or an unverified Git blob without decoding it.
+        Ok(None) => return write_stdout(&path, &input),
         Err(err) => {
             eprintln!("{}", err.diagnostic.render());
             return ExitCode::from(1);
         }
     };
-    // Editors and Git filters need excluded input back without decoding.
-    if config.excludes(&path) {
-        return write_stdout(&path, &input);
-    }
     let input = match decode_utf8(input) {
         Ok(input) => input,
         Err(message) => {
