@@ -1,0 +1,40 @@
+-- args
+format --stdin-file-path post.qmd --wrap sentence:24 --skip-embedded-formatters
+-- stdin
+```{yaml,echo=FALSE,warning=FALSE}
+tags: [a,b]
+```
+
+```{md,echo=FALSE}
+First sentence. Next sentence.
+```
+
+```{python,echo=FALSE,warning=FALSE}
+x=  1
+```
+
+```{unknown, echo=FALSE, warning=FALSE}
+unchanged
+```
+-- stdout
+```{yaml}
+#| echo: false
+#| warning: false
+tags: [a, b]
+```
+
+```{md,echo=FALSE}
+First sentence.
+Next sentence.
+```
+
+```{python,echo=FALSE,warning=FALSE}
+x=  1
+```
+
+```{unknown, echo=FALSE, warning=FALSE}
+unchanged
+```
+-- stderr
+-- status
+0

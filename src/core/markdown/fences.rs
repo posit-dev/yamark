@@ -144,9 +144,6 @@ fn code_cell_language_from_info(info: &str) -> Option<String> {
 fn pandoc_attribute_language(inner: &str) -> Option<String> {
     let mut bare_language = None::<String>;
     for token in inner.split_whitespace() {
-        if token.starts_with('#') || token.contains('=') {
-            continue;
-        }
         if let Some(language) = token.strip_prefix('.').and_then(code_fence_language_token) {
             return Some(language);
         }
@@ -158,6 +155,8 @@ fn pandoc_attribute_language(inner: &str) -> Option<String> {
 }
 
 fn code_fence_language_token(token: &str) -> Option<String> {
+    // In a Quarto header like {yaml,echo=FALSE}, only the part before the
+    // comma is a language candidate. Test for key=value after splitting it.
     let token = token
         .trim_start_matches('.')
         .split([',', '}'])
@@ -247,7 +246,7 @@ pub(super) fn code_cell_formatter_body(
 
 pub(super) fn normalized_code_fence_opening(
     line: &str,
-    normalize_generic_info: bool,
+    supported_language_behavior: bool,
     options: FormatOptions,
 ) -> Option<String> {
     let (body, newline) = split_line_ending(line);
@@ -259,12 +258,13 @@ pub(super) fn normalized_code_fence_opening(
     if info.is_empty() {
         return None;
     }
-    let promote_quarto_options = !matches!(options.markdown_wrap, MarkdownWrap::None)
+    let promote_quarto_options = supported_language_behavior
+        && !matches!(options.markdown_wrap, MarkdownWrap::None)
         && body.chars().count() > options.markdown_wrap.column_width().unwrap_or(72);
     let normalized_info = normalize_code_fence_info(
         info,
         newline,
-        normalize_generic_info,
+        supported_language_behavior,
         promote_quarto_options,
     )
     .or_else(|| {

@@ -114,6 +114,9 @@ A backtick opener accepts a bare language and an optional attribute block, or an
 
 YAML fences follow Markdown's code-body cleanup: trailing ASCII spaces and tabs are removed before the YAML formatter chooses a layout. Formatting that cleaned body as standalone YAML produces the same result. Standalone YAML preserves trailing spaces that belong to scalar values; it does not apply Markdown's code cleanup. Markdown `fmt: skip` and `fmt: off` controls retain the original fenced bytes.
 
+Yamark recognizes the same language in `{yaml,echo=FALSE}` and
+`{yaml, echo=FALSE}`.
+
 For Quarto header promotion, a supported fence is a YAML or Markdown fence, a
 language with a built-in or configured formatter, or one of the opaque
 languages Yamark preserves safely: `bash`, `sh`, `shell`, `zsh`, `ojs`, `text`,
