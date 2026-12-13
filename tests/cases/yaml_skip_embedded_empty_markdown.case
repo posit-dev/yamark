@@ -1,0 +1,13 @@
+-- args
+format --stdin-file-path input.yaml --skip-embedded-formatters
+-- stdin
+# fmt: embedded python
+code: !markdown |
+empty: !markdown |
+-- stdout
+# fmt: embedded python
+code: !markdown |
+empty: !markdown ""
+-- stderr
+-- status
+0

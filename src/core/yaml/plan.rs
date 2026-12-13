@@ -781,6 +781,13 @@ impl<'a> YamlPlanner<'a> {
         options: FormatOptions,
         body_indent: Option<usize>,
     ) -> YamlEmitPlan {
+        // Even an empty target must remain a literal block for the next parse.
+        if scalar.body.is_some()
+            && state.embedded_formatter.is_some()
+            && options.skip_embedded_formatters
+        {
+            return YamlEmitPlan::PreserveSource;
+        }
         let tagged_markdown = scalar
             .tag
             .is_some_and(|tag| yaml_tag_is_markdown(self.source.slice(tag)));
@@ -798,12 +805,6 @@ impl<'a> YamlPlanner<'a> {
             && inline_markdown_scalar_is_renderable(self.source, scalar)
         {
             return YamlEmitPlan::rendered_shape(YamlRenderedKind::InlineMarkdownScalar);
-        }
-        if scalar.body.is_some()
-            && state.embedded_formatter.is_some()
-            && options.skip_embedded_formatters
-        {
-            return YamlEmitPlan::PreserveSource;
         }
         if scalar.body.is_some() && state.embedded_formatter.is_some() {
             return YamlEmitPlan::ExternalBlockScalar;
