@@ -112,16 +112,15 @@ pub(super) fn find_code_fence_closing_at_indent(
     None
 }
 
-pub(super) fn code_fence_language(text: &str, options: FormatOptions) -> Option<String> {
-    let info = code_fence_info(text)?;
-    // Git must recognize every header that option promotion could rewrite,
-    // including {lang,key=value}. Keep ordinary formatter dispatch unchanged.
-    if options.allow_unknown_formatters
-        && let Some((language, _)) = braced_code_fence_inner(info).and_then(quarto_chunk_header)
-    {
-        return code_fence_language_token(language);
-    }
-    code_fence_language_from_info(info)
+pub(super) fn code_fence_language(text: &str) -> Option<String> {
+    code_fence_info(text).and_then(code_fence_language_from_info)
+}
+
+pub(super) fn has_quarto_chunk_header(text: &str) -> bool {
+    code_fence_info(text)
+        .and_then(braced_code_fence_inner)
+        .and_then(quarto_chunk_header)
+        .is_some()
 }
 
 pub(super) fn code_fence_info(text: &str) -> Option<&str> {

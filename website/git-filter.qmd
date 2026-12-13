@@ -29,7 +29,7 @@ The filter accepts UTF-8 Markdown-like files. Unsupported paths and invalid UTF-
 
 The filter accepts formatter names defined only in your project. For example, `# fmt: embedded probe` in front matter still requires a YAML literal block scalar. The filter leaves its code alone even when `probe` is unavailable. The same applies to a named code fence targeted by `<!-- fmt: markdown -->`. Use `yamark format` to validate formatter names against your project configuration.
 
-The filter keeps options on the opening line of a named code fence even if it exceeds the checkout width. It still formats Markdown and YAML inside those fences.
+The filter keeps options on the opening line of a named code fence even if it exceeds the checkout width. It formats the bodies of recognized Markdown and YAML fences. In Markdown chunks, leading Quarto `#|` option lines stay separate from the prose.
 
 ## Configure a shared repository
 

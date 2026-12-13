@@ -1,0 +1,28 @@
+-- args
+git-filter clean --stdin-filename post.qmd
+-- stdin
+```{markdown,echo=FALSE}
+#| label: demo
+First sentence.
+```
+
+```{markdown}
+#| label: second
+#| echo: false
+First sentence. Second sentence.
+```
+-- stdout
+```{markdown,echo=FALSE}
+#| label: demo
+First sentence.
+```
+
+```{markdown}
+#| label: second
+#| echo: false
+First sentence.
+Second sentence.
+```
+-- stderr
+-- status
+0
