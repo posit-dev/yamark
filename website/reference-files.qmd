@@ -97,7 +97,7 @@ projection.
 | Pandoc citations | Formats around | Protects citation spans such as `[@key]` and `[-@key]` while wrapping. |
 | Quarto divs | Formats when supported | Formats supported fenced div bodies recursively. |
 | YAML fences | Formats | Formats fenced `yaml` and `yml` blocks as YAML unless locally skipped. |
-| Markdown fences | Formats | Formats fenced `markdown` and `md` blocks recursively. |
+| Markdown fences | Formats | Preserves leading Quarto `#|` option lines and formats the remaining `markdown` or `md` body recursively. |
 | Source fences | Delegates | Can run embedded formatters for Python, R, JSON, GraphQL, CSS, HTML, JavaScript, TypeScript, and related aliases. |
 | Long Quarto fence openings | Formats when safe | Promotes simple comma-separated options such as `echo=FALSE` to `#| echo: false` lines for a supported fence when wrapping is not `none` and the opening exceeds the configured column, or 72 in `paragraph` and `sentence` modes. For a delegated language, the embedded formatter must succeed; a missing, failed, or disabled formatter preserves the original opening. |
 | Quarto source fences with `#| fmt: skip` | Preserves | Leaves the fenced chunk unchanged when the directive appears anywhere in the initial consecutive `#|` option block. |

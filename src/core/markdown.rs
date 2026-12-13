@@ -28,8 +28,8 @@ use fences::{
     backtick_fence_has_trailing_info, code_cell_formatter_body, code_fence_at,
     code_fence_code_cell_without_language, code_fence_info, code_fence_is_code_cell,
     code_fence_language, code_fence_language_supported_opaque, code_fence_local_skip,
-    code_fence_raw_format, find_code_fence_closing, normalized_code_fence_opening,
-    quarto_fence_skip,
+    code_fence_raw_format, fence_body_after_options, find_code_fence_closing,
+    normalized_code_fence_opening,
 };
 use frontmatter::{find_front_matter_closing, front_matter_markdown_delta, front_matter_opening};
 pub(crate) use list::{
@@ -681,11 +681,21 @@ fn parse_markdown_with_mode(
                 i = closing + 1;
                 continue;
             }
+            let state = engine.state_for_node(&mut doc, true);
+            let span = Span::new(opening.start(), closing_span.end());
+            let Some(body) = fence_body_after_options(source, i, closing) else {
+                doc.push_node(Node {
+                    kind: NodeKind::Markdown(MarkdownNodeKind::CodeFence),
+                    span,
+                    state,
+                    emit: EmitPlan::Preserve,
+                });
+                i = closing + 1;
+                continue;
+            };
             let language = code_fence_language(text);
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
-            let local_skip =
-                code_fence_local_skip(text) || quarto_fence_skip(source, i + 1, closing);
             let language_has_formatter = language.as_deref().is_some_and(|language| {
                 crate::plugins::PluginRegistry::is_known_formatter(config, language)
             });
@@ -701,55 +711,45 @@ fn parse_markdown_with_mode(
                 || supported_opaque_language
                 || raw_format
                 || code_cell_without_language;
-            let state = engine.state_for_node(&mut doc, true);
             let state_value = doc.state(state).clone();
             let nested_options = state_value.markdown_options(options);
-            let normalized_opening = (!local_skip)
-                .then(|| {
-                    normalized_code_fence_opening(
-                        source.line_full(i),
-                        supported_language_behavior,
-                        nested_options,
-                    )
-                    .map(String::into_boxed_str)
-                })
-                .flatten();
-            let span = Span::new(opening.start(), closing_span.end());
+            let normalized_opening = normalized_code_fence_opening(
+                source.line_full(i),
+                supported_language_behavior,
+                nested_options,
+            )
+            .map(String::into_boxed_str);
             validate_markdown_format_target(
                 source,
                 &doc,
                 state,
                 span,
-                local_skip || supported_language_behavior,
+                supported_language_behavior,
             )?;
             let nested_config = config_for_directive_state(config, &state_value);
-            let nested = if local_skip {
-                None
-            } else {
-                match language.as_deref() {
-                    Some("yaml" | "yml") => Some(doc.push_nested(parse_nested_yaml_fence(
-                        source,
-                        content,
-                        nested_options,
-                        &nested_config,
-                        mode,
-                    )?)),
-                    Some("markdown" | "md") => Some(doc.push_nested(parse_markdown_with_mode(
-                        source,
-                        content,
-                        nested_options,
-                        &nested_config,
-                        mode,
-                    )?)),
-                    _ => None,
-                }
+            let nested = match language.as_deref() {
+                Some("yaml" | "yml") => Some(doc.push_nested(parse_nested_yaml_fence(
+                    source,
+                    content,
+                    nested_options,
+                    &nested_config,
+                    mode,
+                )?)),
+                Some("markdown" | "md") => Some(doc.push_nested(parse_markdown_with_mode(
+                    source,
+                    body,
+                    nested_options,
+                    &nested_config,
+                    mode,
+                )?)),
+                _ => None,
             };
             let formatter_body = if code_fence_is_code_cell(text) {
                 code_cell_formatter_body(source, i + 1, closing).unwrap_or(content)
             } else {
                 content
             };
-            let emit = if nested.is_none() && !local_skip && language_has_formatter {
+            let emit = if nested.is_none() && language_has_formatter {
                 EmitPlan::ExternalPlugin {
                     name: language.unwrap().into_boxed_str(),
                     body: formatter_body,
@@ -764,7 +764,7 @@ fn parse_markdown_with_mode(
                     closing: closing_span.into(),
                     nested,
                     safety: fence.safety(),
-                    supported: !local_skip && supported_language_behavior,
+                    supported: supported_language_behavior,
                 }
             };
             doc.push_node(Node {
