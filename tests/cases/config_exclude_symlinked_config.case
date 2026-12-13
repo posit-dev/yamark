@@ -1,0 +1,23 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {
+    "shared/settings.toml": "[format]\nexclude = [\"keep.md\"]\n[paths.\"docs\".template]\nadd_delimiters = [{ open = \"<<\", close = \">>\" }]\n",
+    "project/keep.md": "#   Keep\n",
+    "project/docs/post.md": "#   Draft\n\nKeep << these   spaces >> here.\n"
+  },
+  "symlinks": {"project/yamark.toml": "shared/settings.toml"}
+}
+-- args
+format project/keep.md project/docs/post.md
+-- stdin
+-- stdout
+2 files scanned, 1 formatted, 0 unchanged, 1 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "project/keep.md": "#   Keep\n",
+  "project/docs/post.md": "# Draft\n\nKeep << these   spaces >> here.\n"
+}
+-- status
+0

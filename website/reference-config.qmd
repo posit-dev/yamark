@@ -9,6 +9,11 @@ uses only the nearest file; it does not merge ancestor configs.
 Pass `--config path/to/yamark.toml` to use one explicit file for every selected
 path instead. Unknown keys and invalid values are errors.
 
+If the config file is a symbolic link, `exclude` patterns and `[paths]` keys
+are relative to the directory containing the link. For example, if
+`project/yamark.toml` points to shared settings, `/NEWS.md` in `exclude`
+selects `project/NEWS.md`.
+
 The top-level tables are `[format]`, `[template]`, `[embedded]`, and `[paths]`.
 
 ## `[format]`
