@@ -1,0 +1,31 @@
+-- git-fixture
+{
+  "config": {
+    "core.autocrlf": "false"
+  },
+  "files": {
+    "post.md": "First sentence. Second sentence?\n"
+  }
+}
+-- args
+git-filter join
+-- stdin
+-- stdout
+-- stderr-template
+[
+  "error: unrecognized subcommand 'join'",
+  "",
+  "Usage: {{exe}} git-filter <COMMAND>",
+  "",
+  "For more information, try '--help'."
+]
+-- git-index
+{
+  "post.md": "First sentence. Second sentence?\n"
+}
+-- git-worktree
+{
+  "post.md": "First sentence. Second sentence?\n"
+}
+-- status
+2

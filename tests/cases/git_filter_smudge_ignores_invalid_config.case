@@ -1,0 +1,15 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {"yamark.toml": "not valid TOML"}
+}
+-- args
+git-filter smudge --stdin-filename post.md
+-- stdin
+First sentence.
+Second sentence?
+-- stdout
+First sentence. Second sentence?
+-- stderr
+-- status
+0

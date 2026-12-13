@@ -1,34 +1,7 @@
-//! Git attribute patterns and local/shared attribute file updates.
+//! Git attribute patterns and local attribute file updates.
 
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
-
-pub(super) fn count_yamark_filter_attribute_lines(path: &Path) -> Result<usize, String> {
-    let existing = match fs::read_to_string(path) {
-        Ok(existing) => existing,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(0),
-        Err(err) => {
-            return Err(format!(
-                "{}: failed to read attributes: {err}",
-                path.display()
-            ));
-        }
-    };
-    Ok(existing
-        .lines()
-        .filter(|line| is_yamark_filter_attribute_setup_line(line))
-        .count())
-}
-
-pub(super) fn line_has_yamark_filter_attribute(line: &str) -> bool {
-    let line = line.trim_start();
-    if line.is_empty() || line.starts_with('#') {
-        return false;
-    }
-    line.split_whitespace()
-        .skip(1)
-        .any(|field| field == "filter=yamark-md")
-}
 
 pub(super) fn git_filter_attribute_patterns(
     repo_root: &Path,

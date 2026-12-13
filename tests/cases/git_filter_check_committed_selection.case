@@ -1,0 +1,42 @@
+-- git-fixture
+{
+  "config": {
+    "core.autocrlf": "false"
+  },
+  "files": {
+    ".gitattributes": "*.md filter=yamark-md\n",
+    "post.md": "First sentence. Second sentence?\n",
+    "good.md": "Canonical sentence.\n"
+  },
+  "worktree-files": {
+    ".gitattributes": "*.md filter=yamark-md\npost.md -filter\n",
+    "yamark.toml": "[format]\nexclude = [\"post.md\"]\n"
+  },
+  "git-after-commit": [
+    [
+      "add",
+      ".gitattributes",
+      "yamark.toml"
+    ]
+  ]
+}
+-- args
+git-filter check
+-- stdin
+-- stdout
+-- stderr
+error: post.md: roundtrip failure: clean(smudge(blob)) != blob
+-- git-index
+{
+  ".gitattributes": "*.md filter=yamark-md\npost.md -filter\n",
+  "post.md": "First sentence. Second sentence?\n",
+  "yamark.toml": "[format]\nexclude = [\"post.md\"]\n"
+}
+-- git-worktree
+{
+  ".gitattributes": "*.md filter=yamark-md\npost.md -filter\n",
+  "post.md": "First sentence. Second sentence?\n",
+  "yamark.toml": "[format]\nexclude = [\"post.md\"]\n"
+}
+-- status
+1

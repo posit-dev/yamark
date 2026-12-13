@@ -1,0 +1,31 @@
+-- git-fixture
+{
+  "config": {
+    "core.autocrlf": "false"
+  },
+  "files": {
+    ".gitattributes": "*.md filter=yamark-md\n",
+    "post.md": "First sentence. Second sentence?\n",
+    "yamark.toml": "[format]\nexclude = [\"post.md\"]\n"
+  }
+}
+-- args
+git-filter check
+-- stdin
+-- stdout
+-- stderr
+error: post.md: roundtrip failure: clean(smudge(blob)) != blob
+-- git-index
+{
+  ".gitattributes": "*.md filter=yamark-md\n",
+  "post.md": "First sentence. Second sentence?\n",
+  "yamark.toml": "[format]\nexclude = [\"post.md\"]\n"
+}
+-- git-worktree
+{
+  ".gitattributes": "*.md filter=yamark-md\n",
+  "post.md": "First sentence. Second sentence?\n",
+  "yamark.toml": "[format]\nexclude = [\"post.md\"]\n"
+}
+-- status
+1

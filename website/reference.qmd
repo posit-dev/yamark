@@ -74,4 +74,4 @@ the output they control, so you can find every place a setting is available.
 - [Editors](editors.qmd) covers editor commands, settings, format-on-save,
   formatter chaining, and logs.
 - [Git filter](git-filter.qmd) covers clean and smudge behavior, repository
-  setup, adoption, checking, and removal.
+  setup, exclusions, checking, and removal.

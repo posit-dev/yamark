@@ -1,0 +1,10 @@
+-- args
+git-filter clean --stdin-filename -notes.md
+-- stdin
+First sentence. Second sentence?
+-- stdout
+First sentence.
+Second sentence?
+-- stderr
+-- status
+0

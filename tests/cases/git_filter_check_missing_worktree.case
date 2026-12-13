@@ -1,0 +1,25 @@
+-- git-fixture
+{
+  "config": {
+    "core.autocrlf": "false"
+  },
+  "files": {
+    ".gitattributes": "*.md filter=yamark-md\n",
+    "post.md": "First sentence.\nSecond sentence?\n"
+  },
+  "git-after-commit": [
+    [
+      "rm",
+      ".gitattributes",
+      "post.md"
+    ]
+  ]
+}
+-- args
+git-filter check
+-- stdin
+-- stdout
+yamark Git filter check passed for 1 Markdown file(s).
+-- stderr
+-- status
+0

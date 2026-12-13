@@ -121,32 +121,35 @@ Run `yamark &lt;COMMAND&gt; --help` for command-level help.
 `````{=html}
 <pre class="yamark-cli-help"><code>Git clean/smudge filter helpers for Markdown files.
 
-These commands read Markdown from stdin and write formatted Markdown to stdout
-for Git attributes filters.
+Clean and smudge read Markdown from stdin and write it to stdout. They use
+built-in defaults and document directives without reading yamark.toml or
+running external formatters.
 
-Configure the filter driver with:
-  yamark git-filter adopt
-  yamark git-filter join
-  yamark git-filter check
+For personal use, install or remove the driver and local attribute rules.
   yamark git-filter setup
   yamark git-filter teardown
+
+For a shared repository, install the driver in each clone.
   git config filter.yamark-md.clean "yamark git-filter clean --stdin-filename %f"
   git config filter.yamark-md.smudge "yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72"
+  git config filter.yamark-md.required true
 
-Git only runs the filter for paths matched by attributes. Put these patterns in
-.git/info/attributes for personal use or .gitattributes for a shared repo:
+Git only runs the filter for paths matched by attributes. Local rules in
+.git/info/attributes take precedence over shared rules in .gitattributes.
   *.md filter=yamark-md
   *.qmd filter=yamark-md
   *.Rmd filter=yamark-md
   *.rmd filter=yamark-md
+  NEWS.md -filter
+
+Use Git to stage and review normalization. Check committed files with Git 2.40 or later.
+  yamark git-filter check
 
 <span style='color: #5555FF; font-weight: bold;'>Usage:</span> <span style='color: #00BBBB; font-weight: bold;'>yamark git-filter</span> <span style='color: #555555;'>&lt;COMMAND&gt;</span>
 
 <span style='color: #5555FF; font-weight: bold;'>Commands:</span>
   <span style='color: #00BBBB; font-weight: bold;'>clean</span>
   <span style='color: #00BBBB; font-weight: bold;'>smudge</span>
-  <span style='color: #00BBBB; font-weight: bold;'>adopt</span>     Adopt the yamark Git filter for a shared repository
-  <span style='color: #00BBBB; font-weight: bold;'>join</span>      Join a repository that has already adopted the yamark Git filter
   <span style='color: #00BBBB; font-weight: bold;'>check</span>     Check committed yamark Git filter blobs round-trip safely
   <span style='color: #00BBBB; font-weight: bold;'>setup</span>     Configure the yamark Git filter in a repository
   <span style='color: #00BBBB; font-weight: bold;'>teardown</span>  Remove the local yamark Git filter setup from a repository

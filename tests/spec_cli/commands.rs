@@ -121,32 +121,27 @@ fn excluded_stdin_passes_through_without_decoding() {
     .unwrap();
     let utf16 = [0xff, 0xfe, b'#', 0x00, b'\n', 0x00];
     let invalid_utf8 = [b'#', b' ', 0xff, b'\n'];
-    for args in [
-        &["format", "--stdin-file-path", "NEWS.md"][..],
-        &["git-filter", "clean", "--stdin-filename", "NEWS.md"],
-        &["git-filter", "smudge", "--stdin-filename", "NEWS.md"],
-    ] {
-        for input in [&utf16[..], &invalid_utf8] {
-            let mut child = ProcessCommand::new(assert_cmd::cargo::cargo_bin("yamark"))
-                .current_dir(dir.path())
-                .args(args)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
-            child.stdin.as_mut().unwrap().write_all(input).unwrap();
-            let output = child.wait_with_output().unwrap();
-            assert_eq!(
-                (
-                    output.status.code(),
-                    output.stdout.as_slice(),
-                    String::from_utf8(output.stderr).unwrap().as_str()
-                ),
-                (Some(0), input, ""),
-                "{args:?}"
-            );
-        }
+    let args = ["format", "--stdin-file-path", "NEWS.md"];
+    for input in [&utf16[..], &invalid_utf8] {
+        let mut child = ProcessCommand::new(assert_cmd::cargo::cargo_bin("yamark"))
+            .current_dir(dir.path())
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.as_mut().unwrap().write_all(input).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(
+            (
+                output.status.code(),
+                output.stdout.as_slice(),
+                String::from_utf8(output.stderr).unwrap().as_str()
+            ),
+            (Some(0), input, ""),
+            "{args:?}"
+        );
     }
 }
 

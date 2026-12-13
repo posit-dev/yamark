@@ -12,9 +12,10 @@ git-filter clean --stdin-filename NEWS.md
 
 First sentence. Second sentence.
 -- stdout
-#   News
+# News
 
-First sentence. Second sentence.
+First sentence.
+Second sentence.
 -- stderr
 -- status
 0

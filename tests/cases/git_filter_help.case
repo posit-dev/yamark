@@ -1,0 +1,48 @@
+-- args
+git-filter --help
+-- stdin
+-- stdout-template
+[
+  "Git clean/smudge filter helpers for Markdown files.",
+  "",
+  "Clean and smudge read Markdown from stdin and write it to stdout. They use",
+  "built-in defaults and document directives without reading yamark.toml or",
+  "running external formatters.",
+  "",
+  "For personal use, install or remove the driver and local attribute rules.",
+  "  yamark git-filter setup",
+  "  yamark git-filter teardown",
+  "",
+  "For a shared repository, install the driver in each clone.",
+  "  git config filter.yamark-md.clean \"yamark git-filter clean --stdin-filename %f\"",
+  "  git config filter.yamark-md.smudge \"yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72\"",
+  "  git config filter.yamark-md.required true",
+  "",
+  "Git only runs the filter for paths matched by attributes. Local rules in",
+  ".git/info/attributes take precedence over shared rules in .gitattributes.",
+  "  *.md filter=yamark-md",
+  "  *.qmd filter=yamark-md",
+  "  *.Rmd filter=yamark-md",
+  "  *.rmd filter=yamark-md",
+  "  NEWS.md -filter",
+  "",
+  "Use Git to stage and review normalization. Check committed files with Git 2.40 or later.",
+  "  yamark git-filter check",
+  "",
+  "Usage: {{exe}} git-filter <COMMAND>",
+  "",
+  "Commands:",
+  "  clean     ",
+  "  smudge    ",
+  "  check     Check committed yamark Git filter blobs round-trip safely",
+  "  setup     Configure the yamark Git filter in a repository",
+  "  teardown  Remove the local yamark Git filter setup from a repository",
+  "  help      Print this message or the help of the given subcommand(s)",
+  "",
+  "Options:",
+  "  -h, --help",
+  "          Print help (see a summary with '-h')"
+]
+-- stderr
+-- status
+0

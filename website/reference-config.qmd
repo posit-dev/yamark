@@ -10,6 +10,7 @@ Pass `--config path/to/yamark.toml` to use one explicit file for every selected
 path instead. Unknown keys and invalid values are errors.
 
 The top-level tables are `[format]`, `[template]`, `[embedded]`, and `[paths]`.
+The [Git filter](git-filter.qmd) does not read this configuration. Its file selection is controlled by Git attributes.
 
 ## `[format]`
 
@@ -57,12 +58,12 @@ Ignore files such as `.gitignore` and `.ignore` affect only directory traversal.
 | --- | --- |
 | Directory traversal or an explicit path | Counted as skipped. Yamark does not read or write the file. |
 | `--stdin-file-path` | Yamark writes stdin to stdout byte for byte without decoding it and exits with status 0. The input need not be UTF-8. |
-| Git clean and smudge filters | The content passes through byte for byte without decoding, so it need not be UTF-8. |
 
 [Editors](editors.qmd#excluded-files) format through `--stdin-file-path`, so
 Yamark leaves an excluded file unchanged during Format Document and
 format-on-save. A configured next formatter still runs.
-`yamark to-yaml` does not read `exclude`.
+`yamark to-yaml` and the Git clean and smudge commands do not read `exclude`.
+Use Git attributes such as `NEWS.md -filter` to exclude files from the Git filter.
 
 ### `[format.abbreviations]`
 

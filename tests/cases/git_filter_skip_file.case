@@ -1,0 +1,15 @@
+-- args
+git-filter clean --stdin-filename post.md
+-- stdin
+<!-- fmt: skip file -->
+#   Keep this spelling
+
+First sentence. Second sentence?
+-- stdout
+<!-- fmt: skip file -->
+#   Keep this spelling
+
+First sentence. Second sentence?
+-- stderr
+-- status
+0

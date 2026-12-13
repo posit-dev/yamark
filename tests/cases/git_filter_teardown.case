@@ -1,0 +1,21 @@
+-- git-fixture
+{
+  "config": {"merge.renormalize": "true", "filter.yamark-md.required": "true"},
+  "files": {"post.md": "Text.\n"}
+}
+-- args
+git-filter teardown
+-- stdin
+-- stdout-template
+[
+  "Removed yamark Git filter setup from {{repo}}",
+  "Unset 1 local Git config value(s)",
+  "Removed 0 yamark attribute pattern(s) from {{repo}}{{sep}}.git/info/attributes",
+  "",
+  "Tracked files keep their current index content until staged again. Run:",
+  "  git add --renormalize .",
+  "if you want to restage them without the filter."
+]
+-- stderr
+-- status
+0

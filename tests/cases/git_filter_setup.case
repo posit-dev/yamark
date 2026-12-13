@@ -1,0 +1,37 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {"post.md": "First sentence. Second sentence?\n"}
+}
+-- args
+git-filter setup post.md
+-- stdin
+-- stdout-template
+[
+  "Configured yamark Git filter in {{repo}}",
+  "Updated {{repo}}{{sep}}.git/info/attributes with 1 new attribute pattern(s)",
+  "",
+  "To normalize tracked files, start with a clean worktree and index.",
+  "  git add --renormalize .",
+  "  git diff --cached",
+  "",
+  "Undo:",
+  "  Bypass the clean filter for one file:",
+  "    git -c filter.yamark-md.clean=cat add <path>",
+  "  Permanently remove this local setup:",
+  "    yamark git-filter teardown",
+  "",
+  "Per-file control:",
+  "  Add later Git attribute lines to .git/info/attributes:",
+  "    NEWS.md -filter",
+  "  Then use the normal formatter for that file, for example:",
+  "    yamark format --wrap 72 NEWS.md",
+  "  Use <!-- fmt: skip file --> inside a Markdown file to leave its contents untouched."
+]
+-- stderr
+-- git-index
+{"post.md": "First sentence. Second sentence?\n"}
+-- git-worktree
+{"post.md": "First sentence. Second sentence?\n"}
+-- status
+0

@@ -1,0 +1,18 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false", "core.precomposeUnicode": "false"},
+  "files": {
+    ".gitattributes": "cafe\u0301.md filter=yamark-md\npost.md filter=yamark-md\n",
+    "cafe\u0301.md": "First sentence. Second sentence?\n",
+    "post.md": "Canonical sentence.\n"
+  },
+  "git-after-commit": [["config", "core.precomposeUnicode", "true"]]
+}
+-- args
+git-filter check
+-- stdin
+-- stdout
+-- stderr
+error: café.md: roundtrip failure: clean(smudge(blob)) != blob
+-- status
+1

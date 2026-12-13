@@ -1,0 +1,30 @@
+-- git-fixture
+{
+  "config": {
+    "core.autocrlf": "false"
+  },
+  "files": {
+    "yamark.toml": "[embedded]\nprobe = { command = [\"yamark-test-command-must-not-run\"] }\n"
+  }
+}
+-- args
+git-filter clean --stdin-filename post.md
+-- stdin
+```probe
+unchanged
+```
+
+```python
+x=  1
+```
+-- stdout
+```probe
+unchanged
+```
+
+```python
+x=  1
+```
+-- stderr
+-- status
+0

@@ -10,7 +10,14 @@ from tempfile import TemporaryDirectory
 
 import pytest
 
-from _support import decode_output, run_cli_case
+from _support import run_cli_case
+
+
+@pytest.fixture(autouse=True)
+def isolated_git_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    names = Path(__file__).resolve().parents[2] / "tests/support/git-local-env.txt"
+    for name in names.read_text().splitlines():
+        monkeypatch.delenv(name, raising=False)
 
 
 def test_git_filter_clean_writes_sentence_per_line_markdown_to_stdout() -> None:
@@ -42,36 +49,6 @@ def test_git_filter_compacts_pipe_tables_for_minimal_diffs(
         ),
         stderr="",
     )
-
-
-def test_git_filter_help_explains_git_config_and_attributes() -> None:
-    result = run_cli_case(
-        "yamark git-filter --help",
-        stderr="",
-        stdout_contains=[
-            "Git clean/smudge filter helpers for Markdown files",
-            "yamark git-filter adopt",
-            "yamark git-filter join",
-            "yamark git-filter check",
-            "yamark git-filter setup",
-            (
-                "git config filter.yamark-md.clean "
-                '"yamark git-filter clean --stdin-filename %f"'
-            ),
-            (
-                "git config filter.yamark-md.smudge "
-                '"yamark git-filter smudge --stdin-filename %f '
-                '--markdown-wrap-at-column 72"'
-            ),
-            "Git only runs the filter for paths matched by attributes",
-            "*.md filter=yamark-md",
-            "*.qmd filter=yamark-md",
-            "*.Rmd filter=yamark-md",
-            "*.rmd filter=yamark-md",
-        ],
-    )
-
-    assert "yamark format --stdin-file-path" not in decode_output(result.stdout)
 
 
 def test_git_filter_smudge_wraps_markdown_to_configured_column() -> None:
@@ -158,57 +135,6 @@ def test_git_filter_rejects_non_markdown_stdin_filename() -> None:
     )
 
 
-def test_git_filter_adopt_stages_shared_attributes_and_normalized_blobs() -> None:
-    with TemporaryDirectory(prefix="yamark-pytest-git-") as temp:
-        repo = Path(temp)
-        path = "docs/post.md"
-
-        init_repo(repo)
-        target = repo / path
-        target.parent.mkdir(parents=True)
-        target.write_text(
-            (
-                "Alpha beta gamma delta epsilon zeta eta theta iota kappa "
-                "lambda mu nu xi omicron pi rho sigma tau. Second sentence?\n"
-            ),
-            encoding="utf-8",
-        )
-        run_git(repo, "add", path)
-        run_git(repo, "commit", "-m", "Initial docs")
-
-        result = run_yamark(
-            repo,
-            "git-filter",
-            "adopt",
-            "--markdown-wrap-at-column",
-            "32",
-        )
-
-        assert "Adopted yamark Git filter" in result.stdout
-        assert (repo / ".gitattributes").read_text(encoding="utf-8") == (
-            "*.md filter=yamark-md\n"
-            "*.qmd filter=yamark-md\n"
-            "*.Rmd filter=yamark-md\n"
-            "*.rmd filter=yamark-md\n"
-        )
-        assert run_git(repo, "diff", "--name-only").stdout == ""
-        assert run_git(repo, "diff", "--cached", "--name-only").stdout == (
-            ".gitattributes\n"
-            f"{path}\n"
-        )
-        assert run_git(repo, "show", f":{path}").stdout == (
-            "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda "
-            "mu nu xi omicron pi rho sigma tau.\n"
-            "Second sentence?\n"
-        )
-        assert target.read_text(encoding="utf-8") == (
-            "Alpha beta gamma delta epsilon\n"
-            "zeta eta theta iota kappa lambda\n"
-            "mu nu xi omicron pi rho sigma\n"
-            "tau. Second sentence?\n"
-        )
-
-
 def test_git_filter_exposes_like_for_like_vscode_diff_sources() -> None:
     with TemporaryDirectory(prefix="yamark-pytest-git-") as temp:
         repo = Path(temp)
@@ -229,12 +155,17 @@ def test_git_filter_exposes_like_for_like_vscode_diff_sources() -> None:
         run_yamark(
             repo,
             "git-filter",
-            "adopt",
+            "setup",
             "--markdown-wrap-at-column",
             "32",
             path,
         )
-        run_git(repo, "commit", "-m", "Adopt yamark filter")
+        (repo / ".gitattributes").write_text(f"{path} filter=yamark-md\n", encoding="utf-8")
+        run_git(repo, "add", ".gitattributes")
+        run_git(repo, "add", "--renormalize", path)
+        run_git(repo, "commit", "-m", "Normalize Markdown")
+        target.unlink()
+        run_git(repo, "checkout-index", "--force", "--", path)
 
         smudged_head = target.read_text(encoding="utf-8")
         target.write_text(
@@ -257,93 +188,40 @@ def test_git_filter_exposes_like_for_like_vscode_diff_sources() -> None:
         )
 
 
-def test_git_filter_join_refuses_when_branch_is_behind_upstream() -> None:
-    with TemporaryDirectory(prefix="yamark-pytest-git-") as temp:
-        root = Path(temp)
-        origin = create_origin_with_initial_docs(root)
-        contributor = root / "contributor"
-        maintainer = root / "maintainer"
-        path = "docs/post.md"
-
-        run_git(root, "clone", os.fspath(origin), os.fspath(contributor))
-        run_git(root, "clone", os.fspath(origin), os.fspath(maintainer))
-        configure_git_user(maintainer)
-        run_yamark(maintainer, "git-filter", "adopt", "--markdown-wrap-at-column", "32")
-        run_git(maintainer, "commit", "-m", "Adopt yamark filter")
-        run_git(maintainer, "push")
-        run_git(contributor, "fetch")
-
-        result = run_yamark_failure(contributor, "git-filter", "join")
-
-        assert result.returncode == 1
-        assert "Run git pull --ff-only first" in result.stderr
-        assert (contributor / path).read_text(encoding="utf-8") == (
-            "Alpha beta gamma delta epsilon zeta eta theta iota kappa "
-            "lambda mu nu xi omicron pi rho sigma tau. Second sentence?\n"
-        )
-
-
 @pytest.mark.parametrize("autocrlf,eol", [("false", "lf"), ("true", "crlf"), ("true", "lf")])
-def test_git_filter_join_installs_local_config_and_keeps_checkout_clean(
+def test_git_filter_setup_keeps_working_files_and_git_handles_checkout(
     autocrlf: str, eol: str
 ) -> None:
     with TemporaryDirectory(prefix="yamark-pytest-git-") as temp:
-        root = Path(temp)
-        origin = create_origin_with_initial_docs(root)
-        maintainer = root / "maintainer"
-        contributor = root / "contributor"
-        path = "docs/post.md"
+        repo = Path(temp)
+        init_repo(repo)
+        run_git(repo, "config", "core.autocrlf", autocrlf)
+        (repo / ".gitattributes").write_text(
+            f"*.md text eol={eol} filter=yamark-md\n", encoding="utf-8", newline="\n"
+        )
+        path = "post.md"
+        source = b"First sentence. Second sentence?\n"
+        source = source.replace(b"\n", b"\r\n" if eol == "crlf" else b"\n")
+        (repo / path).write_bytes(source)
+        run_git(repo, "add", ".")
+        run_git(repo, "commit", "-m", "Initial docs")
+        index_before = run_git(repo, "show", f":{path}").stdout
 
-        run_git(root, "clone", os.fspath(origin), os.fspath(maintainer))
-        configure_git_user(maintainer)
-        (maintainer / ".gitattributes").write_text(
-            f"*.md text eol={eol}\n", encoding="utf-8", newline="\n"
-        )
-        run_git(maintainer, "add", ".gitattributes")
-        run_git(maintainer, "commit", "-m", "Set checkout line endings")
-        run_yamark(maintainer, "git-filter", "adopt", "--markdown-wrap-at-column", "32")
-        run_git(maintainer, "commit", "-m", "Adopt yamark filter")
-        run_git(maintainer, "push")
-        run_git(
-            root, "clone", "-c", f"core.autocrlf={autocrlf}",
-            os.fspath(origin), os.fspath(contributor),
-        )
+        run_yamark(repo, "git-filter", "setup", "--markdown-wrap-at-column", "32", path)
+        assert (repo / path).read_bytes() == source
+        assert run_git(repo, "show", f":{path}").stdout == index_before
 
-        result = run_yamark(
-            contributor,
-            "git-filter",
-            "join",
-            "--markdown-wrap-at-column",
-            "32",
+        run_git(repo, "add", "--renormalize", path)
+        run_git(repo, "commit", "-m", "Normalize Markdown")
+        assert run_git(repo, "show", f"HEAD:{path}").stdout == (
+            "First sentence.\nSecond sentence?\n"
         )
-
-        assert "Joined yamark Git filter" in result.stdout
-        assert run_git(contributor, "status", "--porcelain").stdout == ""
-        info_attributes = contributor / ".git/info/attributes"
-        assert not info_attributes.exists() or info_attributes.read_text(
-            encoding="utf-8"
-        ) == ""
-        assert (
-            "git-filter clean --stdin-filename %f"
-            in run_git(contributor, "config", "filter.yamark-md.clean").stdout
-        )
-        check = run_yamark(
-            contributor,
-            "git-filter",
-            "check",
-            "--markdown-wrap-at-column",
-            "32",
-        )
-        assert "yamark Git filter check passed for 1 Markdown file(s)." in check.stdout
-        expected = (
-            "Alpha beta gamma delta epsilon\n"
-            "zeta eta theta iota kappa lambda\n"
-            "mu nu xi omicron pi rho sigma\n"
-            "tau. Second sentence?\n"
-        )
-        assert (contributor / path).read_bytes() == expected.replace(
-            "\n", "\r\n" if eol == "crlf" else "\n"
-        ).encode("utf-8")
+        run_yamark(repo, "git-filter", "check", "--markdown-wrap-at-column", "32")
+        # Only this test-owned file is removed to force Git to produce a fresh checkout.
+        (repo / path).unlink()
+        run_git(repo, "checkout-index", "--force", "--", path)
+        assert (repo / path).read_bytes() == source
+        assert run_git(repo, "status", "--porcelain").stdout == ""
 
 
 def test_git_filter_check_rejects_non_roundtripping_committed_blob() -> None:
@@ -392,7 +270,6 @@ def test_git_filter_setup_configures_current_repo_for_specific_path() -> None:
         attributes = (repo / ".git/info/attributes").read_text(encoding="utf-8")
         assert attributes == f"{path} filter=yamark-md\n"
         assert run_git(repo, "config", "filter.yamark-md.required").stdout == "true\n"
-        assert run_git(repo, "config", "merge.renormalize").stdout == "true\n"
         assert (
             "git-filter clean --stdin-filename %f"
             in run_git(repo, "config", "filter.yamark-md.clean").stdout
@@ -431,7 +308,7 @@ def test_git_filter_teardown_removes_local_setup() -> None:
         result = run_yamark(repo, "git-filter", "teardown")
 
         assert "Removed yamark Git filter setup" in result.stdout
-        assert "Unset 4 local Git config value(s)" in result.stdout
+        assert "Unset 3 local Git config value(s)" in result.stdout
         assert "Removed 1 yamark attribute pattern(s)" in result.stdout
         assert attributes_path.read_text(encoding="utf-8") == (
             "NEWS.md -filter\n"
@@ -446,7 +323,6 @@ def test_git_filter_teardown_removes_local_setup() -> None:
             "filter.yamark-md.clean",
             "filter.yamark-md.smudge",
             "filter.yamark-md.required",
-            "merge.renormalize",
         ]:
             missing = subprocess.run(
                 ["git", "config", "--local", "--get", key],
@@ -613,25 +489,4 @@ def init_repo(repo: Path) -> None:
 def configure_git_user(repo: Path) -> None:
     run_git(repo, "config", "user.email", "yamark@example.test")
     run_git(repo, "config", "user.name", "Yamark Test")
-
-
-def create_origin_with_initial_docs(root: Path) -> Path:
-    source = root / "source"
-    origin = root / "origin.git"
-    path = "docs/post.md"
-
-    source.mkdir()
-    init_repo(source)
-    target = source / path
-    target.parent.mkdir(parents=True)
-    target.write_text(
-        (
-            "Alpha beta gamma delta epsilon zeta eta theta iota kappa "
-            "lambda mu nu xi omicron pi rho sigma tau. Second sentence?\n"
-        ),
-        encoding="utf-8",
-    )
-    run_git(source, "add", path)
-    run_git(source, "commit", "-m", "Initial docs")
-    run_git(root, "clone", "--bare", os.fspath(source), os.fspath(origin))
-    return origin
+    run_git(repo, "config", "commit.gpgSign", "false")

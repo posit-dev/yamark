@@ -96,7 +96,11 @@ Ordinary and compact block sequences share `parse_sequence_item_at` in `yaml/par
 
 Workspace traversal owns configuration discovery and writes. Format stdin uses its virtual path for file kind and configuration without reading that path. The `to-yaml` command converts stdin according to its JSON-family suffix.
 
-`[format] exclude` applies to each path after configuration discovery, so it covers explicit paths and stdin as well as directory walks. Excluded files are skipped before reading; excluded stdin is returned as bytes without decoding for editors and Git filters. Ignore files only prune directory walks. Patterns match names below the config directory as written, so a symbolic link matches by its own name, not its target's. They never exclude paths outside the config directory. `[paths]` keys match a file's resolved location.
+`[format] exclude` applies to each path after configuration discovery, so it covers explicit paths and stdin as well as directory walks. Excluded files are skipped before reading; excluded stdin is returned as bytes without decoding for editors. Ignore files only prune directory walks. Patterns match names below the config directory as written, so a symbolic link matches by its own name, not its target's. They never exclude paths outside the config directory. `[paths]` keys match a file's resolved location.
+
+The Git filter uses the supplied Markdown, its directives, and built-in options without discovering `yamark.toml` or invoking external embedded formatters. Git attributes select participating files. This keeps clean and smudge independent of checkout order and of the revision currently present on disk. Setup and teardown configure the local driver and attributes. Git handles staging and checkout.
+
+The Git filter check captures one `HEAD` tree for regular Markdown paths, tracked attributes, and blobs. It uses `git check-attr --source` (Git 2.40 or later), preserving Git's normal local and global attribute precedence. It uses the same conversions as clean and smudge without executing configured Git filter commands or writing a temporary index.
 
 The plugin registry selects embedded formatters. External process code owns stdin/stdout exchange and diagnostics; recursive emitters own dedenting, reindenting, and restoring structural delimiters. Keep these responsibilities separate when changing an external formatter contract.
 

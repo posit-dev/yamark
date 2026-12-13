@@ -5,7 +5,7 @@
   "files": {
     ".gitattributes": "*.md filter=yamark-md\n",
     "docs/yamark.toml": "[format]\nmarkdown_horizontal_rule = \"***\"\n",
-    "docs/post.md": "***\n",
+    "docs/post.md": "---\n",
     "caller/.keep": ""
   }
 }

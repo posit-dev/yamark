@@ -1576,8 +1576,6 @@ fn website_documents_editor_and_git_filter_integrations() {
         "other tools see the",
         "yamark git-filter clean",
         "yamark git-filter smudge",
-        "yamark git-filter adopt",
-        "yamark git-filter join",
         "yamark git-filter check",
         "filter.yamark-md.clean",
         "filter.yamark-md.smudge",
