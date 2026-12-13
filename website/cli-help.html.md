@@ -60,9 +60,8 @@ Run `yamark &lt;COMMAND&gt; --help` for command-level help.
 
 <span style='color: #5555FF; font-weight: bold;'>Commands:</span>
   <span style='color: #00BBBB; font-weight: bold;'>format</span>
-  <span style='color: #00BBBB; font-weight: bold;'>to-yaml</span>     Convert JSON-family input from stdin to formatted YAML
-  <span style='color: #00BBBB; font-weight: bold;'>git-filter</span>  Git clean/smudge filter helpers for Markdown files
-  <span style='color: #00BBBB; font-weight: bold;'>help</span>        Print this message or the help of the given subcommand(s)
+  <span style='color: #00BBBB; font-weight: bold;'>to-yaml</span>  Convert JSON-family input from stdin to formatted YAML
+  <span style='color: #00BBBB; font-weight: bold;'>help</span>     Print this message or the help of the given subcommand(s)
 
 <span style='color: #5555FF; font-weight: bold;'>Options:</span>
   <span style='color: #00BBBB; font-weight: bold;'>-h</span>, <span style='color: #00BBBB; font-weight: bold;'>--help</span>
@@ -113,47 +112,5 @@ Run `yamark &lt;COMMAND&gt; --help` for command-level help.
       <span style='color: #00BBBB; font-weight: bold;'>--indent-width</span><span style='color: #555555;'> &lt;INDENT_WIDTH&gt;</span>  [default: 2]
       <span style='color: #00BBBB; font-weight: bold;'>--compact</span>
   <span style='color: #00BBBB; font-weight: bold;'>-h</span>, <span style='color: #00BBBB; font-weight: bold;'>--help</span>                         Print help</code></pre>
-
-`````
-
-### `yamark git-filter`
-
-`````{=html}
-<pre class="yamark-cli-help"><code>Git clean/smudge filter helpers for Markdown files.
-
-These commands read Markdown from stdin and write formatted Markdown to stdout
-for Git attributes filters.
-
-Configure the filter driver with:
-  yamark git-filter adopt
-  yamark git-filter join
-  yamark git-filter check
-  yamark git-filter setup
-  yamark git-filter teardown
-  git config filter.yamark-md.clean "yamark git-filter clean --stdin-filename %f"
-  git config filter.yamark-md.smudge "yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72"
-
-Git only runs the filter for paths matched by attributes. Put these patterns in
-.git/info/attributes for personal use or .gitattributes for a shared repo:
-  *.md filter=yamark-md
-  *.qmd filter=yamark-md
-  *.Rmd filter=yamark-md
-  *.rmd filter=yamark-md
-
-<span style='color: #5555FF; font-weight: bold;'>Usage:</span> <span style='color: #00BBBB; font-weight: bold;'>yamark git-filter</span> <span style='color: #555555;'>&lt;COMMAND&gt;</span>
-
-<span style='color: #5555FF; font-weight: bold;'>Commands:</span>
-  <span style='color: #00BBBB; font-weight: bold;'>clean</span>
-  <span style='color: #00BBBB; font-weight: bold;'>smudge</span>
-  <span style='color: #00BBBB; font-weight: bold;'>adopt</span>     Adopt the yamark Git filter for a shared repository
-  <span style='color: #00BBBB; font-weight: bold;'>join</span>      Join a repository that has already adopted the yamark Git filter
-  <span style='color: #00BBBB; font-weight: bold;'>check</span>     Check committed yamark Git filter blobs round-trip safely
-  <span style='color: #00BBBB; font-weight: bold;'>setup</span>     Configure the yamark Git filter in a repository
-  <span style='color: #00BBBB; font-weight: bold;'>teardown</span>  Remove the local yamark Git filter setup from a repository
-  <span style='color: #00BBBB; font-weight: bold;'>help</span>      Print this message or the help of the given subcommand(s)
-
-<span style='color: #5555FF; font-weight: bold;'>Options:</span>
-  <span style='color: #00BBBB; font-weight: bold;'>-h</span>, <span style='color: #00BBBB; font-weight: bold;'>--help</span>
-          Print help (see a summary with '-h')</code></pre>
 
 `````

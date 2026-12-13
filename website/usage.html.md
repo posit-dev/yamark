@@ -82,6 +82,25 @@ This is a conversion, not source formatting.
 For `yamark format`, use `--diagnostics` to explain preserved content. Use
 `--skip-embedded-formatters` when another tool formats the same embedded code.
 
+## Format staged Markdown before committing {#pre-commit}
+
+To format the Markdown files you stage, install [pre-commit](https://pre-commit.com/) 4.4 or later and put `yamark` on your `PATH`. Add this local hook to `.pre-commit-config.yaml` in the repository root.
+
+```yaml
+repos:
+  - repo: local
+    hooks:
+    - id: yamark
+      name: Format Markdown with Yamark
+      language: unsupported
+      entry: yamark format --
+      files: (?i)\.(md|qmd|rmd)$
+```
+
+Run `pre-commit install` once in each clone. The hook runs when you commit, after `git add`. It temporarily sets aside unstaged changes and runs Yamark on the staged files. If formatting changes a file, the commit stops. Review the diff, stage the changes you want, and commit again. Use `git add -p` for partially staged files.
+
+The hook uses your `yamark.toml`. To start each sentence on a new line and wrap long sentences at 72 columns, set `wrap = "sentence:72"` under `[format]`. For a check that also covers contributors without the hook, run `yamark format --check .` in CI.
+
 ## Integrations
 
 - [Examples](examples.qmd): focused before-and-after output from the current
@@ -93,6 +112,5 @@ For `yamark format`, use `--diagnostics` to explain preserved content. Use
 - [Reference](reference.qmd): look up supported files and syntax, formatting
   settings, `yamark.toml`, directive grammar, and command behavior.
 - [Command line](cli-help.qmd): modes, output, exit status, and generated
-  `--help` for Yamark, `format`, `to-yaml`, and the `git-filter` command group.
-- [Git Filter](git-filter.qmd): an experimental workflow that stores Markdown
-  sentence-per-line while keeping the working tree column-wrapped.
+  `--help` for Yamark, `format`, and `to-yaml`.
+- [Remove the old Git filter](git-filter.qmd) before upgrading an existing installation.

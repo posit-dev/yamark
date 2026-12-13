@@ -938,7 +938,6 @@ fn website_guides_users_through_directives_before_configuration() {
         "fmt: off",
         "format on save",
         "pre-commit",
-        "Git Filter",
         "yamark.toml",
         "--wrap",
     ] {
@@ -1360,9 +1359,7 @@ fn website_documents_command_line_reference() {
     assert!(config.contains("text: Command line"));
     assert!(usage.contains("[Command line](cli-help.qmd)"));
     let usage_prose = usage.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(usage_prose.contains(
-        "generated `--help` for Yamark, `format`, `to-yaml`, and the `git-filter` command group"
-    ));
+    assert!(usage_prose.contains("generated `--help` for Yamark, `format`, and `to-yaml`"));
     assert!(!usage_prose.contains("generated `--help` for each command"));
     assert!(not_found.contains("[Command line](cli-help.qmd)"));
     assert!(cli_help.contains("title: Command line"));
@@ -1401,32 +1398,17 @@ fn website_documents_command_line_reference() {
         "yamark_help()",
         "yamark_help(\"format\")",
         "yamark_help(\"to-yaml\")",
-        "yamark_help(\"git-filter\")",
     ] {
         assert!(
             cli_help.contains(invocation),
             "CLI help page should render generated help for {invocation}"
         );
     }
-    for invocation in [
-        "yamark_help(\"git-filter\", \"clean\")",
-        "yamark_help(\"git-filter\", \"smudge\")",
-        "yamark_help(\"git-filter\", \"setup\")",
-        "yamark_help(\"git-filter\", \"teardown\")",
-    ] {
-        assert!(
-            !cli_help.contains(invocation),
-            "CLI help page should only include top-level --help captures"
-        );
-    }
-
     for term in [
         "class=\"yamark-cli-help\"",
         "A fast formatter for YAML and Markdown.",
         "Usage:",
         "Commands:",
-        "yamark git-filter setup",
-        "--markdown-wrap-at-column",
     ] {
         assert!(
             rendered_cli_help.contains(term),
@@ -1514,7 +1496,7 @@ fn website_titles_have_dark_mode_contrast() {
 }
 
 #[test]
-fn website_documents_editor_and_git_filter_integrations() {
+fn website_documents_editor_and_pre_commit_integrations() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("website");
     let config = fs::read_to_string(root.join("_quarto.yml")).unwrap();
     let editors = fs::read_to_string(root.join("editors.qmd")).unwrap();
@@ -1528,11 +1510,10 @@ fn website_documents_editor_and_git_filter_integrations() {
     assert!(!config.contains("text: Home"));
     assert!(!config.contains("text: Releases"));
 
-    // Git Filter stays out of the navbar but remains reachable from Usage.
     assert!(not_found.contains("[Editors](editors.qmd)"));
-    assert!(not_found.contains("[Git Filter](git-filter.qmd)"));
+    assert!(not_found.contains("[Remove the old Git filter](git-filter.qmd)"));
     assert!(usage.contains("[Editors](editors.qmd)"));
-    assert!(usage.contains("[Git Filter](git-filter.qmd)"));
+    assert!(usage.contains("[Remove the old Git filter](git-filter.qmd)"));
 
     for term in [
         "VS Code",
@@ -1541,7 +1522,6 @@ fn website_documents_editor_and_git_filter_integrations() {
         "Yamark: Format Selection as Markdown",
         "Yamark: Preview Format Document",
         "Yamark: View JSON as YAML",
-        "Yamark: Open Filtered Working Tree Diff",
         "yamark.useBundledExecutable",
         "yamark.enabledFileExtensions",
         "yamark.extraArguments",
@@ -1569,35 +1549,14 @@ fn website_documents_editor_and_git_filter_integrations() {
     assert!(!editors.contains("```jsonc"));
     assert!(!rendered_editors.contains("```jsonc"));
 
-    for term in [
-        "Yamark's experimental Git filter",
-        "may change or be removed",
-        "sentence-per-line Markdown in Git",
-        "other tools see the",
-        "yamark git-filter clean",
-        "yamark git-filter smudge",
-        "yamark git-filter adopt",
-        "yamark git-filter join",
-        "yamark git-filter check",
-        "filter.yamark-md.clean",
-        "filter.yamark-md.smudge",
-        ".gitattributes",
-        "git add --renormalize .",
-        "clean(smudge(blob)) == blob",
-        "sentence-per-line",
-        "column-wrapped",
-        "--markdown-wrap-at-column",
-        "yamark git-filter teardown",
-        "git -c filter.yamark-md.clean=cat add",
-        "NEWS.md -filter",
-        "Yamark: Open Filtered Working Tree Diff",
-        "git cat-file --filters",
-    ] {
-        assert!(git_filter.contains(term), "{term} should be documented");
-        assert!(
-            rendered_git_filter.contains(term),
-            "{term} should render into git-filter.html.md"
-        );
+    let rendered_usage = fs::read_to_string(root.join("usage.html.md")).unwrap();
+    for page in [usage, rendered_usage] {
+        assert!(page.contains("entry: yamark format --"));
+        assert!(page.contains("pre-commit install"));
+    }
+    for page in [git_filter, rendered_git_filter] {
+        assert!(page.contains("git config --local --remove-section filter.yamark-md"));
+        assert!(page.contains("filter=yamark-md"));
     }
 }
 

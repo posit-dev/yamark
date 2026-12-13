@@ -51,7 +51,7 @@ effect for a source-local directive.
 ### <span id="command-modes"></span>[Command line](cli-help.qmd)
 
 Check write, check, diff, and stdin behavior; output streams and exit status;
-or generated help for Yamark, `format`, and the `git-filter` command group.
+or generated help for Yamark, `format`, and `to-yaml`.
 :::
 ::::
 
@@ -73,5 +73,5 @@ the output they control, so you can find every place a setting is available.
 
 - [Editors](editors.qmd) covers editor commands, settings, format-on-save,
   formatter chaining, and logs.
-- [Git filter](git-filter.qmd) covers clean and smudge behavior, repository
-  setup, adoption, checking, and removal.
+- The [pre-commit hook](usage.qmd#pre-commit) formats staged Markdown files
+  before you commit.

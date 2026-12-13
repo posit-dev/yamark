@@ -114,33 +114,6 @@ fn format_skips_json_family_files_without_rewriting_them() {
 }
 
 #[test]
-fn git_filter_wrap_ignores_format_config() {
-    let dir = tempdir().unwrap();
-    fs::write(
-        dir.path().join("yamark.toml"),
-        "[format]\nwrap = \"none\"\n",
-    )
-    .unwrap();
-
-    let output = yamark()
-        .current_dir(dir.path())
-        .args(["git-filter", "clean", "--stdin-filename", "input.md"])
-        .write_stdin("First sentence. Second sentence.\n")
-        .output()
-        .unwrap();
-
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(
-        String::from_utf8(output.stdout).unwrap(),
-        "First sentence.\nSecond sentence.\n"
-    );
-}
-
-#[test]
 fn invalid_config_keys_fail() {
     let dir = tempdir().unwrap();
     let config = dir.path().join("yamark.toml");

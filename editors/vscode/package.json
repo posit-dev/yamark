@@ -34,7 +34,6 @@
     "onCommand:yamark.formatDocument",
     "onCommand:yamark.formatSelectionAsMarkdown",
     "onCommand:yamark.openFormattedPreview",
-    "onCommand:yamark.openGitFilterDiff",
     "onCommand:yamark.openJsonAsYaml",
     "onLanguage:markdown",
     "onLanguage:yaml",
@@ -55,10 +54,6 @@
       {
         "command": "yamark.showLog",
         "title": "Yamark: Show Log"
-      },
-      {
-        "command": "yamark.openGitFilterDiff",
-        "title": "Yamark: Open Filtered Working Tree Diff"
       },
       {
         "command": "yamark.openFormattedPreview",
@@ -92,13 +87,6 @@
           "command": "yamark.openJsonAsYaml",
           "when": "isFileSystemResource && resourceExtname =~ /\\.(json|jsonl|ndjson|jsonc|json5)$/i",
           "group": "navigation@20"
-        }
-      ],
-      "scm/resourceState/context": [
-        {
-          "command": "yamark.openGitFilterDiff",
-          "when": "scmProvider == git && scmResourceGroup == workingTree",
-          "group": "2_view@0"
         }
       ]
     },
