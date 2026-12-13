@@ -29,6 +29,8 @@ The filter accepts UTF-8 Markdown-like files. Unsupported paths and invalid UTF-
 
 The filter accepts formatter names defined only in your project. For example, `# fmt: embedded probe` in front matter still requires a YAML literal block scalar. The filter leaves its code alone even when `probe` is unavailable. The same applies to a named code fence targeted by `<!-- fmt: markdown -->`. Use `yamark format` to validate formatter names against your project configuration.
 
+The filter keeps options on the opening line of a named code fence even if it exceeds the checkout width. It still formats Markdown and YAML inside those fences.
+
 ## Configure a shared repository
 
 Start with a clean worktree and index so you can review renormalization on its own. Add the desired rules to the tracked `.gitattributes`, keeping any existing rules. This example excludes `NEWS.md`.

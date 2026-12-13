@@ -704,7 +704,11 @@ fn parse_markdown_with_mode(
             let state = engine.state_for_node(&mut doc, true);
             let state_value = doc.state(state).clone();
             let nested_options = state_value.markdown_options(options);
-            let normalized_opening = (!local_skip)
+            // Clean cannot undo options moved into the body at the smudge width.
+            // Keep named openings intact while still formatting nested YAML and Markdown.
+            let preserve_opening =
+                local_skip || (language.is_some() && config.format.allow_unknown_formatters);
+            let normalized_opening = (!preserve_opening)
                 .then(|| {
                     normalized_code_fence_opening(
                         source.line_full(i),
@@ -720,9 +724,7 @@ fn parse_markdown_with_mode(
                 &doc,
                 state,
                 span,
-                local_skip
-                    || supported_language_behavior
-                    || (language.is_some() && config.format.allow_unknown_formatters),
+                preserve_opening || supported_language_behavior,
             )?;
             let nested_config = config_for_directive_state(config, &state_value);
             let nested = if local_skip {
