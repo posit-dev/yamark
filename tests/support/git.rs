@@ -10,6 +10,9 @@ pub fn in_fixture(mut command: Command, cwd: &Path) -> Command {
     for key in include_str!("git-local-env.txt").lines() {
         command.env_remove(key);
     }
+    // Only drivers installed by the fixture may convert its files.
+    command.env("GIT_CONFIG_GLOBAL", "/dev/null");
+    command.env("GIT_CONFIG_NOSYSTEM", "1");
     command
 }
 

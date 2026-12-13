@@ -228,17 +228,7 @@ fn create_git_fixture(fixture: &serde_json::Value) -> tempfile::TempDir {
                 .success();
         }
     }
-    // Seed literal fixture blobs even when the caller has a filter installed.
-    git(&[
-        "-c",
-        "filter.yamark-md.clean=",
-        "-c",
-        "filter.yamark-md.process=",
-        "-c",
-        "filter.yamark-md.required=false",
-        "add",
-        ".",
-    ]);
+    git(&["add", "."]);
     git(&["commit", "-q", "-m", "fixture"]);
     if let Some(files) = fixture.get("worktree-files") {
         write_files(files);

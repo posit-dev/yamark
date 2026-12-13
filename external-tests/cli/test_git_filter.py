@@ -18,6 +18,8 @@ def isolated_git_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     names = Path(__file__).resolve().parents[2] / "tests/support/git-local-env.txt"
     for name in names.read_text().splitlines():
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
 
 
 def test_git_filter_clean_writes_sentence_per_line_markdown_to_stdout() -> None:
