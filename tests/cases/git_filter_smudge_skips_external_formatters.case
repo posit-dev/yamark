@@ -4,12 +4,13 @@
     "core.autocrlf": "false"
   },
   "files": {
-    "yamark.toml": "[embedded]\nprobe = { command = [\"yamark-test-command-must-not-run\"] }\n"
+    "yamark.toml": "[embedded.probe]\nformatter = { command = [\"yamark-test-command-must-not-run\", \"{path}\"], path_suffix = \".txt\" }\n"
   }
 }
 -- args
 git-filter smudge --stdin-filename post.md
 -- stdin
+<!-- fmt: markdown -->
 ```probe
 unchanged
 ```
@@ -18,6 +19,7 @@ unchanged
 x=  1
 ```
 -- stdout
+<!-- fmt: markdown -->
 ```probe
 unchanged
 ```

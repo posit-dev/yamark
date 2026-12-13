@@ -100,6 +100,8 @@ Workspace traversal owns configuration discovery and writes. Format stdin uses i
 
 The Git filter uses the supplied Markdown, its directives, and built-in options without discovering `yamark.toml` or invoking external embedded formatters. Git attributes select participating files. This keeps clean and smudge independent of checkout order and of the revision currently present on disk. Setup and teardown configure the local driver and attributes. Git handles staging and checkout.
 
+Only the Git filter accepts unknown formatter names because it cannot consult the project registry. Directive targets still have to be valid. Keep this separate from `--skip-embedded-formatters`, which disables execution while ordinary formatting still resolves names.
+
 The Git filter check captures one `HEAD` tree for regular Markdown paths, tracked attributes, and blobs. It uses `git check-attr --source` (Git 2.40 or later), preserving Git's normal local and global attribute precedence. It uses the same conversions as clean and smudge without executing configured Git filter commands or writing a temporary index.
 
 The plugin registry selects embedded formatters. External process code owns stdin/stdout exchange and diagnostics; recursive emitters own dedenting, reindenting, and restoring structural delimiters. Keep these responsibilities separate when changing an external formatter contract.

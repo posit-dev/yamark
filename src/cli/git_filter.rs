@@ -343,11 +343,13 @@ fn format_git_filter_text(
         skip_embedded_formatters: true,
         ..FormatOptions::default()
     };
+    let mut config = Config::default();
+    config.format.allow_unknown_formatters = true;
     format_source_with_config(
         path,
         input,
         options,
-        &Config::default(),
+        &config,
         FormatExecutionOptions {
             markdown_wrap_override: Some(wrap),
             ..FormatExecutionOptions::default()

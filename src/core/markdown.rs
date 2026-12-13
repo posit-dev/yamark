@@ -720,7 +720,9 @@ fn parse_markdown_with_mode(
                 &doc,
                 state,
                 span,
-                local_skip || supported_language_behavior,
+                local_skip
+                    || supported_language_behavior
+                    || (language.is_some() && config.format.allow_unknown_formatters),
             )?;
             let nested_config = config_for_directive_state(config, &state_value);
             let nested = if local_skip {

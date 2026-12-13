@@ -252,8 +252,10 @@ formatter can change only a recognized fence or an explicitly marked source or
 YAML target.
 
 An explicit directive instead requires a supported target. A missing or
-unsupported target or an unknown formatter name is an error for that file.
-Formatter execution follows the optional and strict failure rules above.
+unsupported target is an error for that file. `yamark format` also rejects unknown
+formatter names. The [Git filter](git-filter.qmd) skips name validation
+because it does not read the project configuration. Formatter execution
+follows the optional and strict failure rules above.
 
 Input-decoding, parsing, formatting, file-read, and external-formatter errors
 happen before Yamark writes that file, so these errors leave its original
