@@ -15,9 +15,9 @@ git-filter smudge --stdin-filename post.md --markdown-wrap-at-column 32
 unchanged
 ```
 
-```{yaml, echo=FALSE, warning=FALSE}
-tags: [a,b]
-```
+> ```{yaml, echo=FALSE, warning=FALSE}
+> tags: [a,b]
+> ```
 
 ```python
 x=  1
@@ -28,9 +28,9 @@ x=  1
 unchanged
 ```
 
-```{yaml, echo=FALSE, warning=FALSE}
-tags: [a, b]
-```
+> ```{yaml, echo=FALSE, warning=FALSE}
+> tags: [a, b]
+> ```
 
 ```python
 x=  1

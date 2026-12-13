@@ -341,15 +341,14 @@ fn format_git_filter_text(
         markdown_compact_tables: true,
         respect_frontmatter_markdown_options: false,
         skip_embedded_formatters: true,
+        allow_unknown_formatters: true,
         ..FormatOptions::default()
     };
-    let mut config = Config::default();
-    config.format.allow_unknown_formatters = true;
     format_source_with_config(
         path,
         input,
         options,
-        &config,
+        &Config::default(),
         FormatExecutionOptions {
             markdown_wrap_override: Some(wrap),
             ..FormatExecutionOptions::default()

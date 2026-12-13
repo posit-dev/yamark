@@ -29,8 +29,6 @@ pub struct FormatConfig {
     pub markdown_table_widths: Option<MarkdownTableWidths>,
     pub markdown_horizontal_rule: Option<&'static str>,
     pub abbreviations: AbbreviationOverrides,
-    /// Git filters skip external formatters without loading the project's names.
-    pub(crate) allow_unknown_formatters: bool,
     /// Compiled `exclude` patterns, matched against paths relative to the
     /// config directory.
     pub(crate) exclude: Option<Arc<Gitignore>>,

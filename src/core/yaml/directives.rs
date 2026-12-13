@@ -176,7 +176,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
 
     fn apply_yaml_directive(&mut self, directive: Directive, byte: usize) -> Result<()> {
         if let Directive::Embedded { name } = &directive
-            && !self.config.format.allow_unknown_formatters
+            && !self.options.allow_unknown_formatters
             && !PluginRegistry::is_known_formatter(self.config, name)
         {
             return Err(yaml_error_at(

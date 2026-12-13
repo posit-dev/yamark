@@ -707,7 +707,7 @@ fn parse_markdown_with_mode(
             // Clean cannot undo options moved into the body at the smudge width.
             // Keep named openings intact while still formatting nested YAML and Markdown.
             let preserve_opening =
-                local_skip || (language.is_some() && config.format.allow_unknown_formatters);
+                local_skip || (language.is_some() && options.allow_unknown_formatters);
             let normalized_opening = (!preserve_opening)
                 .then(|| {
                     normalized_code_fence_opening(

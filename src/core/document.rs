@@ -234,6 +234,9 @@ pub struct FormatOptions {
     pub default_line_ending: &'static str,
     pub respect_frontmatter_markdown_options: bool,
     pub skip_embedded_formatters: bool,
+    /// Accept project-only formatter names and preserve named fence openings
+    /// when filtering without the project registry, including in child fragments.
+    pub allow_unknown_formatters: bool,
 }
 
 impl Default for FormatOptions {
@@ -254,6 +257,7 @@ impl Default for FormatOptions {
             default_line_ending: "\n",
             respect_frontmatter_markdown_options: true,
             skip_embedded_formatters: false,
+            allow_unknown_formatters: false,
         }
     }
 }
