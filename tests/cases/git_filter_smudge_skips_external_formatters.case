@@ -11,7 +11,7 @@
 git-filter smudge --stdin-filename post.md --markdown-wrap-at-column 32
 -- stdin
 <!-- fmt: markdown -->
-```{probe, echo=FALSE, warning=FALSE}
+```{probe,echo=FALSE,warning=FALSE}
 unchanged
 ```
 
@@ -24,7 +24,7 @@ x=  1
 ```
 -- stdout
 <!-- fmt: markdown -->
-```{probe, echo=FALSE, warning=FALSE}
+```{probe,echo=FALSE,warning=FALSE}
 unchanged
 ```
 

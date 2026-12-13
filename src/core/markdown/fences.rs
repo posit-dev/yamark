@@ -112,8 +112,16 @@ pub(super) fn find_code_fence_closing_at_indent(
     None
 }
 
-pub(super) fn code_fence_language(text: &str) -> Option<String> {
-    code_fence_info(text).and_then(code_fence_language_from_info)
+pub(super) fn code_fence_language(text: &str, options: FormatOptions) -> Option<String> {
+    let info = code_fence_info(text)?;
+    // Git must recognize every header that option promotion could rewrite,
+    // including {lang,key=value}. Keep ordinary formatter dispatch unchanged.
+    if options.allow_unknown_formatters
+        && let Some((language, _)) = braced_code_fence_inner(info).and_then(quarto_chunk_header)
+    {
+        return code_fence_language_token(language);
+    }
+    code_fence_language_from_info(info)
 }
 
 pub(super) fn code_fence_info(text: &str) -> Option<&str> {
@@ -400,27 +408,26 @@ fn normalize_bare_language_attribute_info(info: &str) -> Option<String> {
     }
 }
 
-fn promote_quarto_chunk_header(inner: &str, newline: &str) -> Option<String> {
-    if newline.is_empty() {
-        return None;
-    }
-    if !inner.contains(',') || inner.contains(['"', '\'']) {
-        return None;
-    }
-    let parts = inner.split(',').map(str::trim).collect::<Vec<_>>();
-    let (language, options) = parts.split_first()?;
-    let language = language.trim_start_matches('.');
+fn quarto_chunk_header(inner: &str) -> Option<(&str, &str)> {
+    let (language, options) = inner.split_once(',')?;
+    let language = language.trim().trim_start_matches('.');
     if language.is_empty()
         || language.contains(char::is_whitespace)
         || language.starts_with('#')
         || language.contains('=')
-        || options.is_empty()
     {
         return None;
     }
+    Some((language, options))
+}
 
-    let mut lines = Vec::with_capacity(options.len());
-    for option in options {
+fn promote_quarto_chunk_header(inner: &str, newline: &str) -> Option<String> {
+    if newline.is_empty() || inner.contains(['"', '\'']) {
+        return None;
+    }
+    let (language, options) = quarto_chunk_header(inner)?;
+    let mut lines = Vec::new();
+    for option in options.split(',') {
         let (key, value) = option.split_once('=')?;
         let key = key.trim();
         let value = normalize_quarto_option_value(value.trim())?;

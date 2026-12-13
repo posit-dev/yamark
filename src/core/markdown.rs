@@ -681,7 +681,7 @@ fn parse_markdown_with_mode(
                 i = closing + 1;
                 continue;
             }
-            let language = code_fence_language(text);
+            let language = code_fence_language(text, options);
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
             let local_skip =
