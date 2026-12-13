@@ -791,6 +791,10 @@ impl<'a> YamlPlanner<'a> {
             && (state.markdown_target || tagged_markdown)
             && markdown_block_scalar_body_is_empty(self.source, scalar)
         {
+            // An embedded formatter directive still needs a literal block on the next pass.
+            if state.embedded_formatter.is_some() {
+                return YamlEmitPlan::PreserveSource;
+            }
             return YamlEmitPlan::rendered_shape(YamlRenderedKind::EmptyMarkdownScalar);
         }
         if scalar.body.is_none()
