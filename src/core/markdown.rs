@@ -661,7 +661,7 @@ fn parse_markdown_with_mode(
             };
             let opening = line.full;
             let closing_span = source.lines[closing].full;
-            let mut content = Span::new(opening.end(), source.lines[closing].full.start());
+            let content = Span::new(opening.end(), source.lines[closing].full.start());
             if backtick_fence_has_trailing_info(text, fence) {
                 let state = engine.state_for_node(&mut doc, true);
                 let span = Span::new(opening.start(), closing_span.end());
@@ -728,13 +728,6 @@ fn parse_markdown_with_mode(
                 span,
                 preserve_opening || supported_language_behavior,
             )?;
-            if preserve_opening && matches!(language.as_deref(), Some("markdown" | "md")) {
-                // Keep renderer options with the opening. Paragraph wrapping
-                // would otherwise join the first sentence to the last option.
-                let (preamble, _) =
-                    crate::core::emit::split_renderer_preamble(source.slice(content));
-                content.start += preamble.len();
-            }
             let nested_config = config_for_directive_state(config, &state_value);
             let nested = if local_skip {
                 None
@@ -747,13 +740,23 @@ fn parse_markdown_with_mode(
                         &nested_config,
                         mode,
                     )?)),
-                    Some("markdown" | "md") => Some(doc.push_nested(parse_markdown_with_mode(
-                        source,
-                        content,
-                        nested_options,
-                        &nested_config,
-                        mode,
-                    )?)),
+                    Some("markdown" | "md") => {
+                        // Keep renderer options outside both the opening marker
+                        // and Markdown prose. The emitter preserves this gap.
+                        let mut body = content;
+                        if preserve_opening {
+                            let (preamble, _) =
+                                crate::core::emit::split_renderer_preamble(source.slice(content));
+                            body.start += preamble.len();
+                        }
+                        Some(doc.push_nested(parse_markdown_with_mode(
+                            source,
+                            body,
+                            nested_options,
+                            &nested_config,
+                            mode,
+                        )?))
+                    }
                     _ => None,
                 }
             };
@@ -772,7 +775,7 @@ fn parse_markdown_with_mode(
                 }
             } else {
                 EmitPlan::MarkdownCodeFence {
-                    opening: Span::new(opening.start(), content.start),
+                    opening: opening.into(),
                     normalized_opening,
                     closing: closing_span.into(),
                     nested,

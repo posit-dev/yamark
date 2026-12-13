@@ -1,0 +1,21 @@
+-- args
+git-filter smudge --stdin-filename post.qmd
+-- stdin
+```{markdown}
+#| fig-cap: |
+#|   First  
+#|   second
+<!-- fmt: skip file -->
+Keep   this.  
+```
+-- stdout
+```{markdown}
+#| fig-cap: |
+#|   First  
+#|   second
+<!-- fmt: skip file -->
+Keep   this.  
+```
+-- stderr
+-- status
+0

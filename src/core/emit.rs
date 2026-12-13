@@ -303,9 +303,18 @@ fn emit_document_inner(
             } => {
                 emit_opening(&mut out, source, *opening, normalized_opening.as_deref());
                 if let Some(nested) = nested {
+                    let nested = &document.nested[*nested];
+                    // Markdown shares the parent source. Any renderer options
+                    // before its body can contain significant trailing spaces.
+                    if nested.kind == DocumentKind::Markdown {
+                        out.push_verbatim(
+                            source.slice(Span::new(opening.end, nested.range.start)),
+                            false,
+                        );
+                    }
                     let mut nested_output = emit_document_inner(
                         source,
-                        &document.nested[*nested],
+                        nested,
                         state.markdown_options(options),
                         plugins,
                         context,
