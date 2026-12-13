@@ -50,6 +50,12 @@ Git, a `!` pattern cannot re-include a file below an excluded directory,
 regardless of pattern order. Patterns never match a file outside the config
 directory.
 
+Braces are literal. For example, `{id}.md` matches a file named `{id}.md`.
+Character classes match one byte within a path component. The pattern
+`[[:digit:]]*.md` matches `1-report.md`, and `[a\-c].md` matches `a.md`,
+`-.md`, and `c.md`. A negated class such as `[!0-9]` cannot match a path
+separator. Yamark reports malformed classes when loading the config.
+
 Ignore files such as `.gitignore` and `.ignore` affect only directory traversal.
 `exclude` also applies to explicit paths and stdin:
 

@@ -2,9 +2,10 @@ use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
 
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
+mod exclude;
+
+pub use exclude::ExcludePatterns;
 
 use crate::core::directives::TemplateDelimiter;
 use crate::core::document::{AbbreviationOverrides, MarkdownTableWidths, MarkdownWrap};
@@ -22,6 +23,16 @@ pub struct Config {
     pub config_dir: Option<PathBuf>,
 }
 
+/// Formatting settings from the `[format]` table.
+///
+/// ```
+/// use yamark::config::FormatConfig;
+///
+/// let format = FormatConfig {
+///     compact: Some(true),
+///     ..Default::default()
+/// };
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct FormatConfig {
     pub compact: Option<bool>,
@@ -29,9 +40,7 @@ pub struct FormatConfig {
     pub markdown_table_widths: Option<MarkdownTableWidths>,
     pub markdown_horizontal_rule: Option<&'static str>,
     pub abbreviations: AbbreviationOverrides,
-    /// Compiled `exclude` patterns, matched against paths relative to the
-    /// config directory.
-    pub(crate) exclude: Option<Arc<Gitignore>>,
+    pub exclude: Option<ExcludePatterns>,
 }
 
 #[derive(Debug, Clone)]
@@ -158,14 +167,7 @@ impl Config {
         let Some(relative) = self.written_path_below_config_dir(path) else {
             return false;
         };
-        // As in Git, a `!` pattern cannot re-include a file below an excluded
-        // directory. Check ancestors before matching the file itself.
-        relative
-            .ancestors()
-            .skip(1)
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .any(|dir| exclude.matched(dir, true).is_ignore())
-            || exclude.matched(&relative, false).is_ignore()
+        exclude.excludes(&relative)
     }
 
     /// Returns the path below the config directory, or `None` outside it.
@@ -386,32 +388,9 @@ fn apply_format_layer(value: &toml::Value, format: &mut FormatConfig) -> Result<
         format.abbreviations = parse_abbreviations(value)?;
     }
     if let Some(value) = table.get("exclude") {
-        format.exclude = Some(Arc::new(parse_exclude(value)?));
+        format.exclude = Some(ExcludePatterns::parse(value)?);
     }
     Ok(())
-}
-
-fn parse_exclude(value: &toml::Value) -> Result<Gitignore> {
-    let patterns = value
-        .as_array()
-        .and_then(|patterns| {
-            patterns
-                .iter()
-                .map(toml::Value::as_str)
-                .collect::<Option<Vec<_>>>()
-        })
-        .ok_or_else(|| YamarkError::new("format.exclude must be an array of strings"))?;
-    // The empty root matches patterns against paths that are already relative
-    // to the config directory, which is unknown while parsing TOML text.
-    let mut builder = GitignoreBuilder::new("");
-    for pattern in patterns {
-        builder
-            .add_line(None, pattern)
-            .map_err(|err| YamarkError::new(format!("format.exclude: {err}")))?;
-    }
-    builder
-        .build()
-        .map_err(|err| YamarkError::new(format!("format.exclude: {err}")))
 }
 
 fn parse_abbreviations(value: &toml::Value) -> Result<AbbreviationOverrides> {

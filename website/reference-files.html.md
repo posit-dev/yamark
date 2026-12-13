@@ -22,8 +22,10 @@ the output.
 | YAML literal scalars following `# fmt: <name>` or `# fmt: embedded <name>` | The scalar value through a built-in or configured embedded formatter. | Explicit directive. |
 
 Extension matching is ASCII case-insensitive. In path mode, unsupported
-extensions are counted as skipped and do not make the run fail. An unsupported
-`--stdin-file-path` is an error because stdin mode requires file-aware behavior.
+extensions are counted as skipped and do not make the run fail.
+With `--stdin-file-path`, Yamark exits `1` for an unsupported extension unless
+the path is excluded. For an excluded path, it copies stdin to stdout byte for
+byte and exits `0`.
 
 Directory traversal skips hidden paths and respects `.gitignore`, `.ignore`,
 and global Git ignore files. Passing a hidden path explicitly selects it. To

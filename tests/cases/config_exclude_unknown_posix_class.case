@@ -1,0 +1,19 @@
+-- git-fixture
+{
+  "config": {"core.hooksPath": ".git/no-hooks", "core.autocrlf": "false"},
+  "files": {
+    ".gitignore": "!*/\n!*.md\n!*.toml\n!/.gitattributes\n",
+    "yamark.toml": "[format]\nexclude = ['[[:digt:]]*.md']\n",
+    "1.md": "#   Keep\n"
+  }
+}
+-- args
+format --config yamark.toml 1.md
+-- stdin
+-- stdout
+-- stderr
+yamark.toml:1:1: error: format.exclude: error parsing glob '[[:digt:]]*.md': unknown POSIX character class [:digt:]
+-- git-worktree
+{"1.md": "#   Keep\n"}
+-- status
+1
