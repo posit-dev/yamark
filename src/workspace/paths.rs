@@ -158,7 +158,7 @@ pub(super) fn format_single_explicit_file(
     paths: &[PathBuf],
     options: FormatOptions,
     mode: FormatMode,
-    config_path: Option<&Path>,
+    config: Option<&Config>,
     execution: FormatExecutionOptions,
     globs: &GlobFilter,
 ) -> Option<Result<IndexedOutcome>> {
@@ -199,7 +199,7 @@ pub(super) fn format_single_explicit_file(
     }
 
     let candidate = FormatCandidate::new(path.clone(), globs, |path| {
-        load_config_for_formatted_path(path, config_path)
+        load_config_for_formatted_path(path, config)
     });
     Some(candidate.map(|candidate| format_candidate(0, &candidate, options, mode, execution)))
 }
@@ -208,7 +208,7 @@ pub(super) fn format_streaming_candidates(
     paths: Vec<PathBuf>,
     options: FormatOptions,
     mode: FormatMode,
-    config_path: Option<&Path>,
+    config: Option<Config>,
     execution: FormatExecutionOptions,
     globs: &GlobFilter,
 ) -> Result<(Vec<IndexedOutcome>, usize)> {
@@ -244,13 +244,8 @@ pub(super) fn format_streaming_candidates(
         }
         drop(outcome_sender);
 
-        stream_result = match CandidateProducer::new(config_path, job_sender, globs) {
-            Ok(mut producer) => match producer.stream(paths) {
-                Ok(()) => Ok(producer.scanned()),
-                Err(err) => Err(err),
-            },
-            Err(err) => Err(err),
-        };
+        let mut producer = CandidateProducer::new(config, job_sender, globs);
+        stream_result = producer.stream(paths).map(|()| producer.scanned());
     });
 
     let scanned = stream_result?;
@@ -268,18 +263,18 @@ struct CandidateProducer<'a> {
 
 impl<'a> CandidateProducer<'a> {
     fn new(
-        explicit: Option<&Path>,
+        explicit_config: Option<Config>,
         sender: mpsc::SyncSender<FormatJob>,
         globs: &'a GlobFilter,
-    ) -> Result<Self> {
-        Ok(Self {
-            explicit_config: explicit.map(Config::from_path).transpose()?,
+    ) -> Self {
+        Self {
+            explicit_config,
             globs,
             config_cache: BTreeMap::new(),
             seen: BTreeSet::new(),
             sender,
             next_index: 0,
-        })
+        }
     }
 
     fn stream(&mut self, paths: Vec<PathBuf>) -> Result<()> {

@@ -10,6 +10,7 @@ use clap::{
     CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind, parser::ValueSource,
 };
 
+use crate::config::Config;
 use crate::core::document::{FormatOptions, MarkdownTableWidths, MarkdownWrap};
 use crate::workspace::{
     FormatExecutionOptions, FormatMode, GlobFilter, format_paths_with_options,
@@ -331,6 +332,14 @@ fn run_format(
             return ExitCode::from(2);
         }
     };
+    // Validate --config once, even when the globs select no files.
+    let config = match Config::from_optional_path(config.as_deref()) {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("{}", err.diagnostic.render());
+            return ExitCode::from(1);
+        }
+    };
 
     let options = FormatOptions {
         line_width,
@@ -354,7 +363,7 @@ fn run_format(
     };
 
     if let Some(path) = stdin_file_path {
-        return run_stdin(path, config, options, execution, &globs);
+        return run_stdin(path, config.as_ref(), options, execution, &globs);
     }
 
     let mode = if diff {
@@ -364,7 +373,7 @@ fn run_format(
     } else {
         FormatMode::Write
     };
-    match format_paths_with_options(paths, options, mode, config.as_deref(), execution, &globs) {
+    match format_paths_with_options(paths, options, mode, config, execution, &globs) {
         Ok(run) => {
             if mode == FormatMode::Diff {
                 for diff in &run.diffs {
@@ -399,7 +408,7 @@ fn run_format(
 
 fn run_stdin(
     path: PathBuf,
-    config: Option<PathBuf>,
+    config: Option<&Config>,
     options: FormatOptions,
     execution: FormatExecutionOptions,
     globs: &GlobFilter,
@@ -414,7 +423,7 @@ fn run_stdin(
     if !globs.matches(&path) {
         return write_stdout(&path, &input);
     }
-    let config = match load_config_for_formatted_path(&path, config.as_deref()) {
+    let config = match load_config_for_formatted_path(&path, config) {
         Ok(config) => config,
         Err(err) => {
             eprintln!("{}", err.diagnostic.render());

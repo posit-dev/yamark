@@ -63,6 +63,10 @@ impl Default for Config {
 }
 
 impl Config {
+    pub(crate) fn from_optional_path(path: Option<&Path>) -> Result<Option<Self>> {
+        path.map(Self::from_path).transpose()
+    }
+
     pub fn from_path(path: &Path) -> Result<Self> {
         let input = fs::read_to_string(path).map_err(|err| {
             YamarkError::from(

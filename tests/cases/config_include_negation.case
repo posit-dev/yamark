@@ -6,7 +6,7 @@
   }
 }
 -- args
-format --config yamark.toml --stdin-file-path post.md
+format --config yamark.toml -g *.qmd --stdin-file-path post.md
 -- stdin
 #   Post
 -- stdout
