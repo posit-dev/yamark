@@ -81,12 +81,11 @@ impl GlobFilter {
         absolute.to_path_buf()
     }
 
-    // Explicit paths and walk roots bypass the walker's directory filter.
+    // Match only named directories. A walk starting above the working
+    // directory can encounter both .. and the empty relative path.
     fn allows_directory(&self, relative: &Path) -> bool {
         relative
             .ancestors()
-            // Keep ../ on real directory paths but never match the navigation
-            // component itself, for example with a hidden-directory glob.
             .take_while(|dir| dir.file_name().is_some())
             .all(|dir| !self.0.matched(dir, true).is_ignore())
     }
@@ -345,7 +344,7 @@ impl<'a> CandidateProducer<'a> {
             }
             if !globs.0.is_empty() {
                 let relative = globs.relative_path(&written_absolute_path(entry.path()));
-                if globs.0.matched(relative, true).is_ignore() {
+                if !globs.allows_directory(&relative) {
                     return false;
                 }
             }

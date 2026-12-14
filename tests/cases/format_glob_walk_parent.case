@@ -1,0 +1,24 @@
+-- git-fixture
+{
+  "config": {},
+  "cwd": "docs",
+  "files": {
+    "README.md": "#   Root\n",
+    "docs/README.md": "#   Docs\n",
+    "docs/sub/README.md": "#   Sub\n"
+  }
+}
+-- args
+format -g /README.md -g !*/ ..
+-- stdin
+-- stdout
+2 files scanned, 1 formatted, 0 unchanged, 1 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "README.md": "#   Root\n",
+  "docs/README.md": "# Docs\n",
+  "docs/sub/README.md": "#   Sub\n"
+}
+-- status
+0
