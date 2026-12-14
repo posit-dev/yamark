@@ -310,6 +310,9 @@ fn line_starts_unclosed_quoted_scalar(text: &str) -> bool {
 
 fn yaml_line_value_content_start(text: &str) -> Option<usize> {
     let indent = indentation(text);
+    if let Some(marker) = document_marker_line_info(&text[indent..]) {
+        return marker.inline_content_start.map(|start| indent + start);
+    }
     if let Some(marker) = sequence_line(text, indent) {
         Some(skip_ascii_whitespace(text, marker + 1))
     } else if let Some(colon) = mapping_colon_at(text, indent) {
@@ -1116,12 +1119,9 @@ fn block_scalar_at_impl(
             continue;
         }
         let indent = candidate.bytes().take_while(|byte| *byte == b' ').count();
-        // Comments below the content indentation belong to YAML, even when
-        // they remain indented farther than the scalar's enclosing parent.
-        if indent <= base_indent
-            || candidate.as_bytes().get(indent) == Some(&b'#')
-                && content_indent.is_some_and(|content_indent| indent < content_indent)
-        {
+        // Any nonblank line below the content indentation is outside the
+        // scalar, even if it is still indented past the parent.
+        if indent <= base_indent || content_indent.is_some_and(|required| indent < required) {
             break;
         }
         content_indent.get_or_insert(indent);

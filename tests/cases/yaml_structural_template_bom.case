@@ -1,6 +1,9 @@
 -- args
 format --stdin-file-path input.yaml --verify
 -- stdin
+﻿--- "Hello
+  {{ name }}"
+---
 ﻿message: |
   {{ foo }}
 label: "Hello
@@ -8,6 +11,9 @@ label: "Hello
 ---
 tags: [a,b]
 -- stdout
+﻿--- "Hello
+  {{ name }}"
+---
 ﻿message: |
   {{ foo }}
 label: "Hello

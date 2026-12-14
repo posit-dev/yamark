@@ -1,0 +1,17 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+data: |4
+    test
+  {{- printf "\ndoc: |\n  " -}}
+literal: [a,b]
+end: hi
+-- stdout
+data: |4
+    test
+  {{- printf "\ndoc: |\n  " -}}
+literal: [a,b]
+end: hi
+-- stderr
+-- status
+0
