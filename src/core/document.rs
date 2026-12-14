@@ -268,7 +268,7 @@ pub struct Document {
     pub states: DirectiveStateTable,
     pub yaml: Option<YamlDocumentAst>,
     // Standalone comments have no YAML node to carry their delimiter policy.
-    pub(crate) yaml_comment_lines: Vec<(SourceSpan, StateId)>,
+    pub(crate) yaml_comment_lines: Vec<(std::ops::Range<usize>, StateId)>,
     // Unlike an explicit file skip in front matter, this affects only the YAML.
     pub(crate) yaml_has_structural_template: bool,
     // Set by YAML emit planning; stale true values are safe after replanning.

@@ -64,8 +64,17 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 Some(YamlTriviaKind::Directive)
             } else if text.trim_ascii_start().starts_with('#') {
                 if self.plan_emits {
-                    let state = self.engine.state_for_node(&mut self.doc, false);
-                    self.doc.yaml_comment_lines.push((line.full, state));
+                    // A contiguous run has one policy. No directives intervene.
+                    if let Some((lines, _)) = self.doc.yaml_comment_lines.last_mut()
+                        && lines.end == self.line
+                    {
+                        lines.end += 1;
+                    } else {
+                        let state = self.engine.state_for_node(&mut self.doc, false);
+                        self.doc
+                            .yaml_comment_lines
+                            .push((self.line..self.line + 1, state));
+                    }
                 }
                 Some(YamlTriviaKind::Comment)
             } else {

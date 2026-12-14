@@ -203,9 +203,13 @@ impl<'a> YamlPlanner<'a> {
             last_closers: HashMap::new(),
         };
         // A late file-scoped directive can add a delimiter that starts with '#'.
-        for &(line, state) in &self.doc.yaml_comment_lines {
-            let delimiters = &self.doc.state(state).template_delimiters;
-            if templates.at(line.start(), delimiters) {
+        for (lines, state) in &self.doc.yaml_comment_lines {
+            let delimiters = &self.doc.state(*state).template_delimiters;
+            if delimiters.iter().any(|d| d.open.starts_with('#'))
+                && self.source.lines[lines.clone()]
+                    .iter()
+                    .any(|line| templates.at(line.full.start(), delimiters))
+            {
                 self.doc.yaml_has_structural_template = true;
                 return;
             }
