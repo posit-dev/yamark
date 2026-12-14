@@ -97,6 +97,20 @@ pub(super) struct Include {
     directory: bool,
 }
 
+// Backslash escapes the next character, including glob metacharacters.
+fn literal_component(part: &str) -> Option<String> {
+    let mut chars = part.chars();
+    let mut literal = String::new();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => literal.push(chars.next()?),
+            '*' | '?' | '[' | '{' => return None,
+            _ => literal.push(ch),
+        }
+    }
+    Some(literal)
+}
+
 impl Include {
     pub(super) fn parse(pattern: &str) -> Result<Self> {
         if pattern.starts_with('!') {
@@ -113,7 +127,7 @@ impl Include {
         let prefix = pattern
             .trim_start_matches('/')
             .split('/')
-            .take_while(|part| !part.contains(['*', '?', '[', '{', '\\']))
+            .map_while(literal_component)
             .collect();
         Ok(Self {
             prefix,
