@@ -72,12 +72,12 @@ cell breaks.
 
 With `wrap=sentence` or `wrap=sentence:<n>`, `fit` puts one space on either side of each pipe-table cell. The separator row uses three dashes per column and keeps the colons that specify alignment.
 
+If a cell contains a tab inside protected text such as inline code, Yamark still aligns the whole table. Pandoc expands tabs based on their position in the line, so removing padding from an earlier cell can change the code.
+
 `preserve` retains the source widths while still formatting cell contents.
 For Pandoc tables, this keeps the borders and gaps that determine widths. For
 pipe tables, it keeps separator lengths and row widths, even when the original
 rows are not aligned with one another.
-
-Yamark leaves a pipe table unchanged if a tab occurs inside protected text such as inline code. Pandoc expands tabs based on their position in the line, so changing the padding in an earlier cell could change the code. Yamark also preserves a surrounding blockquote or footnote if adding a space after `>` or moving the table below the footnote label would shift such a tab.
 
 Pandoc can use source widths to determine rendered column proportions and
 wrapping. Choose `preserve` when those widths are intentional:

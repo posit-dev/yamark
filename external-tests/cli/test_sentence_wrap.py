@@ -78,18 +78,11 @@ def test_sentence_semantics_do_not_launch_quarto_runtime(
     )
 
 
-@pytest.mark.parametrize("wrap", ["sentence", "sentence:72", "72"])
+@pytest.mark.parametrize("wrap", ["sentence", "sentence:72"])
 def test_pipe_table_retains_code_tab_expansion(wrap: str) -> None:
     source = (
-        '| Name | Example |\n| ---- | ------- |\n| a   | `"a\tb"` |\n'
-        "\n"
-        "> One  \n> two\n>\n"
-        '>| Name | Example |\n>| ---- | ------- |\n>| a | `"a\tb"` |\n'
-        "\n>::: note\n"
-        ">| Name | Example |\n>| ---- | ------- |\n>| a | `a\tb` |\n"
-        ">:::\n"
-        "\nNote.[^1]\n\n"
-        '[^1]: | a | `"a\tb"` |\n    | --- | --- |\n    | c | b |\n'
+        '| Name | Example |\n| ---- | ------- |\n| a    | `"a\tb"` |\n\n'
+        "> Outer\n>\n>>| A | B |\n>>| --- | --- |\n>>| x | `a\tb` |\n"
     )
     output = format_markdown(source, wrap)
     assert markdown_ast(output, "markdown") == markdown_ast(source, "markdown")

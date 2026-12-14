@@ -26,12 +26,6 @@ pub fn format_markdown_table(source: &str, options: FormatOptions) -> String {
     if rows.iter().any(|row| row.len() != alignments.len()) {
         return source.to_owned();
     }
-    // Only tabs inside protected spans survive cell normalization. Pandoc
-    // expands them from the start of the line, so changing the padding in
-    // an earlier cell can change the contents of an inline literal.
-    if source.contains('\t') && rows.iter().flatten().any(|cell| cell.contains('\t')) {
-        return source.to_owned();
-    }
     let columns = rows
         .iter()
         .map(Vec::len)
@@ -85,7 +79,11 @@ pub fn format_markdown_table(source: &str, options: FormatOptions) -> String {
         }
         return out;
     }
-    let compact = options.markdown_compact_tables || options.markdown_wrap.breaks_at_sentences();
+    // Only protected tabs survive cell normalization. Keep the usual layout
+    // for them because Pandoc expands tabs based on their source column.
+    let compact = options.markdown_compact_tables
+        || (options.markdown_wrap.breaks_at_sentences()
+            && rows.iter().flatten().all(|cell| !cell.contains('\t')));
     let mut widths = vec![0usize; columns];
     if !compact {
         for row in &rows {

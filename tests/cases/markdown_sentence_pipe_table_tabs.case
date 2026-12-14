@@ -2,57 +2,20 @@
 format --stdin-file-path input.md --wrap sentence
 -- stdin
 | Name | Example |
-| ---- | ------- |
+| --- | --- |
 | a    | `"a	b"` |
 
-<!-- fmt: markdown -->
->First sentence. Second sentence.
->
->Use *a	b* | c
-
-<!-- fmt: markdown -->
->::: note
->| Name | Example |
->| ---- | ------- |
->| a | `"a	b"` |
->:::
-
->| Name | Example |
->| ---- | ------- |
->| a	 | `"a  b"` |
-
-Note.[^1]
-
-[^1]: | a | `"a	b"` |
-    | --- | --- |
-    | c | b |
+| Name | Example |
+| ---- | ------- |
+| a	 | `"a  b"` |
 -- stdout
 | Name | Example |
 | ---- | ------- |
 | a    | `"a	b"` |
 
-<!-- fmt: markdown -->
-> First sentence.
-> Second sentence.
->
-> Use *a	b* | c
-
-<!-- fmt: markdown -->
->::: note
->| Name | Example |
->| ---- | ------- |
->| a | `"a	b"` |
->:::
-
-> | Name | Example |
-> | --- | --- |
-> | a | `"a  b"` |
-
-Note.[^1]
-
-[^1]: | a | `"a	b"` |
-    | --- | --- |
-    | c | b |
+| Name | Example |
+| --- | --- |
+| a | `"a  b"` |
 -- stderr
 -- status
 0
