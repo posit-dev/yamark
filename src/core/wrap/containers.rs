@@ -10,14 +10,14 @@ use super::{
 use crate::core::document::FormatOptions;
 use crate::core::lines::{TextLine, text_lines as markdown_lines};
 use crate::core::markdown_marker::markdown_list_marker;
-use crate::core::source::{SourceBuffer, TabOffsets, TabOrigin};
+use crate::core::source::{SourceBuffer, TabOffsets};
 
 // Capture the authored column before stripping each prefix. Keep the tabs
 // themselves until we know which lines belong to a formatted table.
 #[derive(Default)]
 struct ContainerBody {
     text: String,
-    tab_offsets: Vec<(usize, TabOrigin)>,
+    tab_offsets: Vec<(usize, u8)>,
 }
 
 impl ContainerBody {
@@ -33,9 +33,10 @@ impl ContainerBody {
         self.text.push_str(line.newline);
     }
 
-    fn finish(self) -> FragmentInput {
+    fn finish(self, offsets: TabOffsets<'_>) -> FragmentInput {
         let mut buffer = SourceBuffer::nested(self.text);
         buffer.tab_offsets = self.tab_offsets.into_boxed_slice();
+        buffer.in_python_f_string = offsets.in_python_f_string;
         FragmentInput::Buffer(std::sync::Arc::new(buffer))
     }
 }
@@ -129,7 +130,7 @@ pub(crate) fn prepare_markdown_list_structure(
                     };
                     nested.push(line, body, offsets);
                 }
-                out.child(nested.finish(), Prefix::Indent(indent), indent);
+                out.child(nested.finish(offsets), Prefix::Indent(indent), indent);
             }
         }
     }
@@ -313,7 +314,7 @@ fn prepare_rich_markdown_blockquote(source: &str, offsets: TabOffsets<'_>) -> Op
     let quote_prefix_width = indent.chars().count() + "> ".chars().count();
     let mut out = Draft::new();
     out.child(
-        nested.finish(),
+        nested.finish(offsets),
         Prefix::Quote(indent.into()),
         quote_prefix_width,
     );
@@ -391,7 +392,11 @@ fn prepare_nested_blockquote_markers(source: &str, offsets: TabOffsets<'_>) -> O
         }
         let mut out = Draft::new();
         let outer = prefix.strip_suffix("> ").expect("nested quote prefix");
-        out.child(nested.finish(), Prefix::Quote(outer.into()), prefix.len());
+        out.child(
+            nested.finish(offsets),
+            Prefix::Quote(outer.into()),
+            prefix.len(),
+        );
         return Some(out);
     }
     Some(prepare_prefixed_markdown_lines(
@@ -555,7 +560,7 @@ fn prepare_markdown_footnote_block(
     out.push_str(source, label);
     out.push_join_newline(newline);
     out.child(
-        nested.finish(),
+        nested.finish(offsets),
         Prefix::Footnote {
             indent: continuation_prefix.into(),
             newline: newline.into(),

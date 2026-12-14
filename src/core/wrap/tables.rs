@@ -7,7 +7,7 @@ use super::{
     protected_spacing_span_can_start, protected_spacing_span_end, strip_final_newline,
 };
 use crate::core::document::{FormatOptions, MarkdownTableWidths};
-use crate::core::source::{TabOffsets, TabOrigin};
+use crate::core::source::TabOffsets;
 use std::borrow::Cow;
 
 pub fn format_markdown_table(source: &str, options: FormatOptions) -> String {
@@ -141,6 +141,18 @@ pub(crate) fn format_pandoc_table(
     format_pandoc_table_lines(table_source, &lines, columns, 0..1, options)
 }
 
+fn has_executable_inline_code(line: &str) -> bool {
+    // knitr uses `r expr` or `r#...`. Quarto also accepts `{engine} expr`.
+    line.split('`').skip(1).any(|span| {
+        span.starts_with("r ")
+            || span.starts_with("r#")
+            || span
+                .strip_prefix('{')
+                .and_then(|code| code.split_once('}'))
+                .is_some_and(|(engine, _)| !engine.is_empty() && !engine.contains([' ', '\t']))
+    })
+}
+
 fn expand_pandoc_table_tabs<'a>(source: &'a str, offsets: TabOffsets<'_>) -> Option<Cow<'a, str>> {
     if !source.contains('\t') {
         return Some(Cow::Borrowed(source));
@@ -149,10 +161,15 @@ fn expand_pandoc_table_tabs<'a>(source: &'a str, offsets: TabOffsets<'_>) -> Opt
     // It counts characters here, then splits table cells by display width.
     let mut out = String::with_capacity(source.len());
     for line in super::markdown_lines(source) {
-        let TabOrigin::Column(start) = offsets.origin(line.body_start) else {
+        // Python replacement fields and executable inline code run before
+        // Pandoc. A tab may be data, or its column may depend on the result.
+        if line.body.contains('\t')
+            && (offsets.in_python_f_string && line.body.contains(['{', '}'])
+                || has_executable_inline_code(line.body))
+        {
             return None;
-        };
-        let mut column = usize::from(start);
+        }
+        let mut column = offsets.column(line.body_start);
         let mut rest = line.body;
         while let Some((before, after)) = rest.split_once('\t') {
             out.push_str(before);

@@ -74,6 +74,8 @@ With `wrap=sentence` or `wrap=sentence:<n>`, `fit` puts one space on either side
 
 In every wrap mode, Yamark expands tabs to spaces in tables it formats, including inside inline code. It uses Pandoc's default four-column tab stops, counting from the start of the original line, including any list or blockquote prefix. This keeps the spacing inside code stable when an earlier cell changes width.
 
+Yamark leaves tabbed tables with template expressions unchanged. It also skips tables where a tab shares a line with executable inline code or a possible Python f-string replacement field. Expanding a tab in an expression could change its value.
+
 `preserve` retains the source widths after tab expansion while still formatting cell contents.
 For Pandoc tables, this keeps the borders and gaps that determine widths. For
 pipe tables, it keeps separator lengths and row widths, even when the original

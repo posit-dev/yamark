@@ -152,7 +152,8 @@ pub struct Line {
 pub struct SourceBuffer {
     text: String,
     // Local line starts, only for tabbed lines in nested Markdown.
-    pub(crate) tab_offsets: Box<[(usize, TabOrigin)]>,
+    pub(crate) tab_offsets: Box<[(usize, u8)]>,
+    pub(crate) in_python_f_string: bool,
     diagnostic_line_offset: usize,
     diagnostic_column_offset: usize,
     pub bom: Option<Span>,
@@ -160,17 +161,12 @@ pub struct SourceBuffer {
     pub dominant_line_ending: LineEnding,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum TabOrigin {
-    Column(u8),
-    Dynamic,
-}
-
 /// Original starting columns modulo four for a slice of a dedented buffer.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct TabOffsets<'a> {
-    lines: &'a [(usize, TabOrigin)],
+    lines: &'a [(usize, u8)],
     start: usize,
+    pub(crate) in_python_f_string: bool,
 }
 
 impl TabOffsets<'_> {
@@ -181,21 +177,18 @@ impl TabOffsets<'_> {
         }
     }
 
-    pub(crate) fn origin(self, line_start: usize) -> TabOrigin {
+    pub(crate) fn column(self, line_start: usize) -> usize {
         self.lines
             .binary_search_by_key(&(self.start + line_start), |&(byte, _)| byte)
-            .map_or(TabOrigin::Column(0), |i| self.lines[i].1)
+            .map_or(0, |i| usize::from(self.lines[i].1))
     }
 
-    pub(crate) fn after_prefix(self, line_start: usize, prefix: &str) -> TabOrigin {
-        let TabOrigin::Column(start) = self.origin(line_start) else {
-            return TabOrigin::Dynamic;
-        };
+    pub(crate) fn after_prefix(self, line_start: usize, prefix: &str) -> u8 {
         let column = match prefix.rsplit_once('\t') {
             Some((_, tail)) => tail.chars().count(),
-            None => usize::from(start) + prefix.chars().count(),
+            None => self.column(line_start) + prefix.chars().count(),
         };
-        TabOrigin::Column((column % 4) as u8)
+        (column % 4) as u8
     }
 }
 
@@ -204,6 +197,7 @@ impl SourceBuffer {
         TabOffsets {
             lines: &self.tab_offsets,
             start,
+            in_python_f_string: self.in_python_f_string,
         }
     }
 
@@ -255,6 +249,7 @@ impl SourceBuffer {
         Self {
             text,
             tab_offsets: Box::default(),
+            in_python_f_string: false,
             diagnostic_line_offset: 0,
             diagnostic_column_offset: 0,
             bom,

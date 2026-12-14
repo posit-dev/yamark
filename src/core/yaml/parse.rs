@@ -1777,8 +1777,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             .or_else(|| block_scalar_body_indent(source_body))
             .unwrap_or(0);
         let (line, column) = self.source.line_column_at_byte(body.start);
-        let nested_source = SourceBuffer::new(reindent_block_lines(source_body, indent, 0))
+        let mut nested_source = SourceBuffer::new(reindent_block_lines(source_body, indent, 0))
             .with_diagnostic_origin(line, column + indent);
+        nested_source.in_python_f_string = self.source.in_python_f_string;
         let range = Span::new(0, nested_source.as_str().len());
         let options = self.doc.state(state).markdown_options(self.options);
         let mut nested = if self.plan_emits {

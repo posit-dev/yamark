@@ -1,0 +1,29 @@
+-- args
+format --stdin-file-path input.Rmd --wrap sentence --verify
+-- stdin
+| a | n |
+| --- | --- |
+| x | `r nchar("a	b")` |
+
+| a | code |
+| --- | --- |
+| `{r} value` | `a	b` |
+
+| Key | Value |
+| --- | --- |
+| a | {{ count("a	b") }} |
+-- stdout
+| a | n |
+| --- | --- |
+| x | `r nchar("a	b")` |
+
+| a | code |
+| --- | --- |
+| `{r} value` | `a	b` |
+
+| Key | Value |
+| --- | --- |
+| a | {{ count("a	b") }} |
+-- stderr
+-- status
+0

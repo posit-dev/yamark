@@ -10,9 +10,11 @@ Table layout is an exception. Pandoc expands tabs before parsing Markdown,
 so changing an earlier cell's padding can change the text of a code span.
 For lines with tabs, container preparation records the original starting
 column modulo four before stripping the prefix. Table layout uses that
-offset to expand tabs before splitting cells. A tabbed line with a possible
-Python replacement field makes the table ineligible for formatting. Skipped
-tables and literals outside tables keep their original tabs.
+offset to expand tabs before splitting cells. Templates, Python replacement
+fields and executable inline code can change a tab's meaning or position
+before Pandoc sees it. The [table settings](../website/reference-options.qmd#table-widths)
+describe when Yamark skips these tables. Skipped tables and literals outside
+tables keep their original tabs.
 
 Container preparation removes structural prefixes and retains the remaining
 content and authored line endings. In a definition list, four authored spaces

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::core::directives::{
     DirectiveState, DirectiveStateTable, StateId, TemplateDelimiter,
-    contains_markdown_template_span,
+    contains_markdown_template_span, contains_template_span,
 };
 use crate::core::document::{Document, EmitPlan, FormatOptions, MarkdownNodeKind, Node, NodeKind};
 use crate::core::source::{SourceBuffer, Span};
@@ -125,8 +125,12 @@ impl MarkdownPlanning {
         if matches!(
             kind,
             MarkdownBlockFormatKind::Table | MarkdownBlockFormatKind::PandocTable
-        ) || !contains_markdown_template_span(input, delimiters)
-        {
+        ) {
+            // A template can contain literal tabs or change a later tab's
+            // column before Pandoc reads the row.
+            return input.contains('\t') && contains_template_span(input, delimiters);
+        }
+        if !contains_markdown_template_span(input, delimiters) {
             return false;
         }
         !self
