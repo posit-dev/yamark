@@ -2,14 +2,14 @@
 {
   "config": {"core.autocrlf": "false"},
   "files": {
-    "yamark.toml": "[template]\nreplace_delimiters = [{ open = '<<', close = '>>' }, { open = ' [[', close = ']]' }]\n",
+    "yamark.toml": "[template]\nreplace_delimiters = [{ open = '<<', close = '>>' }, { open = \" [[\\n\", close = ']]' }]\n",
     "literal.yml": "body: |\n  << unfinished\ntags: [a,b]\n",
-    "spaced.yml": "body: |\n  [[ value ]]\ntags: [a,b]\n",
-    "inline.yaml": "body: |\n  {{ value }}\nname: '<< value >>'\ntags: [a,b]\n"
+    "multiline.yml": "body: |\n  [[\n  value ]]\ntags: [a,b]\n",
+    "inline.yaml": "body: |\n  {{ value }}\n  [[ value ]]\nname: '<< value >>'\ntags: [a,b]\n"
   }
 }
 -- args
-format --verify literal.yml spaced.yml inline.yaml
+format --verify literal.yml multiline.yml inline.yaml
 -- stdin
 -- stdout
 3 files scanned, 1 formatted, 2 unchanged, 0 skipped, 0 failed
@@ -17,8 +17,8 @@ format --verify literal.yml spaced.yml inline.yaml
 -- git-worktree
 {
   "literal.yml": "body: |\n  << unfinished\ntags: [a,b]\n",
-  "spaced.yml": "body: |\n  [[ value ]]\ntags: [a,b]\n",
-  "inline.yaml": "body: |\n  {{ value }}\nname: '<< value >>'\ntags: [a, b]\n"
+  "multiline.yml": "body: |\n  [[\n  value ]]\ntags: [a,b]\n",
+  "inline.yaml": "body: |\n  {{ value }}\n  [[ value ]]\nname: '<< value >>'\ntags: [a, b]\n"
 }
 -- status
 0

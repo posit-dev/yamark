@@ -106,21 +106,25 @@ fn parse_source_for_formatting(
     }
 }
 
-// Check standalone YAML before parsing. A template can control indentation,
-// even when the source looks like a scalar or has no matching closer.
+// Only the start of an opener is constrained to the line. The opener itself
+// can include indentation or a line break, so match against the full source.
 fn yaml_has_line_leading_template_opener(source: &SourceBuffer, config: &Config) -> bool {
-    source.lines.iter().any(|line| {
-        let text = source.slice(line.text).trim_start_matches('\u{feff}');
-        let content = text.trim_start();
-        config.template_delimiters.iter().any(|delimiter| {
-            if delimiter.open.starts_with(char::is_whitespace) {
-                text.split_once(&delimiter.open)
-                    .is_some_and(|(prefix, _)| prefix.trim().is_empty())
-            } else {
-                content.starts_with(&delimiter.open)
+    for line in &source.lines {
+        let tail = &source.as_str()[line.text.start()..];
+        for (offset, ch) in tail.char_indices() {
+            if config
+                .template_delimiters
+                .iter()
+                .any(|d| tail[offset..].starts_with(&d.open))
+            {
+                return true;
             }
-        })
-    })
+            if matches!(ch, '\r' | '\n') || !(ch.is_whitespace() || ch == '\u{feff}') {
+                break;
+            }
+        }
+    }
+    false
 }
 
 fn parse_source_for_validation(
