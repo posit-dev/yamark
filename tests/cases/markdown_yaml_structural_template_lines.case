@@ -19,6 +19,12 @@ data: hello
 ```
 
 ```yaml
+# fmt: template.delimiters "<<" ">>" scope=next
+<< render partial: "header" >>
+  tags: [one,two]
+```
+
+```yaml
 #{ header }
   tags: [one,two]
 ```
@@ -45,6 +51,12 @@ data: hello
 #{ header }
   tags: [one,two]
 # fmt: template.delimiters "#{" "}" scope=file
+```
+
+```yaml
+# fmt: template.delimiters "<<" ">>" scope=next
+<< render partial: "header" >>
+  tags: [one,two]
 ```
 
 ```yaml

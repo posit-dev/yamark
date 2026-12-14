@@ -16,7 +16,7 @@ use super::flow_emit::{
     yaml_node_has_properties, yaml_node_should_preserve,
     yaml_node_should_preserve_uncached_with_template_possible, yaml_node_source_indent,
 };
-use super::syntax::{block_scalar_at, supported_quoted_scalar_block_at};
+use super::syntax::{block_scalar_at, supported_quoted_scalar_block_at, yaml_fmt_directive_start};
 use super::table::{
     compact_yaml_node_width, flow_table_sequence_renderable,
     yaml_block_collection_has_flow_collapse_hint, yaml_node_is_block_collection,
@@ -140,12 +140,28 @@ impl StructuralTemplates<'_> {
             let last = self
                 .last_closers
                 .entry(delimiter.close.clone())
-                .or_insert_with(|| source.rfind(&delimiter.close));
+                .or_insert_with(|| last_template_closer(self.source, self.end, &delimiter.close));
             if last.is_some_and(|pos| pos >= self.end - rest.len()) {
                 return true;
             }
         }
         false
+    }
+}
+
+fn last_template_closer(source: &SourceBuffer, mut end: usize, close: &str) -> Option<usize> {
+    // A late directive can declare the delimiter we're looking for. Ignore
+    // its arguments without discarding earlier expressions on the same line.
+    loop {
+        let pos = source.as_str()[..end].rfind(close)?;
+        let line = source.lines[source.line_at_byte(pos)];
+        let Some(comment) = yaml_fmt_directive_start(source.slice(line.text))
+            .map(|offset| line.text.start() + offset)
+            .filter(|&comment| comment <= pos)
+        else {
+            return Some(pos);
+        };
+        end = comment;
     }
 }
 
@@ -343,6 +359,11 @@ impl<'a> YamlPlanner<'a> {
             return false;
         }
         let delimiters = &self.doc.state(node.state).template_delimiters;
+        // A colon inside a template can make YAML assign the next directive
+        // to the apparent value. Its complete entry still starts at the opener.
+        if templates.at(node.span.start(), delimiters) {
+            return true;
+        }
         // Use the parsed spans to identify line starts outside strings. The
         // template itself can contain apparent YAML keys, comments or dedents.
         let span = match &node.kind {

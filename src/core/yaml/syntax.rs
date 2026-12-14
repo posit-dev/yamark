@@ -21,7 +21,7 @@ pub(super) fn yaml_scan_has_active_fmt_directive(
             }
             block_scalar_indent = None;
         }
-        if yaml_line_has_fmt_directive_comment(text) {
+        if yaml_fmt_directive_start(text).is_some() {
             return true;
         }
         if line.scalar.is_some_and(|scalar| {
@@ -376,15 +376,14 @@ fn yaml_line_is_block_scalar_body(text: &str, indent: usize, block_scalar_indent
     text.trim_ascii().is_empty() || text.starts_with('\t') || indent > block_scalar_indent
 }
 
-fn yaml_line_has_fmt_directive_comment(text: &str) -> bool {
+pub(super) fn yaml_fmt_directive_start(text: &str) -> Option<usize> {
     let trimmed = text.strip_prefix('\u{feff}').unwrap_or(text);
     let value_start = text.len() - trimmed.len();
-    let Some(comment_start) = find_trailing_comment(text, value_start) else {
-        return false;
-    };
+    let comment_start = find_trailing_comment(text, value_start)?;
     text[comment_start..]
         .strip_prefix('#')
         .is_some_and(|rest| rest.trim_ascii_start().starts_with("fmt:"))
+        .then_some(comment_start)
 }
 
 #[derive(Debug, Clone, Copy)]
