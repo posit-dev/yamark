@@ -100,6 +100,8 @@ yamark format --check .
 
 The check leaves files unchanged and exits with status `1` if any selected file needs formatting. Use the same Yamark version and embedded formatters locally and in CI.
 
+The hook passes staged files by name, including hidden and ignored files that a directory walk skips. To check those files in CI, list them explicitly, for example `yamark format --check . .github/workflows/ci.yml`. Both the hook and the CI check respect `[format] exclude` in `yamark.toml`.
+
 ## Preview changes and format stdin
 
 Use `--diff` to preview changes without writing files. It reports the same exit status as `--check`. Use `--stdin-file-path` to format standard input.

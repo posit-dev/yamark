@@ -24,7 +24,9 @@ Yamark has retired the experimental Git filter. If you used it, remove the drive
 
    Repeat this in each clone. If you registered the driver elsewhere, remove it at the location reported by Git. Older installations also set `merge.renormalize`. Leave that setting in place if your repository needs it.
 
-3. Remove the `filter=yamark-md` attribute from the local attributes file and any tracked `.gitattributes` files. Keep unrelated attributes on the same lines. Commit shared changes once for the repository.
+3. Remove the `filter=yamark-md` attribute from the local attributes file and any tracked `.gitattributes` files. Keep unrelated attributes on the same lines.
+
+4. If CI runs `yamark git-filter check`, remove that step when you commit the shared attribute changes. Once the files use a single layout, you can [check formatting in CI](usage.qmd#ci-and-stdin) with `yamark format --check .`.
 
 ## Choose a single layout
 
@@ -42,4 +44,4 @@ git diff --cached -- docs/guide.md
 
 Repeat for the other previously filtered files. Review the staged changes before committing.
 
-You can [format on save, run the pre-commit hook, or check formatting in CI](usage.qmd#automation). Stage changes with your usual Git commands or editor.
+You can [format on save or run the pre-commit hook](usage.qmd#automation). Stage changes with your usual Git commands or editor.
