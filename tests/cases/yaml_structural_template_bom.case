@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+﻿message: |
+  {{ foo }}
+label: "Hello
+  {{ user }}!"
+---
+tags: [a,b]
+-- stdout
+﻿message: |
+  {{ foo }}
+label: "Hello
+  {{ user }}!"
+---
+tags: [a, b]
+-- stderr
+-- status
+0

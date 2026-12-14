@@ -16,6 +16,7 @@ use super::flow_emit::{
     yaml_node_has_properties, yaml_node_should_preserve,
     yaml_node_should_preserve_uncached_with_template_possible, yaml_node_source_indent,
 };
+use super::syntax::{block_scalar_at, supported_quoted_scalar_block_at};
 use super::table::{
     compact_yaml_node_width, flow_table_sequence_renderable,
     yaml_block_collection_has_flow_collapse_hint, yaml_node_is_block_collection,
@@ -78,6 +79,26 @@ struct StructuralTemplates<'a> {
 }
 
 impl StructuralTemplates<'_> {
+    fn in_opaque(&mut self, span: SourceSpan, delimiters: &[TemplateDelimiter]) -> bool {
+        // A preserved root has no child nodes. Use the same scalar boundaries
+        // as the syntax scan so literal content cannot freeze later documents.
+        let mut line = self.source.line_at_byte(span.start());
+        let end = self.source.line_at_byte(span.end() - 1) + 1;
+        while line < end {
+            let start = self.source.lines[line].text.start().max(span.start());
+            if self.at(start, delimiters) {
+                return true;
+            }
+            let scalar = block_scalar_at(self.source, line, end)
+                .map(|block| block.full)
+                .or_else(|| {
+                    supported_quoted_scalar_block_at(self.source, line, end).map(|block| block.full)
+                });
+            line = scalar.map_or(line + 1, |span| self.source.line_at_byte(span.end - 1) + 1);
+        }
+        false
+    }
+
     fn in_flow(
         &mut self,
         value: SourceSpan,
@@ -327,7 +348,7 @@ impl<'a> YamlPlanner<'a> {
         let span = match &node.kind {
             YamlAstKind::Scalar(scalar) if scalar.style != YamlScalarStyle::Plain => return false,
             YamlAstKind::Scalar(scalar) => scalar.value,
-            YamlAstKind::Opaque(_) => node.span,
+            YamlAstKind::Opaque(_) => return templates.in_opaque(node.span, delimiters),
             YamlAstKind::FlowMapping(mapping) => {
                 return templates.in_flow(mapping.value, &mapping.inner_trivia, delimiters);
             }

@@ -931,7 +931,7 @@ pub(super) struct QuotedScalarBlock {
     pub(super) trailing_comment: Option<Span>,
 }
 
-fn supported_quoted_scalar_block_at(
+pub(super) fn supported_quoted_scalar_block_at(
     source: &SourceBuffer,
     line: usize,
     end: usize,
@@ -1187,6 +1187,10 @@ fn block_scalar_value_start(text: &str, marker_index: usize) -> Option<(usize, u
     {
         base_indent = value_start;
         value_start = skip_ascii_whitespace(text, marker + 1);
+    }
+    // Byte offsets include a leading BOM. Its bytes do not indent the body.
+    if text.starts_with('\u{feff}') {
+        base_indent -= '\u{feff}'.len_utf8();
     }
     Some((value_start, base_indent))
 }
