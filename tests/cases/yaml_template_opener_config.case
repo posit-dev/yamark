@@ -1,0 +1,22 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {
+    "yamark.toml": "[template]\nreplace_delimiters = [{ open = '<<', close = '>>' }]\n",
+    "literal.yml": "body: |\n  << unfinished\ntags: [a,b]\n",
+    "inline.yaml": "body: |\n  {{ value }}\nname: '<< value >>'\ntags: [a,b]\n"
+  }
+}
+-- args
+format --verify literal.yml inline.yaml
+-- stdin
+-- stdout
+2 files scanned, 1 formatted, 1 unchanged, 0 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "literal.yml": "body: |\n  << unfinished\ntags: [a,b]\n",
+  "inline.yaml": "body: |\n  {{ value }}\nname: '<< value >>'\ntags: [a, b]\n"
+}
+-- status
+0

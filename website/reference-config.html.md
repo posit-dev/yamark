@@ -114,6 +114,12 @@ replace_delimiters = [
 
 Every entry must contain non-empty `open` and `close` strings.
 
+Yamark leaves a `.yaml` or `.yml` file unchanged if any line starts with a
+configured opener after optional whitespace. Even an unmatched opener inside a
+multiline string counts. An inline expression such as `name: {{ value }}` lets
+Yamark format the rest of the file. This check uses the file's effective
+`yamark.toml` settings and runs before Yamark reads `fmt:` directives.
+
 In Markdown paragraphs and supported prose containers, including lists and
 blockquotes, a complete single-line expression is one opaque word. Yamark
 preserves every byte inside it and wraps the surrounding prose normally. For

@@ -78,6 +78,11 @@ fn parse_source_for_formatting(
         DocumentKind::Markdown => {
             crate::core::markdown::parse_markdown_for_formatting(source, range, options, config)
         }
+        DocumentKind::Yaml if yaml_has_line_leading_template_opener(source, config) => {
+            let mut document = Document::new(kind, range);
+            document.skip_file = true;
+            Ok(document)
+        }
         DocumentKind::Yaml if collect_trace => {
             crate::core::yaml::parse_yaml_for_formatting_with_trace(source, range, options, config)
         }
@@ -99,6 +104,21 @@ fn parse_source_for_formatting(
             config,
         ),
     }
+}
+
+// Check standalone YAML before parsing. A template can control indentation,
+// even when the source looks like a scalar or has no matching closer.
+fn yaml_has_line_leading_template_opener(source: &SourceBuffer, config: &Config) -> bool {
+    source.lines.iter().any(|line| {
+        let text = source
+            .slice(line.text)
+            .trim_start_matches('\u{feff}')
+            .trim_start();
+        config
+            .template_delimiters
+            .iter()
+            .any(|delimiter| text.starts_with(&delimiter.open))
+    })
 }
 
 fn parse_source_for_validation(
