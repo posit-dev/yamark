@@ -59,34 +59,39 @@ pub(crate) fn discover_format_config_path(path: &Path) -> Option<PathBuf> {
 }
 
 /// Consult the enclosing project before looking inside generated output.
-pub(crate) fn should_descend(dir: &Path, explicit: Option<&Config>) -> Result<bool> {
+pub(crate) fn should_descend(dir: &Path, explicit: Option<&Config>) -> bool {
     if vcs_dir(dir) {
-        return Ok(false);
+        return false;
     }
     if !default_excluded_dir(dir) {
-        return Ok(true);
+        return true;
     }
     let discovered;
     let config = match explicit {
         Some(config) => config,
         None => {
             let Some(path) = discover_format_config_path(dir) else {
-                return Ok(false);
+                return false;
             };
-            discovered = Config::from_path(&path)?;
+            // Only prune when we know there is no inclusion. A malformed
+            // config is reported when a supported file matches the CLI globs.
+            discovered = match Config::from_path(&path) {
+                Ok(config) => config,
+                Err(_) => return true,
+            };
             &discovered
         }
     };
     let Some(patterns) = &config.format.include else {
-        return Ok(false);
+        return false;
     };
-    Ok(config
+    config
         .protected_prefix(&written_absolute_path(dir))
         .is_some_and(|relative| {
             patterns
                 .iter()
                 .any(|pattern| pattern.prefix.starts_with(relative))
-        }))
+        })
 }
 
 fn quarto_intermediate(path: &Path) -> bool {

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
 use ignore::WalkBuilder;
@@ -327,7 +327,7 @@ impl<'a> CandidateProducer<'a> {
         }
         // WalkBuilder doesn't call filter_entry for the root.
         for dir in absolute.ancestors() {
-            if !should_descend(dir, self.explicit_config.as_ref())? {
+            if !should_descend(dir, self.explicit_config.as_ref()) {
                 return Ok(());
             }
         }
@@ -335,9 +335,6 @@ impl<'a> CandidateProducer<'a> {
         builder.follow_links(false).hidden(false);
         let globs = self.globs.clone();
         let explicit = self.explicit_config.clone();
-        // The walker's predicate cannot return a configuration error.
-        let failure = Arc::new(OnceLock::new());
-        let error = Arc::clone(&failure);
         builder.filter_entry(move |entry| {
             if !entry.file_type().is_some_and(|ty| ty.is_dir()) {
                 return true;
@@ -348,24 +345,15 @@ impl<'a> CandidateProducer<'a> {
                     return false;
                 }
             }
-            should_descend(entry.path(), explicit.as_ref()).unwrap_or_else(|err| {
-                error.get_or_init(|| err.diagnostic);
-                false
-            })
+            should_descend(entry.path(), explicit.as_ref())
         });
         builder.sort_by_file_name(|left, right| left.cmp(right));
         for entry in builder.build() {
-            if failure.get().is_some() {
-                break;
-            }
             let entry = entry
                 .map_err(|err| YamarkError::new(format!("failed to walk directory: {err}")))?;
             if entry.file_type().is_some_and(|ty| ty.is_file()) {
                 self.push_candidate(entry.path().to_path_buf())?;
             }
-        }
-        if let Some(diagnostic) = failure.get() {
-            return Err(diagnostic.clone().into());
         }
         Ok(())
     }
