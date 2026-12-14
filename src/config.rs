@@ -191,7 +191,8 @@ pub(crate) fn written_path_below<'a>(path: &'a Path, base: &Path) -> Option<&'a 
         return Some(relative);
     }
     let base = fs::canonicalize(base).ok()?;
-    let ancestors = path.ancestors().skip(1).collect::<Vec<_>>();
+    // A walk root can itself be an alias of the base.
+    let ancestors = path.ancestors().collect::<Vec<_>>();
     let ancestor = ancestors
         .into_iter()
         .rev()

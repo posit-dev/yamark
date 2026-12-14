@@ -3,16 +3,17 @@
   "config": {},
   "files": {
     "template/yamark.toml": "[format]\ninclude = [\"*.md\"]\n",
+    "guide.md": "#   Guide\n",
     "README.md": "#   Source\n"
   }
 }
 -- args
-format -g !template/ template/../README.md
+format -g !*/ template/../README.md template/..
 -- stdin
 -- stdout
-1 files scanned, 1 formatted, 0 unchanged, 0 skipped, 0 failed
+2 files scanned, 2 formatted, 0 unchanged, 0 skipped, 0 failed
 -- stderr
 -- git-worktree
-{"README.md": "# Source\n"}
+{"README.md": "# Source\n", "guide.md": "# Guide\n"}
 -- status
 0

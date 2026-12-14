@@ -787,7 +787,7 @@ fn glob_filter_recognizes_a_symlink_to_the_working_directory() {
     fs::create_dir(&real).unwrap();
     std::os::unix::fs::symlink(&real, &alias).unwrap();
     yamark()
-        .current_dir(real)
+        .current_dir(&real)
         .args(["format", "-g", "!/docs/*.md", "--stdin-file-path"])
         .arg(alias.join("docs/page.md"))
         .write_stdin("#   Title\n")
@@ -795,6 +795,16 @@ fn glob_filter_recognizes_a_symlink_to_the_working_directory() {
         .success()
         .stdout("#   Title\n")
         .stderr("");
+
+    fs::write(real.join("README.md"), "#   Title\n").unwrap();
+    yamark()
+        .current_dir(&real)
+        .args(["format", "--check", "-g", "/README.md", "-g", "!*/"])
+        .arg(&alias)
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr("1 files scanned, 1 formatted, 0 unchanged, 0 skipped, 0 failed\n");
 }
 
 #[test]
