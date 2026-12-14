@@ -72,7 +72,7 @@ Explicitly skipped Markdown retains its bytes, including trailing spaces and lin
 
 ## Integrations
 
-The [VS Code and Positron extension](editors/vscode/) supports [format on save][editor-docs]. To format staged files when you commit, install the [`yamark-format` pre-commit hook](https://posit-dev.github.io/yamark/usage.html#pre-commit). In CI, run `yamark format --check .` from the repository root.
+In VS Code or Positron, [install the Yamark extension](https://posit-dev.github.io/yamark/editors.html#install) and enable [format on save][editor-docs]. To format staged files when you commit, install the [`yamark-format` pre-commit hook](https://posit-dev.github.io/yamark/usage.html#pre-commit). In CI, run `yamark format --check .` from the repository root.
 
 ## Development
 
