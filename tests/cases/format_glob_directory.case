@@ -1,0 +1,35 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    ".gitignore": "!/docs/\n!/docs/**\n/docs/ignored.md\n",
+    "yamark.toml": "[format]\nexclude = [\"docs/keep.md\"]\n",
+    "docs/post.MD": "#   Post\n",
+    "docs/ignored.md": "#   Ignored\n",
+    "docs/sub/template/part.md": "#   Template\n",
+    "docs/draft.md": "#   Draft\n",
+    "docs/sub/page.qmd": "#   Page\n",
+    "docs/keep.md": "#   Keep\n",
+    "docs/report.Rmd": "#   Report\n",
+    "docs/data.yaml": "x:    1\n"
+  }
+}
+-- args
+format -g *.{md,qmd} --glob !template/ -g !draft.md docs
+-- stdin
+-- stdout
+6 files scanned, 1 formatted, 0 unchanged, 5 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "docs/post.MD": "#   Post\n",
+  "docs/ignored.md": "#   Ignored\n",
+  "docs/sub/template/part.md": "#   Template\n",
+  "docs/draft.md": "#   Draft\n",
+  "docs/sub/page.qmd": "# Page\n",
+  "docs/keep.md": "#   Keep\n",
+  "docs/report.Rmd": "#   Report\n",
+  "docs/data.yaml": "x:    1\n"
+}
+-- status
+0

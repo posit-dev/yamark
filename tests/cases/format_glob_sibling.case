@@ -1,0 +1,28 @@
+-- git-fixture
+{
+  "config": {},
+  "cwd": "src",
+  "files": {
+    "src/input.md": "#   Source\n",
+    "docs/README.md": "#   Keep\n",
+    "docs/page.md": "#   Page\n",
+    "docs/.hidden/note.md": "#   Note\n",
+    "docs/template/part.md": "#   Part\n"
+  }
+}
+-- args
+format -g ../docs/**/*.md -g !../docs/README.md -g !../docs/template/ -g !.*/ ../docs/README.md ../docs .
+-- stdin
+-- stdout
+3 files scanned, 1 formatted, 0 unchanged, 2 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "src/input.md": "#   Source\n",
+  "docs/README.md": "#   Keep\n",
+  "docs/page.md": "# Page\n",
+  "docs/.hidden/note.md": "#   Note\n",
+  "docs/template/part.md": "#   Part\n"
+}
+-- status
+0

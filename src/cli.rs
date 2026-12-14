@@ -10,9 +10,10 @@ use clap::{
     CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind, parser::ValueSource,
 };
 
+use crate::config::Config;
 use crate::core::document::{FormatOptions, MarkdownTableWidths, MarkdownWrap};
 use crate::workspace::{
-    FormatExecutionOptions, FormatMode, format_paths_with_trace_and_overrides,
+    FormatExecutionOptions, FormatMode, GlobFilter, format_paths_with_options,
     format_source_with_config, load_config_for_formatted_path, project_source_to_yaml,
 };
 
@@ -40,6 +41,9 @@ struct Args {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    #[command(
+        after_help = "In yamark.toml, [format] include selects files and exclude always wins.\nName a default exclusion in include to opt it back in. --glob only narrows the selection."
+    )]
     Format {
         #[arg(long)]
         check: bool,
@@ -55,6 +59,13 @@ enum Command {
         verify: bool,
         #[arg(long, value_name = "PATH")]
         stdin_file_path: Option<PathBuf>,
+        #[arg(
+            short = 'g',
+            long = "glob",
+            value_name = "GLOB",
+            help = "Filter paths by glob (repeatable, prefix with ! to exclude)"
+        )]
+        globs: Vec<String>,
         #[arg(long, value_name = "PATH")]
         config: Option<PathBuf>,
         #[arg(long, default_value = "72", value_parser = parse_wrap)]
@@ -114,6 +125,7 @@ where
             false,
             false,
             None,
+            Vec::new(),
             None,
             MarkdownWrap::Column(72),
             false,
@@ -188,6 +200,7 @@ where
             diagnostics,
             verify,
             stdin_file_path,
+            globs,
             config,
             wrap,
             table_widths,
@@ -205,6 +218,7 @@ where
             diagnostics,
             verify,
             stdin_file_path,
+            globs,
             config,
             wrap,
             wrap_from_cli,
@@ -289,6 +303,7 @@ fn run_format(
     diagnostics: bool,
     verify: bool,
     stdin_file_path: Option<PathBuf>,
+    globs: Vec<String>,
     config: Option<PathBuf>,
     wrap: MarkdownWrap,
     wrap_from_cli: bool,
@@ -310,6 +325,21 @@ fn run_format(
         eprintln!("error: --stdin-file-path cannot be used with --check or --diff");
         return ExitCode::from(2);
     }
+    let globs = match GlobFilter::new(&globs) {
+        Ok(globs) => globs,
+        Err(err) => {
+            eprintln!("error: --glob: {err}");
+            return ExitCode::from(2);
+        }
+    };
+    // Validate --config once, even when the globs select no files.
+    let config = match Config::from_optional_path(config.as_deref()) {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("{}", err.diagnostic.render());
+            return ExitCode::from(1);
+        }
+    };
 
     let options = FormatOptions {
         line_width,
@@ -333,7 +363,7 @@ fn run_format(
     };
 
     if let Some(path) = stdin_file_path {
-        return run_stdin(path, config, options, execution);
+        return run_stdin(path, config.as_ref(), options, execution, &globs);
     }
 
     let mode = if diff {
@@ -343,7 +373,7 @@ fn run_format(
     } else {
         FormatMode::Write
     };
-    match format_paths_with_trace_and_overrides(paths, options, mode, config, execution) {
+    match format_paths_with_options(paths, options, mode, config, execution, &globs) {
         Ok(run) => {
             if mode == FormatMode::Diff {
                 for diff in &run.diffs {
@@ -378,9 +408,10 @@ fn run_format(
 
 fn run_stdin(
     path: PathBuf,
-    config: Option<PathBuf>,
+    config: Option<&Config>,
     options: FormatOptions,
     execution: FormatExecutionOptions,
+    globs: &GlobFilter,
 ) -> ExitCode {
     let input = match read_stdin() {
         Ok(input) => input,
@@ -389,7 +420,10 @@ fn run_stdin(
             return ExitCode::from(1);
         }
     };
-    let config = match load_config_for_formatted_path(&path, config.as_deref()) {
+    if !globs.matches(&path) {
+        return write_stdout(&path, &input);
+    }
+    let config = match load_config_for_formatted_path(&path, config) {
         Ok(config) => config,
         Err(err) => {
             eprintln!("{}", err.diagnostic.render());

@@ -1,0 +1,16 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "invalid config\n",
+    "template/page.md": "#   Page\n"
+  }
+}
+-- args
+format --check -g !template/ template/page.md
+-- stdin
+-- stdout
+-- stderr
+1 files scanned, 0 formatted, 0 unchanged, 1 skipped, 0 failed
+-- status
+0

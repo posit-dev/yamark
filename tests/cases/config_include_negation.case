@@ -1,0 +1,16 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "[format]\ninclude = [\"!template/\"]\n"
+  }
+}
+-- args
+format --config yamark.toml -g *.qmd --stdin-file-path post.md
+-- stdin
+#   Post
+-- stdout
+-- stderr
+yamark.toml:1:1: error: format.include accepts positive globs only. Use format.exclude to exclude files
+-- status
+1

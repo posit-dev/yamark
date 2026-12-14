@@ -44,6 +44,13 @@ Format the current directory:
 yamark format .
 ```
 
+Use [`-g` or `--glob`](cli-help.qmd#file-globs) to format only Markdown files. The second command also selects Quarto files and skips directories named `template`.
+
+```sh
+yamark format -g '*.md' .
+yamark format -g '*.{md,qmd}' -g '!template/' .
+```
+
 By default, Markdown prose wraps at column 72 without forcing sentence
 boundaries. Override this behavior with `--wrap`, for example:
 
@@ -51,11 +58,15 @@ boundaries. Override this behavior with `--wrap`, for example:
 yamark format --wrap sentence:88 docs/
 ```
 
-Directory traversal skips hidden paths and respects `.gitignore`,
-`.ignore`, and global Git ignore files by default. Pass a hidden path
-explicitly to format it. To have Yamark skip a file even when it is
-passed explicitly or from an editor, list it under
-[`exclude`](reference-config.qmd#excluded-files) in `yamark.toml`.
+Directory walks include hidden paths such as `.agents/skills` and respect `.gitignore`, `.ignore`, and global Git ignore files. Yamark skips common dependency directories and generated Quarto and pkgdown output by default.
+
+To share the selection across the project, set [`include` and `exclude`](reference-config.qmd#excluded-files) in `yamark.toml`.
+
+```toml
+[format]
+include = ["*.md", "*.qmd"]
+exclude = ["template/"]
+```
 
 ## Automate formatting {#automation}
 
@@ -75,7 +86,7 @@ repos:
     - id: yamark-format
 ```
 
-The example pins the first commit with the hook. You can also set `rev` to a Yamark release tag that includes the hook.
+The example pins the first commit with the hook. That revision supports `exclude` but rejects `include` and predates the default exclusions. To use `include` or rely on the default exclusions, set `rev` to a commit or release tag that supports them before installing the hook.
 
 Install pre-commit if needed, then run `pre-commit install --install-hooks` once per clone.
 
@@ -100,7 +111,7 @@ yamark format --check .
 
 The check leaves files unchanged and exits with status `1` if any selected file needs formatting. Use the same Yamark version and embedded formatters locally and in CI.
 
-The hook passes staged files by name, including hidden and ignored files that a directory walk skips. To check those files in CI, list them explicitly, for example `yamark format --check . .github/workflows/ci.yml`. Both the hook and the CI check respect `[format] exclude` in `yamark.toml`.
+The hook passes staged files by name, including any ignored files that a directory walk skips. To check those files in CI, list them explicitly, for example `yamark format --check . ignored.md`.
 
 ## Preview changes and format stdin
 

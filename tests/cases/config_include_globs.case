@@ -1,0 +1,33 @@
+-- git-fixture
+{
+  "config": {},
+  "cwd": "docs",
+  "files": {
+    "yamark.toml": "[format]\nexclude = [\"docs/_book/skip.md\"]\ninclude = [\"*.md\", \"docs/_book/*.md\", \"docs/manual/\"]\n",
+    "docs/_book/keep.md": "#   Keep\n",
+    "docs/_book/skip.md": "#   Skip\n",
+    "docs/_book/sub/page.md": "#   Nested\n",
+    "docs/skip.md": "#   CLI\n",
+    "docs/archive.md/sub.qmd": "#   Archive\n",
+    "docs/manual/sub.qmd": "#   Manual\n",
+    "docs/page.qmd": "#   Page\n"
+  }
+}
+-- args
+format -g *.{md,qmd} -g !/skip.md .
+-- stdin
+-- stdout
+7 files scanned, 2 formatted, 0 unchanged, 5 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "docs/_book/keep.md": "# Keep\n",
+  "docs/_book/skip.md": "#   Skip\n",
+  "docs/_book/sub/page.md": "#   Nested\n",
+  "docs/skip.md": "#   CLI\n",
+  "docs/archive.md/sub.qmd": "#   Archive\n",
+  "docs/manual/sub.qmd": "# Manual\n",
+  "docs/page.qmd": "#   Page\n"
+}
+-- status
+0
