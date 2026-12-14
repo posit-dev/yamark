@@ -937,7 +937,7 @@ fn website_guides_users_through_directives_before_configuration() {
         "fmt: skip file",
         "fmt: off",
         "format on save",
-        "pre-commit",
+        "git yamark-add",
         "yamark.toml",
         "--wrap",
     ] {
@@ -1496,7 +1496,7 @@ fn website_titles_have_dark_mode_contrast() {
 }
 
 #[test]
-fn website_documents_editor_and_pre_commit_integrations() {
+fn website_documents_editor_and_staging_integrations() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("website");
     let config = fs::read_to_string(root.join("_quarto.yml")).unwrap();
     let editors = fs::read_to_string(root.join("editors.qmd")).unwrap();
@@ -1551,8 +1551,8 @@ fn website_documents_editor_and_pre_commit_integrations() {
 
     let rendered_usage = fs::read_to_string(root.join("usage.html.md")).unwrap();
     for page in [usage, rendered_usage] {
-        assert!(page.contains("entry: yamark format --"));
-        assert!(page.contains("pre-commit install"));
+        assert!(page.contains("git yamark-add"));
+        assert!(page.contains("git add -p"));
     }
     for page in [git_filter, rendered_git_filter] {
         assert!(page.contains("git config --local --remove-section filter.yamark-md"));

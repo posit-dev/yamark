@@ -82,24 +82,37 @@ This is a conversion, not source formatting.
 For `yamark format`, use `--diagnostics` to explain preserved content. Use
 `--skip-embedded-formatters` when another tool formats the same embedded code.
 
-## Format staged Markdown before committing {#pre-commit}
+## Format files as you stage them {#staging}
 
-To format the Markdown files you stage, install [pre-commit](https://pre-commit.com/) 4.4 or later and put `yamark` on your `PATH`. Add this local hook to `.pre-commit-config.yaml` in the repository root.
+Git has no built-in hook that runs just before `git add`. With Git 2.54 or
+later, you can define a [custom hook](https://git-scm.com/docs/git-hook#_wrappers)
+and call it with `git yamark-add`. Run these commands once per clone in a
+POSIX shell or Git Bash.
 
-```yaml
-repos:
-  - repo: local
-    hooks:
-    - id: yamark
-      name: Format Markdown with Yamark
-      language: unsupported
-      entry: yamark format --
-      files: (?i)\.(md|qmd|rmd)$
+```sh
+git config --local hook.yamark-format.event yamark-add
+git config --local hook.yamark-format.command 'yamark_add() {
+  cd "./$GIT_PREFIX" &&
+  yamark format -- "$@" &&
+  git --literal-pathspecs add -- "$@"
+}
+yamark_add'
+git config --local alias.yamark-add 'hook run --allow-unknown-hook-name yamark-add --'
 ```
 
-Run `pre-commit install` once in each clone. The hook runs when you commit, after `git add`. It temporarily sets aside unstaged changes and runs Yamark on the staged files. If formatting changes a file, the commit stops. Review the diff, stage the changes you want, and commit again. Use `git add -p` for partially staged files.
+Pass the names of the files you want to stage in full. Yamark formats them
+in place using your `yamark.toml`. The hook only runs `git add` if formatting
+succeeds. Review the result before committing.
 
-The hook uses your `yamark.toml`. To start each sentence on a new line and wrap long sentences at 72 columns, set `wrap = "sentence:72"` under `[format]`. For a check that also covers contributors without the hook, run `yamark format --check .` in CI.
+```sh
+git yamark-add docs/guide.md post.qmd
+git diff --cached
+```
+
+Ordinary `git add`, editor staging, and `git commit` bypass this hook.
+To stage only some changes in a file, run `yamark format docs/guide.md` and then
+`git add -p -- docs/guide.md` to choose individual changes.
+To check formatting for everyone, run `yamark format --check .` in CI.
 
 ## Integrations
 

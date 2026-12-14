@@ -73,5 +73,4 @@ the output they control, so you can find every place a setting is available.
 
 - [Editors](editors.qmd) covers editor commands, settings, format-on-save,
   formatter chaining, and logs.
-- The [pre-commit hook](usage.qmd#pre-commit) formats staged Markdown files
-  before you commit.
+- [`git yamark-add`](usage.qmd#staging) formats and stages selected files.
