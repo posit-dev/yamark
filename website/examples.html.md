@@ -190,8 +190,7 @@ Body text with a footnote.[^long]
 ```
 ::::
 
-Simple GFM pipe tables are aligned by display width. Git clean/smudge filters
-always use compact pipe-table output.
+Simple GFM pipe tables are aligned by display width.
 
 :::: {.showcase-before-after}
 **Before**

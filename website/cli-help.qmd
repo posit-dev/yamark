@@ -105,11 +105,3 @@ yamark_help("format")
 #| results: asis
 yamark_help("to-yaml")
 ```
-
-### `yamark git-filter`
-
-```{r}
-#| label: help-yamark-git-filter
-#| results: asis
-yamark_help("git-filter")
-```
