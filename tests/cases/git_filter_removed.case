@@ -1,0 +1,14 @@
+-- args
+git-filter --help
+-- stdin
+-- stdout
+-- stderr-template
+[
+  "error: unrecognized subcommand 'git-filter'",
+  "",
+  "Usage: {{exe}} <COMMAND>",
+  "",
+  "For more information, try '--help'."
+]
+-- status
+2

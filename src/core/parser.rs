@@ -78,6 +78,11 @@ fn parse_source_for_formatting(
         DocumentKind::Markdown => {
             crate::core::markdown::parse_markdown_for_formatting(source, range, options, config)
         }
+        DocumentKind::Yaml if yaml_has_line_leading_template_opener(source, config) => {
+            let mut document = Document::new(kind, range);
+            document.skip_file = true;
+            Ok(document)
+        }
         DocumentKind::Yaml if collect_trace => {
             crate::core::yaml::parse_yaml_for_formatting_with_trace(source, range, options, config)
         }
@@ -99,6 +104,28 @@ fn parse_source_for_formatting(
             config,
         ),
     }
+}
+
+// Only the start of an opener is constrained to the line. The opener itself
+// can include indentation or a line break, so match against the full source.
+fn yaml_has_line_leading_template_opener(source: &SourceBuffer, config: &Config) -> bool {
+    let content_start = source.bom.map_or(0, Span::end);
+    for line in &source.lines {
+        let tail = &source.as_str()[line.text.start().max(content_start)..];
+        for (offset, ch) in tail.char_indices() {
+            if config
+                .template_delimiters
+                .iter()
+                .any(|d| tail[offset..].starts_with(&d.open))
+            {
+                return true;
+            }
+            if matches!(ch, '\r' | '\n') || !ch.is_whitespace() {
+                break;
+            }
+        }
+    }
+    false
 }
 
 fn parse_source_for_validation(

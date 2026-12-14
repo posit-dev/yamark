@@ -116,33 +116,6 @@ fn format_skips_json_family_files_without_rewriting_them() {
 }
 
 #[test]
-fn git_filter_wrap_ignores_format_config() {
-    let dir = tempdir().unwrap();
-    fs::write(
-        dir.path().join("yamark.toml"),
-        "[format]\nwrap = \"none\"\n",
-    )
-    .unwrap();
-
-    let output = yamark()
-        .current_dir(dir.path())
-        .args(["git-filter", "clean", "--stdin-filename", "input.md"])
-        .write_stdin("First sentence. Second sentence.\n")
-        .output()
-        .unwrap();
-
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(
-        String::from_utf8(output.stdout).unwrap(),
-        "First sentence.\nSecond sentence.\n"
-    );
-}
-
-#[test]
 fn invalid_config_keys_fail() {
     let dir = tempdir().unwrap();
     let config = dir.path().join("yamark.toml");
@@ -788,6 +761,54 @@ fn excluded_symlink_does_not_hide_its_target() {
         String::from_utf8(output.stdout).unwrap(),
         "2 files scanned, 1 formatted, 0 unchanged, 1 skipped, 0 failed\n"
     );
+}
+
+#[test]
+fn glob_filter_matches_symlinks_by_name() {
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("source.md");
+    fs::write(&target, "#   Title\n").unwrap();
+    if !make_symlink(&target, &dir.path().join("alias.Rmd")) {
+        return;
+    }
+
+    yamark()
+        .current_dir(dir.path())
+        .args(["format", "--glob", "*.md", "alias.Rmd", "source.md"])
+        .assert()
+        .success()
+        .stdout("2 files scanned, 1 formatted, 0 unchanged, 1 skipped, 0 failed\n")
+        .stderr("");
+    assert_eq!(fs::read_to_string(&target).unwrap(), "# Title\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn glob_filter_recognizes_a_symlink_to_the_working_directory() {
+    let dir = tempdir().unwrap();
+    let real = dir.path().join("real");
+    let alias = dir.path().join("alias");
+    fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    yamark()
+        .current_dir(&real)
+        .args(["format", "-g", "!/docs/*.md", "--stdin-file-path"])
+        .arg(alias.join("docs/page.md"))
+        .write_stdin("#   Title\n")
+        .assert()
+        .success()
+        .stdout("#   Title\n")
+        .stderr("");
+
+    fs::write(real.join("README.md"), "#   Title\n").unwrap();
+    yamark()
+        .current_dir(&real)
+        .args(["format", "--check", "-g", "/README.md", "-g", "!*/"])
+        .arg(&alias)
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr("1 files scanned, 1 formatted, 0 unchanged, 0 skipped, 0 failed\n");
 }
 
 #[test]

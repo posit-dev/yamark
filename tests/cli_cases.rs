@@ -16,8 +16,6 @@ struct Case {
     stderr: String,
     status: i32,
     git_fixture: Option<serde_json::Value>,
-    git_status: Option<String>,
-    git_index: Option<BTreeMap<String, String>>,
     git_worktree: Option<BTreeMap<String, String>>,
 }
 
@@ -41,14 +39,6 @@ fn cli_cases() {
 
     for path in cases {
         let case = parse_case(&fs::read_to_string(&path).unwrap());
-        if !cfg!(unix)
-            && case
-                .git_fixture
-                .as_ref()
-                .is_some_and(|fixture| fixture.get("unix-index-files").is_some())
-        {
-            continue;
-        }
         let repo = case.git_fixture.as_ref().map(create_git_fixture);
         let mut command = Command::cargo_bin("yamark").unwrap();
         if let (Some(repo), Some(fixture)) = (&repo, &case.git_fixture) {
@@ -69,39 +59,17 @@ fn cli_cases() {
         let assert = command.assert().code(case.status);
         let output = assert.get_output();
         assert_eq!(
-            redact_repo(&output.stdout, repo.as_ref()),
+            String::from_utf8_lossy(&output.stdout),
             case.stdout,
             "stdout mismatch in {}",
             path.display()
         );
         assert_eq!(
-            redact_repo(&output.stderr, repo.as_ref()),
+            String::from_utf8_lossy(&output.stderr),
             case.stderr,
             "stderr mismatch in {}",
             path.display()
         );
-        if let Some(expected) = case.git_status {
-            Command::new("git")
-                .current_dir(repo.as_ref().expect("git-status needs git-fixture").path())
-                .args(["status", "--porcelain"])
-                .assert()
-                .success()
-                .stdout(expected)
-                .stderr("");
-        }
-        if let Some(files) = case.git_index {
-            let repo = repo.as_ref().expect("git-index needs git-fixture");
-            for (name, expected) in files {
-                Command::new("git")
-                    .current_dir(repo.path())
-                    .arg("show")
-                    .arg(format!(":{name}"))
-                    .assert()
-                    .success()
-                    .stdout(expected)
-                    .stderr("");
-            }
-        }
         if let Some(files) = case.git_worktree {
             let repo = repo.as_ref().expect("git-worktree needs git-fixture");
             for (name, expected) in files {
@@ -194,9 +162,6 @@ fn create_git_fixture(fixture: &serde_json::Value) -> tempfile::TempDir {
             .success();
     };
     git(&["init", "-q"]);
-    git(&["config", "user.name", "CLI Case"]);
-    git(&["config", "user.email", "cli-case@example.test"]);
-    git(&["config", "commit.gpgSign", "false"]);
     for (key, value) in fixture["config"].as_object().unwrap() {
         git(&["config", key, value.as_str().unwrap()]);
     }
@@ -205,51 +170,7 @@ fn create_git_fixture(fixture: &serde_json::Value) -> tempfile::TempDir {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, contents.as_str().unwrap()).unwrap();
     }
-    #[cfg(unix)]
-    if let Some(files) = fixture.get("unix-index-files") {
-        use std::ffi::OsString;
-        use std::os::unix::ffi::OsStringExt;
-
-        for file in files.as_array().unwrap() {
-            let bytes: Vec<u8> = serde_json::from_value(file["name_bytes"].clone()).unwrap();
-            let path = OsString::from_vec(bytes);
-            let hash = Command::new("git")
-                .current_dir(repo.path())
-                .args(["hash-object", "-w", "--stdin"])
-                .write_stdin(file["contents"].as_str().unwrap())
-                .assert()
-                .success()
-                .get_output()
-                .stdout
-                .clone();
-            let hash = String::from_utf8(hash).unwrap();
-            Command::new("git")
-                .current_dir(repo.path())
-                .args(["update-index", "--add", "--cacheinfo", "100644"])
-                .arg(hash.trim())
-                .arg(&path)
-                .assert()
-                .success();
-            Command::new("git")
-                .current_dir(repo.path())
-                .args(["update-index", "--skip-worktree", "--"])
-                .arg(path)
-                .assert()
-                .success();
-        }
-    }
-    git(&["add", "."]);
-    git(&["commit", "-q", "-m", "fixture"]);
     repo
-}
-
-fn redact_repo(bytes: &[u8], repo: Option<&tempfile::TempDir>) -> String {
-    let text = String::from_utf8_lossy(bytes).into_owned();
-    let Some(repo) = repo else { return text };
-    let root = repo.path().canonicalize().unwrap();
-    let root = root.to_str().unwrap().trim_start_matches(r"\\?\");
-    text.replace(root, "{{repo}}")
-        .replace(&root.replace('\\', "/"), "{{repo}}")
 }
 
 fn parse_case(input: &str) -> Case {
@@ -285,8 +206,6 @@ fn flush(case: &mut Case, section: &str, body: &str) {
         "stdout-template" => case.stdout = render_output_template(value),
         "stderr-template" => case.stderr = render_output_template(value),
         "git-fixture" => case.git_fixture = Some(serde_json::from_str(value).unwrap()),
-        "git-status" => case.git_status = Some(body.to_owned()),
-        "git-index" => case.git_index = Some(serde_json::from_str(value).unwrap()),
         "git-worktree" => case.git_worktree = Some(serde_json::from_str(value).unwrap()),
         "" => {}
         other => panic!("unknown case section {other}"),

@@ -1,0 +1,39 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "docs/source.md": "#   Source\n",
+    "docs/page.qmd": "#   Page\n",
+    "docs/page.html.md": "#   Intermediate\n",
+    "docs/other.html.md": "#   Authored\n",
+    "_quarto.yml": "a:    1\n",
+    "_pkgdown.yml": "b:    1\n",
+    "inst/pkgdown.yml": "c:    1\n",
+    "web/pkgdown.yml": "a:    1\n",
+    "web/index.html": "<html>\n",
+    "web/reference/api.md": "#   API\n",
+    "docs/_freeze/cached.md": "#   Cached\n",
+    "docs/_site/index.md": "#   Site\n",
+    "docs/.quarto/info.yml": "a:    1\n"
+  }
+}
+-- args
+format .
+-- stdin
+-- stdout
+7 files scanned, 6 formatted, 0 unchanged, 1 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "docs/source.md": "# Source\n",
+  "docs/page.qmd": "# Page\n",
+  "docs/page.html.md": "#   Intermediate\n",
+  "docs/other.html.md": "# Authored\n",
+  "_quarto.yml": "a: 1\n",
+  "_pkgdown.yml": "b: 1\n",
+  "inst/pkgdown.yml": "c: 1\n",
+  "web/pkgdown.yml": "a:    1\n",
+  "web/reference/api.md": "#   API\n"
+}
+-- status
+0

@@ -39,13 +39,29 @@ Use `yamark format --check .` to check those files or `yamark format --diff .`
 to preview changes.
 With `--check` or `--diff`, omitting the path selects the current directory
 (`.`). Format path mode counts unsupported extensions as skipped without
-failing. An unsupported `--stdin-file-path` is an error because stdin mode
-requires a supported file type.
+failing. An unsupported `--stdin-file-path` is an error unless the path is
+excluded by `--glob` or the [file selection rules](reference-config.qmd#excluded-files).
 
 Format stdin mode rejects additional paths and cannot be combined with
 `--check` or `--diff`. `yamark to-yaml` always reads stdin, requires a `.json`,
 `.jsonc`, `.json5`, `.jsonl`, or `.ndjson` path hint, and never reads or writes
 that path.
+
+## File globs
+
+Use `-g` or `--glob` to narrow the set of files for one run. Quote each glob so the shell passes it to Yamark unchanged. Escape a leading `#` as in `-g '\#notes.md'`.
+
+```sh
+yamark format -g '*.md' .
+yamark format -g '*.{md,qmd}' -g '!template/' .
+yamark format --check --glob '!*.generated.md' docs/
+```
+
+Globs use ripgrep syntax and are case-sensitive. A pattern without a slash matches names at any depth. Paths are relative to the working directory. For example, `!template/` skips every directory named `template`, while `!/template/` skips only the one in the working directory.
+
+Repeat `-g` to combine patterns. If any positive patterns are present, a file must match one. A leading `!` excludes matches. The last matching glob wins, but Yamark never descends into an excluded directory. To keep one file in a directory, filter its contents instead, as in `-g '*.md' -g '!template/*.md' -g 'template/README.md'`.
+
+Globs apply to explicit paths and to directory walks. They cannot select unsupported files or override ignore files during traversal or [exclusions](reference-config.qmd#excluded-files) in `yamark.toml`. With `--stdin-file-path`, Yamark returns the input unchanged when the path falls outside the selection.
 
 ## Generated help
 
@@ -60,9 +76,8 @@ Run `yamark &lt;COMMAND&gt; --help` for command-level help.
 
 <span style='color: #5555FF; font-weight: bold;'>Commands:</span>
   <span style='color: #00BBBB; font-weight: bold;'>format</span>
-  <span style='color: #00BBBB; font-weight: bold;'>to-yaml</span>     Convert JSON-family input from stdin to formatted YAML
-  <span style='color: #00BBBB; font-weight: bold;'>git-filter</span>  Git clean/smudge filter helpers for Markdown files
-  <span style='color: #00BBBB; font-weight: bold;'>help</span>        Print this message or the help of the given subcommand(s)
+  <span style='color: #00BBBB; font-weight: bold;'>to-yaml</span>  Convert JSON-family input from stdin to formatted YAML
+  <span style='color: #00BBBB; font-weight: bold;'>help</span>     Print this message or the help of the given subcommand(s)
 
 <span style='color: #5555FF; font-weight: bold;'>Options:</span>
   <span style='color: #00BBBB; font-weight: bold;'>-h</span>, <span style='color: #00BBBB; font-weight: bold;'>--help</span>
@@ -84,6 +99,7 @@ Run `yamark &lt;COMMAND&gt; --help` for command-level help.
       <span style='color: #00BBBB; font-weight: bold;'>--diff</span>
       <span style='color: #00BBBB; font-weight: bold;'>--diagnostics</span>
       <span style='color: #00BBBB; font-weight: bold;'>--stdin-file-path</span><span style='color: #555555;'> &lt;PATH&gt;</span>
+  <span style='color: #00BBBB; font-weight: bold;'>-g</span>, <span style='color: #00BBBB; font-weight: bold;'>--glob</span><span style='color: #555555;'> &lt;GLOB&gt;</span>                  Filter paths by glob (repeatable, prefix with ! to exclude)
       <span style='color: #00BBBB; font-weight: bold;'>--config</span><span style='color: #555555;'> &lt;PATH&gt;</span>
       <span style='color: #00BBBB; font-weight: bold;'>--wrap</span><span style='color: #555555;'> &lt;WRAP&gt;</span>                  [default: 72]
       <span style='color: #00BBBB; font-weight: bold;'>--table-widths</span><span style='color: #555555;'> &lt;TABLE_WIDTHS&gt;</span>  Table widths: fit contents or preserve source widths [default: fit]
@@ -94,7 +110,10 @@ Run `yamark &lt;COMMAND&gt; --help` for command-level help.
       <span style='color: #00BBBB; font-weight: bold;'>--indent-width</span><span style='color: #555555;'> &lt;INDENT_WIDTH&gt;</span>  [default: 2]
       <span style='color: #00BBBB; font-weight: bold;'>--compact</span>
       <span style='color: #00BBBB; font-weight: bold;'>--skip-embedded-formatters</span>
-  <span style='color: #00BBBB; font-weight: bold;'>-h</span>, <span style='color: #00BBBB; font-weight: bold;'>--help</span>                         Print help</code></pre>
+  <span style='color: #00BBBB; font-weight: bold;'>-h</span>, <span style='color: #00BBBB; font-weight: bold;'>--help</span>                         Print help
+
+In yamark.toml, [format] include selects files and exclude always wins.
+Name a default exclusion in include to opt it back in. --glob only narrows the selection.</code></pre>
 
 `````
 
@@ -113,47 +132,5 @@ Run `yamark &lt;COMMAND&gt; --help` for command-level help.
       <span style='color: #00BBBB; font-weight: bold;'>--indent-width</span><span style='color: #555555;'> &lt;INDENT_WIDTH&gt;</span>  [default: 2]
       <span style='color: #00BBBB; font-weight: bold;'>--compact</span>
   <span style='color: #00BBBB; font-weight: bold;'>-h</span>, <span style='color: #00BBBB; font-weight: bold;'>--help</span>                         Print help</code></pre>
-
-`````
-
-### `yamark git-filter`
-
-`````{=html}
-<pre class="yamark-cli-help"><code>Git clean/smudge filter helpers for Markdown files.
-
-These commands read Markdown from stdin and write formatted Markdown to stdout
-for Git attributes filters.
-
-Configure the filter driver with:
-  yamark git-filter adopt
-  yamark git-filter join
-  yamark git-filter check
-  yamark git-filter setup
-  yamark git-filter teardown
-  git config filter.yamark-md.clean "yamark git-filter clean --stdin-filename %f"
-  git config filter.yamark-md.smudge "yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72"
-
-Git only runs the filter for paths matched by attributes. Put these patterns in
-.git/info/attributes for personal use or .gitattributes for a shared repo:
-  *.md filter=yamark-md
-  *.qmd filter=yamark-md
-  *.Rmd filter=yamark-md
-  *.rmd filter=yamark-md
-
-<span style='color: #5555FF; font-weight: bold;'>Usage:</span> <span style='color: #00BBBB; font-weight: bold;'>yamark git-filter</span> <span style='color: #555555;'>&lt;COMMAND&gt;</span>
-
-<span style='color: #5555FF; font-weight: bold;'>Commands:</span>
-  <span style='color: #00BBBB; font-weight: bold;'>clean</span>
-  <span style='color: #00BBBB; font-weight: bold;'>smudge</span>
-  <span style='color: #00BBBB; font-weight: bold;'>adopt</span>     Adopt the yamark Git filter for a shared repository
-  <span style='color: #00BBBB; font-weight: bold;'>join</span>      Join a repository that has already adopted the yamark Git filter
-  <span style='color: #00BBBB; font-weight: bold;'>check</span>     Check committed yamark Git filter blobs round-trip safely
-  <span style='color: #00BBBB; font-weight: bold;'>setup</span>     Configure the yamark Git filter in a repository
-  <span style='color: #00BBBB; font-weight: bold;'>teardown</span>  Remove the local yamark Git filter setup from a repository
-  <span style='color: #00BBBB; font-weight: bold;'>help</span>      Print this message or the help of the given subcommand(s)
-
-<span style='color: #5555FF; font-weight: bold;'>Options:</span>
-  <span style='color: #00BBBB; font-weight: bold;'>-h</span>, <span style='color: #00BBBB; font-weight: bold;'>--help</span>
-          Print help (see a summary with '-h')</code></pre>
 
 `````

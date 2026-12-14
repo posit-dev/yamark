@@ -1,0 +1,35 @@
+-- args
+format --stdin-file-path input.md --wrap sentence:72
+-- stdin
+| Item   |  Qty |
+| :----- | ---: |
+| Apples |    2 |
+| Pear   |   10 |
+
+<!-- fmt: wrap=72 scope=next -->
+| Item | Qty |
+| :--- | ---: |
+| Apples | 2 |
+
+<!-- fmt: table-widths=preserve scope=next -->
+| Item     |    Qty |
+| :------- | -----: |
+| Apples   |      2 |
+-- stdout
+| Item | Qty |
+| :--- | ---: |
+| Apples | 2 |
+| Pear | 10 |
+
+<!-- fmt: wrap=72 scope=next -->
+| Item   |  Qty |
+| :----- | ---: |
+| Apples |    2 |
+
+<!-- fmt: table-widths=preserve scope=next -->
+| Item     |    Qty |
+| :------- | -----: |
+| Apples   |      2 |
+-- stderr
+-- status
+0

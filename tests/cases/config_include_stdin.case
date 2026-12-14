@@ -1,0 +1,16 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "[format]\ninclude = [\"*.md\"]\n"
+  }
+}
+-- args
+format --stdin-file-path report.qmd
+-- stdin
+#   Report
+-- stdout
+#   Report
+-- stderr
+-- status
+0
