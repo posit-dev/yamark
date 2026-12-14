@@ -9,6 +9,14 @@ format --stdin-file-path input.Rmd --wrap sentence --verify
 | --- | --- |
 | `{r} value` | `a	b` |
 
+| A | B |
+| --- | --- |
+| \` | `{python} len("ab	c")` |
+
+| A | B |
+| --- | --- |
+| x | `a	b`{.python} and `{"age":1}` |
+
 | Key | Value |
 | --- | --- |
 | a | {{ count("a	b") }} |
@@ -20,6 +28,14 @@ format --stdin-file-path input.Rmd --wrap sentence --verify
 | a | code |
 | --- | --- |
 | `{r} value` | `a	b` |
+
+| A | B |
+| --- | --- |
+| \` | `{python} len("ab	c")` |
+
+| A | B |
+| --- | --- |
+| x | `a    b`{.python} and `{"age":1}` |
 
 | Key | Value |
 | --- | --- |

@@ -146,25 +146,23 @@ fn has_executable_inline_code(line: &str) -> bool {
     if line.contains("`r ") || line.contains("`r#") {
         return true;
     }
-    // Quarto's engine name is inside the code span. A class such as
-    // {.python} following the closing backtick is an ordinary attribute.
-    let mut scan = InlineScan::new(line);
-    let mut cursor = 0;
-    while let Some(next) = line[cursor..].find('`') {
-        let start = cursor + next;
-        let ticks = super::delimiter_run_len_at(line, start, b'`');
-        let Some(end) = scan.code_span_end(start) else {
-            cursor = start + ticks;
+    // Quarto matches `{engine} expression` before Markdown pairs backticks.
+    // An earlier unmatched tick must not hide an executable expression.
+    for (start, _) in line.match_indices("`{") {
+        if line[..start].ends_with('`') {
             continue;
+        }
+        let Some((code, _)) = line[start + 2..].split_once('`') else {
+            break;
         };
-        let code = &line[start + ticks..end - ticks];
-        if let Some((engine, _)) = code.strip_prefix('{').and_then(|s| s.split_once('}'))
-            && !engine.is_empty()
+        if let Some((engine, expression)) = code.split_once('}')
+            && engine.starts_with(char::is_alphanumeric)
             && !engine.contains(char::is_whitespace)
+            && expression.starts_with([' ', '\t'])
+            && expression.len() > 1
         {
             return true;
         }
-        cursor = end;
     }
     false
 }
