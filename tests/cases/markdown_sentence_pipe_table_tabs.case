@@ -4,6 +4,7 @@ format --stdin-file-path input.md --wrap sentence --verify
 | Name | Example |
 | --- | --- |
 | a    | `"a	b"` |
+| x | `a	b`{.python} |
 
 > | Name | Example |
 > | ---- | ------- |
@@ -29,6 +30,7 @@ format --stdin-file-path input.md --wrap sentence --verify
 | Name | Example |
 | --- | --- |
 | a | `"a    b"` |
+| x | `a    b`{.python} |
 
 > | Name | Example |
 > | --- | --- |

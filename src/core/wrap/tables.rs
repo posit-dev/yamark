@@ -142,15 +142,31 @@ pub(crate) fn format_pandoc_table(
 }
 
 fn has_executable_inline_code(line: &str) -> bool {
-    // knitr uses `r expr` or `r#...`. Quarto also accepts `{engine} expr`.
-    line.split('`').skip(1).any(|span| {
-        span.starts_with("r ")
-            || span.starts_with("r#")
-            || span
-                .strip_prefix('{')
-                .and_then(|code| code.split_once('}'))
-                .is_some_and(|(engine, _)| !engine.is_empty() && !engine.contains([' ', '\t']))
-    })
+    // knitr matches its markers even inside escaped or doubled backticks.
+    if line.contains("`r ") || line.contains("`r#") {
+        return true;
+    }
+    // Quarto's engine name is inside the code span. A class such as
+    // {.python} following the closing backtick is an ordinary attribute.
+    let mut scan = InlineScan::new(line);
+    let mut cursor = 0;
+    while let Some(next) = line[cursor..].find('`') {
+        let start = cursor + next;
+        let ticks = super::delimiter_run_len_at(line, start, b'`');
+        let Some(end) = scan.code_span_end(start) else {
+            cursor = start + ticks;
+            continue;
+        };
+        let code = &line[start + ticks..end - ticks];
+        if let Some((engine, _)) = code.strip_prefix('{').and_then(|s| s.split_once('}'))
+            && !engine.is_empty()
+            && !engine.contains(char::is_whitespace)
+        {
+            return true;
+        }
+        cursor = end;
+    }
+    false
 }
 
 fn expand_pandoc_table_tabs<'a>(source: &'a str, offsets: TabOffsets<'_>) -> Option<Cow<'a, str>> {
