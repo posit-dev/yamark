@@ -109,8 +109,9 @@ fn parse_source_for_formatting(
 // Only the start of an opener is constrained to the line. The opener itself
 // can include indentation or a line break, so match against the full source.
 fn yaml_has_line_leading_template_opener(source: &SourceBuffer, config: &Config) -> bool {
+    let content_start = source.bom.map_or(0, Span::end);
     for line in &source.lines {
-        let tail = &source.as_str()[line.text.start()..];
+        let tail = &source.as_str()[line.text.start().max(content_start)..];
         for (offset, ch) in tail.char_indices() {
             if config
                 .template_delimiters
@@ -119,7 +120,7 @@ fn yaml_has_line_leading_template_opener(source: &SourceBuffer, config: &Config)
             {
                 return true;
             }
-            if matches!(ch, '\r' | '\n') || !(ch.is_whitespace() || ch == '\u{feff}') {
+            if matches!(ch, '\r' | '\n') || !ch.is_whitespace() {
                 break;
             }
         }
