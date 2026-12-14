@@ -85,7 +85,9 @@ impl GlobFilter {
     fn allows_directory(&self, relative: &Path) -> bool {
         relative
             .ancestors()
-            .filter(|dir| !dir.as_os_str().is_empty())
+            // Keep ../ on real directory paths but never match the navigation
+            // component itself, for example with a hidden-directory glob.
+            .take_while(|dir| dir.file_name().is_some())
             .all(|dir| !self.0.matched(dir, true).is_ignore())
     }
 }
