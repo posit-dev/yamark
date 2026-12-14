@@ -19,6 +19,8 @@ options: [x,y]
 defaults: &defaults {a: b}
 items:
   <<: *defaults
+other:
+  <<: {name: "<< var >>"}
 tags: [a,b]
 ```
 
@@ -38,6 +40,8 @@ options: [x,y]
 defaults: &defaults {a: b}
 items:
   <<: *defaults
+other:
+  <<: {name: "<< var >>"}
 tags: [a, b]
 ```
 

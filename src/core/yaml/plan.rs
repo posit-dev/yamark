@@ -242,26 +242,27 @@ impl<'a> YamlPlanner<'a> {
         {
             return false;
         }
-        // Quotes and block headers make the following lines scalar content.
-        // Inspect collection children individually to avoid rescanning subtrees.
-        let check_continuations = match &node.kind {
+        // A node's full span can include its parent key. Check each value and
+        // key separately so an opener in one cannot pair with a closer in the other.
+        let (span, check_continuations) = match &node.kind {
             YamlAstKind::Scalar(scalar) if scalar.style != YamlScalarStyle::Plain => return false,
-            YamlAstKind::Scalar(_) | YamlAstKind::Opaque(_) => true,
-            YamlAstKind::FlowMapping(_) | YamlAstKind::FlowSequence(_) => false,
+            YamlAstKind::Scalar(scalar) => (scalar.value, true),
+            YamlAstKind::Opaque(_) => (node.span, true),
+            YamlAstKind::FlowMapping(mapping) => (mapping.value, false),
+            YamlAstKind::FlowSequence(sequence) => (sequence.value, false),
             YamlAstKind::Mapping(_)
             | YamlAstKind::Sequence(_)
             | YamlAstKind::Empty
             | YamlAstKind::Alias(_) => return false,
         };
-        let mut text = self.source.slice(node.span);
-        if node.span.start() == 0 && self.source.bom.is_some() {
+        let mut text = self.source.slice(span);
+        if span.start() == 0 && self.source.bom.is_some() {
             text = text.strip_prefix('\u{feff}').unwrap_or(text);
         }
         let first = text.trim_start_matches([' ', '\t']);
         for delimiter in &self.doc.state(node.state).template_delimiters {
             if let Some(rest) = first.strip_prefix(&delimiter.open) {
-                let prefix =
-                    self.source.as_str()[..node.span.start()].trim_end_matches([' ', '\t']);
+                let prefix = self.source.as_str()[..span.start()].trim_end_matches([' ', '\t']);
                 if (prefix.is_empty() || prefix.ends_with(['\r', '\n']))
                     && rest.contains(&delimiter.close)
                 {
