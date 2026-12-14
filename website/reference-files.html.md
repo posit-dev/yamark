@@ -174,6 +174,8 @@ delimiter must be on a later line. R targets use a multiline standard or raw
 string. Markdown formatting rejects backslashes in non-raw Python and R strings
 because rewriting them could change the host-language value.
 
+In Python f-strings, Yamark leaves a table unchanged if a line contains both a tab and a brace. The tab could be part of a Python expression, or its column could depend on the expression's value.
+
 The generated [hashpipe YAML example](examples.qmd#hashpipe-yaml-in-source-files)
 shows the automatic source-file transformation.
 

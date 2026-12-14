@@ -8,7 +8,7 @@ use crate::core::document::{
     Document, DocumentKind, EmitPlan, FormatOptions, Node, NodeKind, SourceNodeKind, SourceText,
 };
 use crate::core::lines::text_lines as source_lines;
-use crate::core::source::{LineEnding, SourceBuffer, SourceSpan, Span, TabOffsets};
+use crate::core::source::{LineEnding, SourceBuffer, SourceSpan, Span, TabOffsets, TabOrigin};
 use crate::diagnostic::Result;
 use unicode_width::UnicodeWidthStr;
 
@@ -599,12 +599,28 @@ fn plan_string_markdown(
     let mut dedented = SourceBuffer::new(dedent_body(body_text, &indent));
     // The string value includes this indentation, unlike a comment marker.
     let offset = TabOffsets::default().after_prefix(0, &indent);
-    if offset != 0 && dedented.as_str().contains('\t') {
+    let f_string = matches!(
+        literal.embedded_markdown_template_mode,
+        EmbeddedMarkdownTemplateMode::PythonFString
+    );
+    if (f_string || !indent.is_empty()) && dedented.as_str().contains('\t') {
         dedented.tab_offsets = dedented
             .lines
             .iter()
-            .filter(|line| dedented.slice(line.text).contains('\t'))
-            .map(|line| (line.text.start(), offset))
+            .filter_map(|line| {
+                let text = dedented.slice(line.text);
+                if !text.contains('\t') {
+                    return None;
+                }
+                // A tab may be Python code, or follow a replacement field
+                // whose rendered width is unknown until evaluation.
+                let origin = if f_string && text.contains(['{', '}']) {
+                    TabOrigin::Dynamic
+                } else {
+                    offset
+                };
+                Some((line.text.start(), origin))
+            })
             .collect();
     }
     let options = markdown_options_with_reduced_width(options, display_width(&indent));

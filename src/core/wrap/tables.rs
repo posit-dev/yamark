@@ -7,7 +7,7 @@ use super::{
     protected_spacing_span_can_start, protected_spacing_span_end, strip_final_newline,
 };
 use crate::core::document::{FormatOptions, MarkdownTableWidths};
-use crate::core::source::TabOffsets;
+use crate::core::source::{TabOffsets, TabOrigin};
 use std::borrow::Cow;
 
 pub fn format_markdown_table(source: &str, options: FormatOptions) -> String {
@@ -19,7 +19,9 @@ pub(crate) fn format_pipe_table(
     offsets: TabOffsets<'_>,
     options: FormatOptions,
 ) -> String {
-    let expanded = expand_pandoc_table_tabs(source, offsets);
+    let Some(expanded) = expand_pandoc_table_tabs(source, offsets) else {
+        return source.to_owned();
+    };
     let newline = final_newline(&expanded);
     let join_newline = newline_for_join(newline, options);
     let mut rows = markdown_line_bodies(&expanded)
@@ -118,7 +120,9 @@ pub(crate) fn format_pandoc_table(
     offsets: TabOffsets<'_>,
     options: FormatOptions,
 ) -> String {
-    let expanded = expand_pandoc_table_tabs(source, offsets);
+    let Some(expanded) = expand_pandoc_table_tabs(source, offsets) else {
+        return source.to_owned();
+    };
     let table_source = expanded.as_ref();
     if let Some(formatted) = format_markdown_multiline_table(table_source, options) {
         return formatted;
@@ -137,15 +141,18 @@ pub(crate) fn format_pandoc_table(
     format_pandoc_table_lines(table_source, &lines, columns, 0..1, options)
 }
 
-fn expand_pandoc_table_tabs<'a>(source: &'a str, offsets: TabOffsets<'_>) -> Cow<'a, str> {
+fn expand_pandoc_table_tabs<'a>(source: &'a str, offsets: TabOffsets<'_>) -> Option<Cow<'a, str>> {
     if !source.contains('\t') {
-        return Cow::Borrowed(source);
+        return Some(Cow::Borrowed(source));
     }
     // Match Pandoc's tabFilter with its default four-character tab stops.
     // It counts characters here, then splits table cells by display width.
     let mut out = String::with_capacity(source.len());
     for line in super::markdown_lines(source) {
-        let mut column = offsets.column(line.body_start);
+        let TabOrigin::Column(start) = offsets.origin(line.body_start) else {
+            return None;
+        };
+        let mut column = usize::from(start);
         let mut rest = line.body;
         while let Some((before, after)) = rest.split_once('\t') {
             out.push_str(before);
@@ -157,7 +164,7 @@ fn expand_pandoc_table_tabs<'a>(source: &'a str, offsets: TabOffsets<'_>) -> Cow
         out.push_str(rest);
         out.push_str(line.newline);
     }
-    Cow::Owned(out)
+    Some(Cow::Owned(out))
 }
 
 fn format_markdown_multiline_table(source: &str, options: FormatOptions) -> Option<String> {

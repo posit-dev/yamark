@@ -151,9 +151,8 @@ pub struct Line {
 #[derive(Debug, Clone)]
 pub struct SourceBuffer {
     text: String,
-    // Local line start and original column modulo four, only for lines
-    // with tabs in dedented Markdown.
-    pub(crate) tab_offsets: Box<[(usize, u8)]>,
+    // Local line starts, only for tabbed lines in nested Markdown.
+    pub(crate) tab_offsets: Box<[(usize, TabOrigin)]>,
     diagnostic_line_offset: usize,
     diagnostic_column_offset: usize,
     pub bom: Option<Span>,
@@ -161,10 +160,16 @@ pub struct SourceBuffer {
     pub dominant_line_ending: LineEnding,
 }
 
-/// Original starting columns for a slice of a dedented buffer.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum TabOrigin {
+    Column(u8),
+    Dynamic,
+}
+
+/// Original starting columns modulo four for a slice of a dedented buffer.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct TabOffsets<'a> {
-    lines: &'a [(usize, u8)],
+    lines: &'a [(usize, TabOrigin)],
     start: usize,
 }
 
@@ -176,18 +181,21 @@ impl TabOffsets<'_> {
         }
     }
 
-    pub(crate) fn column(self, line_start: usize) -> usize {
+    pub(crate) fn origin(self, line_start: usize) -> TabOrigin {
         self.lines
             .binary_search_by_key(&(self.start + line_start), |&(byte, _)| byte)
-            .map_or(0, |i| usize::from(self.lines[i].1))
+            .map_or(TabOrigin::Column(0), |i| self.lines[i].1)
     }
 
-    pub(crate) fn after_prefix(self, line_start: usize, prefix: &str) -> u8 {
+    pub(crate) fn after_prefix(self, line_start: usize, prefix: &str) -> TabOrigin {
+        let TabOrigin::Column(start) = self.origin(line_start) else {
+            return TabOrigin::Dynamic;
+        };
         let column = match prefix.rsplit_once('\t') {
             Some((_, tail)) => tail.chars().count(),
-            None => self.column(line_start) + prefix.chars().count(),
+            None => usize::from(start) + prefix.chars().count(),
         };
-        (column % 4) as u8
+        TabOrigin::Column((column % 4) as u8)
     }
 }
 

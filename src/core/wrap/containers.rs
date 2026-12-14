@@ -1,7 +1,6 @@
 //! Container drafts retain the logical body and prefix policy separately so
 //! wrapping and nested formatting cannot change list or quote membership.
 
-use super::TabOffsets;
 use super::plan::{Condition, Draft, FragmentInput, Prefix};
 use super::{
     MarkdownMultilineInlineScan, atx_heading_start, final_newline, markdown_block_start_line,
@@ -11,14 +10,14 @@ use super::{
 use crate::core::document::FormatOptions;
 use crate::core::lines::{TextLine, text_lines as markdown_lines};
 use crate::core::markdown_marker::markdown_list_marker;
-use crate::core::source::SourceBuffer;
+use crate::core::source::{SourceBuffer, TabOffsets, TabOrigin};
 
 // Capture the authored column before stripping each prefix. Keep the tabs
 // themselves until we know which lines belong to a formatted table.
 #[derive(Default)]
 struct ContainerBody {
     text: String,
-    tab_offsets: Vec<(usize, u8)>,
+    tab_offsets: Vec<(usize, TabOrigin)>,
 }
 
 impl ContainerBody {

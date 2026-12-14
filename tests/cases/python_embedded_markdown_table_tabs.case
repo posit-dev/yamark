@@ -7,12 +7,30 @@ text = """
   | ---- | ------- |
   | x | `a	b` |
 """
+
+# fmt: markdown
+template = f"""
+Some   text.
+
+| a | len |
+| --- | --- |
+| x | {len("a	b")} |
+"""
 -- stdout
 # fmt: markdown
 text = """
   | Name | Example |
   | --- | --- |
   | x | `a  b` |
+"""
+
+# fmt: markdown
+template = f"""
+Some text.
+
+| a | len |
+| --- | --- |
+| x | {len("a	b")} |
 """
 -- stderr
 -- status
