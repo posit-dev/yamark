@@ -70,7 +70,7 @@ their contents, with consistent padding. It can shrink excessive widths or
 expand cramped columns. Both modes preserve column alignment and multiline
 cell breaks.
 
-With `wrap=sentence` or `wrap=sentence:<n>`, `fit` puts one space on either side of each pipe-table cell. The separator row uses three dashes per column and keeps the colons that specify alignment. Git clean and smudge filters use the same compact layout.
+With `wrap=sentence` or `wrap=sentence:<n>`, `fit` puts one space on either side of each pipe-table cell. The separator row uses three dashes per column and keeps the colons that specify alignment.
 
 `preserve` retains the source widths while still formatting cell contents.
 For Pandoc tables, this keeps the borders and gaps that determine widths. For
@@ -179,9 +179,7 @@ These options apply after the front matter to the Markdown body, recursive
 regions.
 
 Yamark also reads `editor.markdown` for compatibility, but only when
-`editor_options.markdown` is absent. It does not merge the two tables. Git
-filter subcommands use their own wrapping options and do not read document
-options.
+`editor_options.markdown` is absent. It does not merge the two tables.
 
 ## Interaction rules
 
@@ -203,5 +201,3 @@ Other interactions:
   or file.
 - `editor_options.markdown` takes the place of the compatibility
   `editor.markdown` table when both are present; the tables are not merged.
-- Git filter clean and smudge commands use their own Markdown wrapping options.
-  They do not read document Markdown options.

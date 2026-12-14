@@ -205,22 +205,6 @@ do not run `yamark.nextFormatterExecutable`, apply `yamark.extraArguments`, or
 interpret embedded formatter directives. JSON-family files remain excluded
 from Format Document and format-on-save.
 
-## Git filter diffs
-
-VS Code's built-in unstaged preview compares the clean index blob with the
-smudged working-tree file. For files managed by `filter=yamark-md`, wrapping
-changes can obscure the content change.
-
-Right-click a modified tracked file under **Changes** and run
-`Yamark: Open Filtered Working Tree Diff`. The command reads the index with
-Git's checkout filters and compares that smudged baseline with the working-tree
-file. Use the normal VS Code diff under **Staged Changes**, where both HEAD and
-the index use the clean storage form.
-
-This command does not replace VS Code's default row click or gutter markers.
-VS Code does not expose those parts of its Git integration through the public
-extension API.
-
 ## Composing with native formatters
 
 Embedded target formatting and whole-document chaining have different

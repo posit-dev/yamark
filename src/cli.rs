@@ -1,9 +1,5 @@
 //! Argument parsing and stdin/path command dispatch.
 
-mod git_filter;
-
-use git_filter::GitFilterCommand;
-
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -100,34 +96,6 @@ enum Command {
         indent_width: usize,
         #[arg(long)]
         compact: bool,
-    },
-    #[command(
-        about = "Git clean/smudge filter helpers for Markdown files",
-        long_about = "\
-Git clean/smudge filter helpers for Markdown files.
-
-These commands read Markdown from stdin and write formatted Markdown to stdout
-for Git attributes filters.
-
-Configure the filter driver with:
-  yamark git-filter adopt
-  yamark git-filter join
-  yamark git-filter check
-  yamark git-filter setup
-  yamark git-filter teardown
-  git config filter.yamark-md.clean \"yamark git-filter clean --stdin-filename %f\"
-  git config filter.yamark-md.smudge \"yamark git-filter smudge --stdin-filename %f --markdown-wrap-at-column 72\"
-
-Git only runs the filter for paths matched by attributes. Put these patterns in
-.git/info/attributes for personal use or .gitattributes for a shared repo:
-  *.md filter=yamark-md
-  *.qmd filter=yamark-md
-  *.Rmd filter=yamark-md
-  *.rmd filter=yamark-md"
-    )]
-    GitFilter {
-        #[command(subcommand)]
-        command: GitFilterCommand,
     },
 }
 
@@ -265,7 +233,6 @@ where
             indent_width,
             compact,
         ),
-        Command::GitFilter { command } => git_filter::run(command),
     }
 }
 
@@ -429,7 +396,7 @@ fn run_stdin(
             return ExitCode::from(1);
         }
     };
-    // Editors and Git filters need excluded input back without decoding.
+    // Editors need excluded input back without decoding.
     if config.excludes(&path) {
         return write_stdout(&path, &input);
     }

@@ -191,7 +191,7 @@ Body text with a footnote.[^long]
 ::::
 
 By default, Yamark aligns GFM pipe tables by display width. Sentence wrapping
-and Git clean/smudge filters use [compact pipe tables](reference-options.qmd#table-widths)
+uses [compact pipe tables](reference-options.qmd#table-widths)
 so editing one row leaves the others unchanged.
 
 :::: {.showcase-before-after}

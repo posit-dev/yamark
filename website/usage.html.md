@@ -57,18 +57,59 @@ explicitly to format it. To have Yamark skip a file even when it is
 passed explicitly or from an editor, list it under
 [`exclude`](reference-config.qmd#excluded-files) in `yamark.toml`.
 
-## CI and stdin
+## Automate formatting {#automation}
 
-Use check, diff, or stdin modes for integrations:
+### Format on save
+
+In VS Code or Positron, set Yamark as the default formatter for the languages you want it to handle and enable [format on save](editors.qmd#format-on-save). You can review the changes in your usual Git diff before staging them.
+
+### Format staged files with pre-commit {#pre-commit}
+
+Create `.pre-commit-config.yaml` in the repository root. If you already use [pre-commit](https://pre-commit.com/), add the Yamark entry to your existing `repos` list.
+
+```yaml
+repos:
+  - repo: https://github.com/posit-dev/yamark
+    rev: 6d2918e593cc1657a7d6a914507e29312f562e4a
+    hooks:
+    - id: yamark-format
+```
+
+The example pins the first commit with the hook. You can also set `rev` to a Yamark release tag that includes the hook.
+
+Install pre-commit if needed, then run `pre-commit install --install-hooks` once per clone.
 
 ```sh
-yamark format --check docs/
+uv tool install pre-commit
+pre-commit install --install-hooks
+```
+
+Pre-commit builds Yamark from the pinned revision with Rust and caches the binary. On `git commit`, it sets aside unstaged changes and runs `yamark format` on the staged contents of [supported files](reference-files.qmd#files-and-regions) using your `yamark.toml`.
+
+If formatting changes a file, the commit stops. Review the edits with `git diff`, stage the changes you want, and commit again. Use `git add -p` to keep unrelated edits out of the commit.
+
+If unstaged edits conflict with formatting, pre-commit warns that it is rolling back fixes. It restores your edits and undoes the formatting. Set the unstaged edits aside, leaving the staged changes intact. Run `pre-commit run yamark-format`, review and stage the formatting, then commit before reapplying your edits.
+
+### Check formatting in CI {#ci-and-stdin}
+
+Run this from the repository root in CI so the check also covers contributors who haven't installed the hook.
+
+```sh
+yamark format --check .
+```
+
+The check leaves files unchanged and exits with status `1` if any selected file needs formatting. Use the same Yamark version and embedded formatters locally and in CI.
+
+The hook passes staged files by name, including hidden and ignored files that a directory walk skips. To check those files in CI, list them explicitly, for example `yamark format --check . .github/workflows/ci.yml`. Both the hook and the CI check respect `[format] exclude` in `yamark.toml`.
+
+## Preview changes and format stdin
+
+Use `--diff` to preview changes without writing files. It reports the same exit status as `--check`. Use `--stdin-file-path` to format standard input.
+
+```sh
 yamark format --diff docs/
 yamark format --stdin-file-path config.yaml < config.yaml
 ```
-
-`--check` and `--diff` do not write files. Both exit `1` when any
-selected file would change.
 
 Convert JSON-family input from stdin to formatted YAML on stdout:
 
@@ -93,6 +134,5 @@ For `yamark format`, use `--diagnostics` to explain preserved content. Use
 - [Reference](reference.qmd): look up supported files and syntax, formatting
   settings, `yamark.toml`, directive grammar, and command behavior.
 - [Command line](cli-help.qmd): modes, output, exit status, and generated
-  `--help` for Yamark, `format`, `to-yaml`, and the `git-filter` command group.
-- [Git Filter](git-filter.qmd): an experimental workflow that stores Markdown
-  sentence-per-line while keeping the working tree column-wrapped.
+  `--help` for Yamark, `format`, and `to-yaml`.
+- [Remove the old Git filter](git-filter.qmd) before upgrading an existing installation.

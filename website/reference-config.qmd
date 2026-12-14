@@ -57,7 +57,6 @@ Ignore files such as `.gitignore` and `.ignore` affect only directory traversal.
 | --- | --- |
 | Directory traversal or an explicit path | Counted as skipped. Yamark does not read or write the file. |
 | `--stdin-file-path` | Yamark writes stdin to stdout byte for byte without decoding it and exits with status 0. The input need not be UTF-8. |
-| Git clean and smudge filters | The content passes through byte for byte without decoding, so it need not be UTF-8. |
 
 [Editors](editors.qmd#excluded-files) format through `--stdin-file-path`, so
 Yamark leaves an excluded file unchanged during Format Document and

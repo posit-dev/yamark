@@ -171,8 +171,7 @@ pub(crate) fn format_source_for_path_with_overrides(
 ) -> Result<FormattedSource> {
     let config = load_config_for_formatted_path(path, config_path)?;
     if config.excludes(path) {
-        // Editors and Git filters use the output, so return excluded input
-        // unchanged.
+        // Editors use the output, so return excluded input unchanged.
         return Ok(FormattedSource {
             output: input,
             changed: false,
