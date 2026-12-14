@@ -1742,19 +1742,17 @@ fn grid_table_border(text: &str) -> Option<usize> {
 }
 
 fn pipe_table_delimiter(text: &str) -> bool {
-    let trimmed = trim_optional_pipe_edges(text.trim());
-    if trimmed.is_empty() {
-        return false;
-    }
-    let mut saw_dash = false;
-    for ch in trimmed.chars() {
-        match ch {
-            '-' => saw_dash = true,
-            '|' | ':' | ' ' | '\t' => {}
-            _ => return false,
-        }
-    }
-    saw_dash
+    // A line block can be followed by a thematic break or a setext
+    // underline. A pipe table needs a pipe and one dash run per column.
+    text.contains('|')
+        && trim_optional_pipe_edges(text.trim())
+            .split('|')
+            .all(|cell| {
+                let cell = cell.trim();
+                let cell = cell.strip_prefix(':').unwrap_or(cell);
+                let dashes = cell.strip_suffix(':').unwrap_or(cell);
+                !dashes.is_empty() && dashes.bytes().all(|byte| byte == b'-')
+            })
 }
 
 pub(crate) fn pipe_table_body_row(text: &str) -> bool {
