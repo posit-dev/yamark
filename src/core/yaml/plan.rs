@@ -335,9 +335,13 @@ impl<'a> YamlPlanner<'a> {
                 return templates.in_flow(sequence.value, &sequence.inner_trivia, delimiters);
             }
             // A scope=next directive can target the container itself.
-            YamlAstKind::Mapping(_) | YamlAstKind::Alias(_) => {
-                return templates.at(node.span.start(), delimiters);
+            YamlAstKind::Mapping(mapping) => {
+                return mapping
+                    .pairs
+                    .iter()
+                    .any(|pair| templates.at(pair.key.start(), delimiters));
             }
+            YamlAstKind::Alias(alias) => return templates.at(alias.value.start(), delimiters),
             YamlAstKind::Sequence(sequence) => {
                 return sequence
                     .items

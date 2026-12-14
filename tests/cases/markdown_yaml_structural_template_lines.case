@@ -25,6 +25,7 @@ data: hello
 
 ```yaml
 items: # fmt: template.delimiters "<<" ">>" scope=next
+  before: x
   << key >>: value
 tags: [one,two]
 ```
@@ -53,6 +54,7 @@ data: hello
 
 ```yaml
 items: # fmt: template.delimiters "<<" ">>" scope=next
+  before: x
   << key >>: value
 tags: [one,two]
 ```
