@@ -62,6 +62,13 @@ fn explicit_preservation_keeps_line_endings_and_eof_bytes() {
     assert_eq!(format(source), source, "mixed line endings");
     assert_eq!(format(&format(source)), source, "second pass");
 
+    let source = "> <!-- fmt: skip file -->\n>\n>| a | b |\n>| --- | --- |\n>| c | `a\tb` |";
+    assert_eq!(
+        format(source),
+        source,
+        "skipped quote without a final newline"
+    );
+
     // Ordinary EOF cleanup remains active after the last protected range.
     assert_eq!(
         format("<!-- fmt: skip -->\nKeep   prose.  \t\n\nFormat   outside.  \t"),

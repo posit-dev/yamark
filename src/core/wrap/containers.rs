@@ -5,7 +5,7 @@ use super::plan::{Condition, Draft, FragmentInput, Prefix};
 use super::{
     MarkdownMultilineInlineScan, atx_heading_start, final_newline, markdown_block_start_line,
     markdown_html_block_start, markdown_line_bodies, markdown_reference_definition_start,
-    normalize_spaces_preserving_protected_spans, setext_underline_line, strip_final_newline,
+    setext_underline_line, strip_final_newline,
 };
 use crate::core::document::FormatOptions;
 use crate::core::lines::text_lines as markdown_lines;
@@ -277,16 +277,6 @@ fn prepare_rich_markdown_blockquote(source: &str) -> Option<Draft> {
             indent = Some(line_indent);
         }
         let rest = body[indent_len..].strip_prefix('>')?;
-        // Restoring "> " on a pipe row could shift a protected tab even
-        // when the table keeps its layout. Preserve the whole quote so
-        // cleanup cannot strip hard breaks or skipped content around it.
-        if !rest.starts_with(' ')
-            && rest.contains('\t')
-            && rest.contains('|')
-            && normalize_spaces_preserving_protected_spans(rest).contains('\t')
-        {
-            return Some(Draft::verbatim_source());
-        }
         let rest = rest.strip_prefix(' ').unwrap_or(rest);
         nested.push_str(rest);
         nested.push_str(line.newline);

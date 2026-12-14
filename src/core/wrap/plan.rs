@@ -55,7 +55,7 @@ pub(crate) struct Plan {
 #[derive(Debug, Clone)]
 pub(super) enum Item {
     Text(Text),
-    VerbatimSource,
+    OriginalContainer(Box<Fragment>),
     Inline(InlinePlan),
     Unwrapped(UnwrappedPlan),
     Scoped {
@@ -104,6 +104,47 @@ pub(super) enum Prefix {
     Indent(usize),
     Quote(Box<str>),
     Footnote { indent: Box<str>, newline: Box<str> },
+}
+
+impl Prefix {
+    // List children retain their indentation. A quote can gain a space
+    // after '>', and a footnote can move its first line below the label.
+    // Either change can shift a tab in a pipe cell to a new Pandoc tab stop.
+    fn shifts_table_tab(&self, source: &str, child: &SourceBuffer, tree: &PreparedTree) -> bool {
+        if matches!(self, Self::Indent(_)) || !child.as_str().contains('\t') {
+            return false;
+        }
+        let document = tree.document();
+        let mut nodes = document.nodes.as_slice();
+        for (outer, inner) in markdown_lines(source).zip(markdown_lines(child.as_str())) {
+            let moves = match self {
+                Self::Quote(indent) => outer.body.len() == indent.len() + 1 + inner.body.len(),
+                Self::Footnote { .. } => inner.body_start == 0 && outer.body.ends_with(inner.body),
+                Self::Indent(_) => unreachable!(),
+            };
+            if !moves || !inner.body.contains('\t') {
+                continue;
+            }
+            // A skipped child stops parsing at the directive.
+            if document.skip_file {
+                return true;
+            }
+            while nodes
+                .first()
+                .is_some_and(|node| node.span.end <= inner.body_start)
+            {
+                nodes = &nodes[1..];
+            }
+            if let Some(node) = nodes.first()
+                && node.span.start <= inner.body_start
+                && matches!(node.emit, EmitPlan::MarkdownTable)
+                && normalize_spaces_preserving_protected_spans(inner.body).contains('\t')
+            {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 /// Logical container text and its execution plan have the same explicit owner.
@@ -230,18 +271,37 @@ impl Fragment {
         options: FormatOptions,
         delimiters: &[TemplateDelimiter],
     ) -> Self {
+        let tree = Self::prepare(&source, options, delimiters);
+        Self::from_tree(source, options, delimiters, tree)
+    }
+
+    fn prepare(
+        source: &SourceBuffer,
+        options: FormatOptions,
+        delimiters: &[TemplateDelimiter],
+    ) -> Option<PreparedTree> {
         let config = crate::config::Config {
             template_delimiters: delimiters.to_vec(),
             ..crate::config::Config::default()
         };
         let range = Span::new(0, source.as_str().len());
-        let body = crate::core::markdown::parse_markdown(&source, range, options, &config)
-            .ok()
-            .map(|document| {
-                let tree =
-                    PreparedTree::new(&source, document, options, DocumentEmitMode::Document);
-                FragmentBody::retain(&source, tree)
-            });
+        let document =
+            crate::core::markdown::parse_markdown(source, range, options, &config).ok()?;
+        Some(PreparedTree::new(
+            source,
+            document,
+            options,
+            DocumentEmitMode::Document,
+        ))
+    }
+
+    fn from_tree(
+        source: std::sync::Arc<SourceBuffer>,
+        options: FormatOptions,
+        delimiters: &[TemplateDelimiter],
+        tree: Option<PreparedTree>,
+    ) -> Self {
+        let body = tree.map(|tree| FragmentBody::retain(&source, tree));
         Self {
             source,
             body,
@@ -379,10 +439,17 @@ impl Plan {
         for item in &self.items {
             match item {
                 Item::Text(text) => output.text.push_str(text.get(source)),
-                Item::VerbatimSource => {
-                    let start = output.text.len();
+                Item::OriginalContainer(fragment) => {
                     output.text.push_str(source);
                     output.verbatim.push(Span::new(start, output.text.len()));
+                    // Only explicit preservation in the child suppresses
+                    // the usual final newline.
+                    if !source.ends_with(['\r', '\n']) {
+                        let child = fragment.emit_protected();
+                        if child.preserve_eof_at == child.text.len() {
+                            output.preserve_eof_at = output.text.len();
+                        }
+                    }
                 }
                 Item::Inline(inline) => inline.emit(source, output),
                 Item::Unwrapped(inline) => {
@@ -537,7 +604,6 @@ enum DraftBody {
 enum DraftItem {
     JoinNewline(Box<str>),
     Text(Text),
-    VerbatimSource,
     Inline(InlineDraft),
     Child {
         input: FragmentInput,
@@ -590,12 +656,6 @@ impl Draft {
     pub(super) fn text(source: &str, text: &str) -> Self {
         let mut draft = Self::new();
         draft.push_str(source, text);
-        draft
-    }
-
-    pub(super) fn verbatim_source() -> Self {
-        let mut draft = Self::new();
-        draft.items_mut().push(DraftItem::VerbatimSource);
         draft
     }
 
@@ -731,7 +791,6 @@ impl Draft {
                     plan.push_str(source, newline_for_join(newline, options))
                 }
                 DraftItem::Text(text) => plan.items.push(Item::Text(text.clone())),
-                DraftItem::VerbatimSource => plan.items.push(Item::VerbatimSource),
                 DraftItem::Inline(inline) => {
                     let unwrapped = matches!(
                         options.markdown_wrap,
@@ -876,8 +935,18 @@ impl Draft {
                     let buffer = match input {
                         FragmentInput::Buffer(buffer) => buffer.clone(),
                     };
+                    let tree = Fragment::prepare(&buffer, child_options, delimiters);
+                    let preserve = tree
+                        .as_ref()
+                        .is_some_and(|tree| prefix.shifts_table_tab(source, &buffer, tree));
                     let fragment =
-                        Box::new(Fragment::from_buffer(buffer, child_options, delimiters));
+                        Box::new(Fragment::from_tree(buffer, child_options, delimiters, tree));
+                    if preserve {
+                        // A footnote's label and newline precede its child.
+                        plan.items.clear();
+                        plan.items.push(Item::OriginalContainer(fragment));
+                        return Some(plan);
+                    }
                     let mut prefix = prefix.clone();
                     if let Prefix::Footnote { newline, .. } = &mut prefix {
                         *newline = newline_for_join(newline, options).into();
