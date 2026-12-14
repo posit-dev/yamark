@@ -73,4 +73,4 @@ the output they control, so you can find every place a setting is available.
 
 - [Editors](editors.qmd) covers editor commands, settings, format-on-save,
   formatter chaining, and logs.
-- [`git yamark-add`](usage.qmd#staging) formats and stages selected files.
+- [Automate formatting](usage.qmd#automation) covers the pre-commit hook and the CI check.

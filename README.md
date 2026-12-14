@@ -4,7 +4,7 @@ Yamark is a fast formatter for YAML and Markdown. It formats whole files and emb
 
 For supported embedded code, Yamark can also call Ruff, Air, Prettier, or another configured formatter.
 
-See the [documentation](https://t-kalinowski.github.io/yamark/) for examples, configuration, editor integrations, and the full syntax reference.
+See the [documentation](https://posit-dev.github.io/yamark/) for examples, configuration, editor integrations, and the full syntax reference.
 
 ## Install
 
@@ -70,9 +70,9 @@ To disable body formatting, surround the region with `<!-- fmt: off -->` and `<!
 
 Explicitly skipped Markdown retains its bytes, including trailing spaces and line endings: `<!-- fmt: skip -->` preserves the next selected node, `<!-- fmt: off -->` preserves the disabled region, and `<!-- fmt: skip file -->` preserves the enclosing Markdown document or fragment. This protection survives supported nesting in Markdown fences and divs; surrounding Markdown still formats.
 
-## Editor integrations
+## Integrations
 
-The VS Code and Positron formatter extension lives in `editors/vscode/`. See the [editor guide][editor-docs] for installation and configuration.
+The [VS Code and Positron extension](editors/vscode/) supports [format on save][editor-docs]. To format staged files when you commit, install the [`yamark-format` pre-commit hook](https://posit-dev.github.io/yamark/usage.html#pre-commit). In CI, run `yamark format --check .` from the repository root.
 
 ## Development
 
@@ -123,4 +123,4 @@ Use the pages linked from `website/reference.qmd` and the public CLI tests as be
 
 See the [release guide](https://github.com/t-kalinowski/yamark/blob/main/RELEASE.md) for the stable-version bump, checks, release notes, tag, publication verification, and post-release `+dev` bump.
 
-[editor-docs]: https://t-kalinowski.github.io/yamark/editors.html
+[editor-docs]: https://posit-dev.github.io/yamark/editors.html#format-on-save

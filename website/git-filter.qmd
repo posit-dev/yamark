@@ -32,4 +32,4 @@ Yamark has retired the experimental Git filter. If you used it, remove the drive
 
 To keep diffs focused on the sentences you edit, set `wrap = "sentence:72"` under `[format]` in `yamark.toml`. Preview the changes with `yamark format --diff docs/`, using your own document directory. The same text now appears on disk and in Git, so you can use the regular VS Code diff.
 
-Use [`git yamark-add`](usage.qmd#staging) to format and stage whole files without a Git filter.
+You can [format on save, run the pre-commit hook, or check formatting in CI](usage.qmd#automation). Stage changes with your usual Git commands or editor.

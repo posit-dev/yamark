@@ -4,6 +4,8 @@ To format the current directory in place, use `yamark format .`. Running `yamark
 
 Use `exclude` in the `[format]` table of `yamark.toml` to keep files out of Yamark formatting. Its gitignore-style patterns are relative to the config directory. Unlike `.gitignore` and `.ignore`, which affect only directory traversal, `exclude` also applies to explicit paths and `--stdin-file-path`. Excluded file paths are counted as skipped, and stdin for an excluded path passes through unchanged. This also applies to editor Format Document and format-on-save; a configured next formatter still runs.
 
-The experimental `yamark git-filter` commands and the VS Code filtered diff have been removed. If you enabled the filter, [remove the driver and attributes](https://t-kalinowski.github.io/yamark/git-filter.html) in each clone before upgrading. You can configure [`git yamark-add`](https://t-kalinowski.github.io/yamark/usage.html#staging) to format and stage whole files in one step.
+The experimental `yamark git-filter` commands and the VS Code filtered diff have been removed. If you enabled the filter, [remove the driver and attributes](https://posit-dev.github.io/yamark/git-filter.html) in each clone before upgrading.
+
+Yamark now provides a [pre-commit hook](https://posit-dev.github.io/yamark/usage.html#pre-commit) named `yamark-format`. It formats staged files when you commit. If a file changes, the commit stops so you can review and stage the edits.
 
 `[paths]` overrides now match a `--stdin-file-path` that does not exist on disk on Windows, or when the path passes through a symlinked directory. Previously these paths could fail to match the config directory.

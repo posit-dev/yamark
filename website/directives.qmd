@@ -248,7 +248,8 @@ workflow:
 - In an editor, enable format on save. The [Editors](editors.qmd) page shows
   the VS Code and Positron settings. This is the most direct way to see a
   directive take effect while editing.
-- Use [`git yamark-add`](usage.qmd#staging) to format files as you stage them.
+- Use the [pre-commit hook](usage.qmd#pre-commit) to format staged files
+  when you commit.
 - In CI, use `yamark format --check .` to check files without changing them.
 
 ## When a repository default is better
