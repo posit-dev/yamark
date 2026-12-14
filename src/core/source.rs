@@ -271,6 +271,15 @@ impl SourceBuffer {
         }
     }
 
+    /// Decoded YAML scalars have their own Markdown columns. Python still
+    /// evaluates replacement fields in the enclosing string first.
+    pub(crate) fn decoded_scalar(&self, text: String) -> Self {
+        Self {
+            in_python_f_string: self.in_python_f_string,
+            ..Self::new(text)
+        }
+    }
+
     /// Retain original diagnostic coordinates for a dedented owned source.
     /// Byte spans and line indexes continue to address this buffer locally.
     pub(crate) fn with_diagnostic_origin(mut self, line: usize, column: usize) -> Self {

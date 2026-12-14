@@ -216,9 +216,9 @@ impl FragmentBody {
 }
 
 impl Fragment {
-    pub(crate) fn plan(source: String, options: FormatOptions) -> Self {
+    pub(crate) fn plan(source: SourceBuffer, options: FormatOptions) -> Self {
         Self::from_buffer(
-            std::sync::Arc::new(SourceBuffer::new(source)),
+            std::sync::Arc::new(source),
             options,
             &crate::config::Config::default().template_delimiters,
         )

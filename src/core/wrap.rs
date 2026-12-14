@@ -16,7 +16,7 @@ use crate::core::directives::TemplateDelimiter;
 use crate::core::document::{FormatOptions, MarkdownWrap};
 use crate::core::lines::text_lines as markdown_lines;
 use crate::core::markdown_marker::{markdown_list_marker, ordered_alpha_marker};
-use crate::core::source::{SourceSpan, Span, TabOffsets};
+use crate::core::source::{SourceBuffer, SourceSpan, Span, TabOffsets};
 use containers::{footnote_definition, prepare_markdown_footnote};
 pub use containers::{
     format_markdown_blockquote, format_markdown_definition_list, format_markdown_list,
@@ -242,7 +242,7 @@ fn trim_heading_closing_hashes(source: &str) -> &str {
 }
 
 pub fn format_markdown_fragment(source: &str, options: FormatOptions) -> String {
-    Fragment::plan(source.to_owned(), options).emit()
+    Fragment::plan(SourceBuffer::new(source.to_owned()), options).emit()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

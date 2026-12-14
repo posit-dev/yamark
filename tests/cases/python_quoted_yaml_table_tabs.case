@@ -1,0 +1,22 @@
+-- args
+format --stdin-file-path input.py --wrap sentence --verify
+-- stdin
+# fmt: markdown
+text = fr"""
+---
+body: !md "| a | len |\n| --- | --- |\n| x | {len('a	b')} |\n"
+---
+"""
+-- stdout
+# fmt: markdown
+text = fr"""
+---
+body: !md |
+  | a | len |
+  | --- | --- |
+  | x | {len('a	b')} |
+---
+"""
+-- stderr
+-- status
+0
