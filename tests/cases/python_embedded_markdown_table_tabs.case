@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.py --wrap sentence --verify
+-- stdin
+# fmt: markdown
+text = """
+  | Name | Example |
+  | ---- | ------- |
+  | x | `a	b` |
+"""
+-- stdout
+# fmt: markdown
+text = """
+  | Name | Example |
+  | --- | --- |
+  | x | `a  b` |
+"""
+-- stderr
+-- status
+0

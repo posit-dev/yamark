@@ -25,11 +25,10 @@ impl ContainerBody {
     fn push(&mut self, line: TextLine<'_>, body: &str, offsets: TabOffsets<'_>) {
         if body.contains('\t') {
             let prefix = line.body.strip_suffix(body).expect("container line suffix");
-            let column = match prefix.rsplit_once('\t') {
-                Some((_, tail)) => tail.chars().count(),
-                None => offsets.column(line.body_start) + prefix.chars().count(),
-            };
-            self.tab_offsets.push((self.text.len(), (column % 4) as u8));
+            self.tab_offsets.push((
+                self.text.len(),
+                offsets.after_prefix(line.body_start, prefix),
+            ));
         }
         self.text.push_str(body);
         self.text.push_str(line.newline);

@@ -181,6 +181,14 @@ impl TabOffsets<'_> {
             .binary_search_by_key(&(self.start + line_start), |&(byte, _)| byte)
             .map_or(0, |i| usize::from(self.lines[i].1))
     }
+
+    pub(crate) fn after_prefix(self, line_start: usize, prefix: &str) -> u8 {
+        let column = match prefix.rsplit_once('\t') {
+            Some((_, tail)) => tail.chars().count(),
+            None => self.column(line_start) + prefix.chars().count(),
+        };
+        (column % 4) as u8
+    }
 }
 
 impl SourceBuffer {
