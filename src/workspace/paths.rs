@@ -14,7 +14,9 @@ use super::{
     FileChange, FileFormatResult, FormatExecutionOptions, FormatMode, IndexedOutcome,
     format_source_with_config, load_config_for_formatted_path,
 };
-use crate::config::{Config, discover_config_path, should_descend, written_absolute_path};
+use crate::config::{
+    Config, discover_config_path, should_descend, written_absolute_path, written_path_below,
+};
 use crate::core::document::{FileKind, FormatOptions};
 use crate::diagnostic::{Diagnostic, Result, YamarkError};
 
@@ -69,7 +71,7 @@ impl GlobFilter {
     fn relative_path(&self, absolute: &Path) -> PathBuf {
         let mut relative = PathBuf::new();
         for base in self.0.path().ancestors() {
-            if let Ok(rest) = absolute.strip_prefix(base) {
+            if let Some(rest) = written_path_below(absolute, base) {
                 relative.push(rest);
                 return relative;
             }

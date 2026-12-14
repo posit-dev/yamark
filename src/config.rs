@@ -169,19 +169,7 @@ impl Config {
                 &cwd
             }
         };
-        if let Ok(relative) = path.strip_prefix(base) {
-            return Some(relative);
-        }
-        // Use the outermost matching ancestor, consistent with the prefix match.
-        let ancestors = path.ancestors().skip(1).collect::<Vec<_>>();
-        ancestors
-            .into_iter()
-            .rev()
-            .find(|ancestor| fs::canonicalize(ancestor).is_ok_and(|dir| dir == base))
-            .map(|ancestor| {
-                path.strip_prefix(ancestor)
-                    .expect("an ancestor is a prefix of its path")
-            })
+        written_path_below(path, base)
     }
 
     fn relative_formatted_path(&self, path: &Path) -> PathBuf {
@@ -190,6 +178,21 @@ impl Config {
         let base = absolute_normalized_path(base);
         path.strip_prefix(&base).unwrap_or(&path).to_path_buf()
     }
+}
+
+/// Recognize aliases of the base while preserving written names below it.
+/// Use the outermost matching ancestor, consistent with the prefix match.
+pub(crate) fn written_path_below<'a>(path: &'a Path, base: &Path) -> Option<&'a Path> {
+    if let Ok(relative) = path.strip_prefix(base) {
+        return Some(relative);
+    }
+    let base = fs::canonicalize(base).ok()?;
+    let ancestors = path.ancestors().skip(1).collect::<Vec<_>>();
+    let ancestor = ancestors
+        .into_iter()
+        .rev()
+        .find(|ancestor| fs::canonicalize(ancestor).is_ok_and(|dir| dir == base))?;
+    path.strip_prefix(ancestor).ok()
 }
 
 /// Resolves an absolute `path` through its last `..` component using the

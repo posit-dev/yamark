@@ -778,6 +778,25 @@ fn glob_filter_matches_symlinks_by_name() {
     assert_eq!(fs::read_to_string(&target).unwrap(), "# Title\n");
 }
 
+#[cfg(unix)]
+#[test]
+fn glob_filter_recognizes_a_symlink_to_the_working_directory() {
+    let dir = tempdir().unwrap();
+    let real = dir.path().join("real");
+    let alias = dir.path().join("alias");
+    fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    yamark()
+        .current_dir(real)
+        .args(["format", "-g", "!/docs/*.md", "--stdin-file-path"])
+        .arg(alias.join("docs/page.md"))
+        .write_stdin("#   Title\n")
+        .assert()
+        .success()
+        .stdout("#   Title\n")
+        .stderr("");
+}
+
 #[test]
 fn path_specific_embedded_markdown_template_config_preserves_targets() {
     let dir = tempdir().unwrap();
