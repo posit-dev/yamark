@@ -2,15 +2,13 @@
 format --stdin-file-path input.yml --verify
 -- stdin
 label: ready
-  {{ render(
-    user
-  ) }}
+  {{ name
+}}
 tags: [a,b]
 -- stdout
 label: ready
-  {{ render(
-    user
-  ) }}
+  {{ name
+}}
 tags: [a,b]
 -- stderr
 -- status

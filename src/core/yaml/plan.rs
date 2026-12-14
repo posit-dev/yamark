@@ -29,6 +29,7 @@ use crate::core::yaml_model::{
     YamlAstKind, YamlAstNode, YamlDocumentAst, YamlEmitPlan, YamlNodeId, YamlRenderedKind,
     YamlScalar, YamlScalarStyle,
 };
+use std::collections::HashMap;
 
 #[derive(Clone, Copy)]
 pub(super) enum YamlPlanRefresh {
@@ -139,10 +140,11 @@ impl<'a> YamlPlanner<'a> {
         }
         let replan_all = !matches!(refresh, YamlPlanRefresh::RetainCaches);
         let node_count = self.ast.nodes.len();
+        let mut last_closers = HashMap::new();
         for index in 0..node_count {
             let id = YamlNodeId::new(index);
             // A late delimiter directive may change the decision for an earlier line.
-            if self.has_structural_template(self.ast.node(id)) {
+            if self.has_structural_template(self.ast.node(id), &mut last_closers) {
                 self.doc.yaml_has_structural_template = true;
                 return;
             }
@@ -235,7 +237,11 @@ impl<'a> YamlPlanner<'a> {
         self.ast.node_mut(id).emit = plan;
     }
 
-    fn has_structural_template(&self, node: &YamlAstNode) -> bool {
+    fn has_structural_template(
+        &self,
+        node: &YamlAstNode,
+        last_closers: &mut HashMap<String, Option<usize>>,
+    ) -> bool {
         if !self
             .template_presence
             .spans_possible_for_state(self.doc, self.config, node.state)
@@ -259,25 +265,37 @@ impl<'a> YamlPlanner<'a> {
         if span.start() == 0 && self.source.bom.is_some() {
             text = text.strip_prefix('\u{feff}').unwrap_or(text);
         }
-        let first = text.trim_start_matches([' ', '\t']);
         for delimiter in &self.doc.state(node.state).template_delimiters {
-            if let Some(rest) = first.strip_prefix(&delimiter.open) {
+            let after_opener = |line: &'a str| {
+                line.trim_start_matches([' ', '\t'])
+                    .strip_prefix(&delimiter.open)
+            };
+            let first = after_opener(text).filter(|_| {
                 let prefix = self.source.as_str()[..span.start()].trim_end_matches([' ', '\t']);
-                if (prefix.is_empty() || prefix.ends_with(['\r', '\n']))
-                    && rest.contains(&delimiter.close)
-                {
-                    return true;
+                prefix.is_empty() || prefix.ends_with(['\r', '\n'])
+            });
+            let Some(rest) = first.or_else(|| {
+                if !check_continuations {
+                    return None;
                 }
+                text.match_indices(['\r', '\n'])
+                    .find_map(|(i, _)| after_opener(&text[i + 1..]))
+            }) else {
+                continue;
+            };
+            if rest.contains(&delimiter.close) {
+                return true;
             }
-            // A plain continuation can absorb a multiline expression. Check
-            // only lines before the last closer, once per delimiter.
-            if check_continuations
-                && let Some((before, _)) = text.rsplit_once(&delimiter.close)
-                && before.split(['\r', '\n']).skip(1).any(|line| {
-                    line.trim_start_matches([' ', '\t'])
-                        .starts_with(&delimiter.open)
-                })
-            {
+            // A dedent can split one expression into several YAML nodes. Cross
+            // only line boundaries, never a key's colon or a flow separator.
+            if !self.source.slice(node.span).ends_with(['\r', '\n']) {
+                continue;
+            }
+            // Repeated unmatched openers should scan the stream only once.
+            let last = last_closers
+                .entry(delimiter.close.clone())
+                .or_insert_with(|| self.source.slice(self.doc.range).rfind(&delimiter.close));
+            if last.is_some_and(|pos| self.doc.range.start + pos >= node.span.end()) {
                 return true;
             }
         }
