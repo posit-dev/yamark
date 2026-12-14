@@ -8,6 +8,13 @@ data: hello
 ```
 
 ```yaml
+items:
+- name: one
+  {{: header }}
+  tags: [one,two]
+```
+
+```yaml
 <%= render partial: "header" %>
   tags: [one,two]
 ```
@@ -39,6 +46,13 @@ tags: [one,two]
 ```yaml
 data: hello
   {{ "\nscript: | # header" }}
+  tags: [one,two]
+```
+
+```yaml
+items:
+- name: one
+  {{: header }}
   tags: [one,two]
 ```
 

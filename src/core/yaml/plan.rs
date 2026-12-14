@@ -160,9 +160,10 @@ impl StructuralTemplates<'_> {
             if !prefix.is_empty() && !prefix.ends_with(['\r', '\n']) {
                 return false;
             }
-            // An opener that is itself a complete mapping key (e.g. `<<:`)
-            // must not pair with a closer in its value.
-            if let Some(value) = rest.trim_start_matches([' ', '\t']).strip_prefix(':')
+            // A YAML merge key must not pair with a closer in its value.
+            // Other expressions can legitimately start with a colon.
+            if delimiter.open == "<<"
+                && let Some(value) = rest.trim_start_matches([' ', '\t']).strip_prefix(':')
                 && (value.is_empty() || value.starts_with(char::is_whitespace))
             {
                 continue;
