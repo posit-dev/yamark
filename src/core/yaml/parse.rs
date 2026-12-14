@@ -158,34 +158,35 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         leading: Vec<YamlTrivia>,
         content_start: usize,
     ) -> Result<YamlNodeId> {
-        if let Some(scan) = flow_collection_block_from_value(
-            self.source,
-            self.line,
-            self.end,
-            content_start,
-            self.source.lines[self.line].text.start() + content_start,
-        ) {
+        let line = self.source.lines[self.line];
+        let start = line.text.start() + content_start;
+        if let Some(scan) =
+            flow_collection_block_from_value(self.source, self.line, self.end, content_start, start)
+        {
             match scan {
                 FlowCollectionScan::Complete(block) => {
                     return self.parse_flow_collection_block(block, leading);
                 }
                 FlowCollectionScan::Incomplete => {
-                    let line = self.source.lines[self.line];
-                    return self.parse_opaque_flow_node(
-                        Span::new(line.text.start() + content_start, line.full.end()),
-                        leading,
-                    );
+                    return self.parse_opaque_flow_node(Span::new(start, line.full.end()), leading);
                 }
             }
         }
 
-        let line = self.source.lines[self.line];
+        if let Some(block) =
+            quoted_scalar_block_from_value(self.source, self.line, self.end, content_start, start)
+        {
+            let id = self.parse_quoted_scalar_block(block)?;
+            self.ast.node_mut(id).leading_trivia = leading.into();
+            return Ok(id);
+        }
+
         let text = self.source.line_text(self.line);
         let line_value = split_line_value_comment(text, content_start, line.text.start());
         self.reject_populated_same_line_yaml_directive(line_value)?;
         self.line += 1;
         let id = self.push_scalar_line_with_comment(
-            Span::new(line.text.start() + content_start, line.full.end()),
+            Span::new(start, line.full.end()),
             line_value.value,
             line_value.trailing_comment,
             PlainScalarContinuation::None,

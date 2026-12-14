@@ -7,6 +7,9 @@ script: |-
   keep: [one,two]
 message: 'Hello
   {% name %}!'
+--- "Hello
+  {{ name }}!"
+---
 tags: [one,two]
 -- stdout
 image: "{{ name }}:{{ version }}"
@@ -15,6 +18,9 @@ script: |-
   keep: [one,two]
 message: 'Hello
   {% name %}!'
+--- "Hello
+  {{ name }}!"
+---
 tags: [one, two]
 -- stderr
 -- status
