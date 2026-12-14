@@ -2,7 +2,7 @@
 {
   "config": {},
   "files": {
-    "template/file.md": "",
+    "template/yamark.toml": "[format]\ninclude = [\"*.md\"]\n",
     "README.md": "#   Source\n"
   }
 }

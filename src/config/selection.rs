@@ -47,8 +47,7 @@ fn default_excluded_dir(dir: &Path) -> bool {
 /// siblings. Use the nearest project outside the entire excluded subtree.
 pub(crate) fn discover_format_config_path(path: &Path) -> Option<PathBuf> {
     let nearest = discover_config_path(path)?;
-    let config = written_absolute_path(&nearest);
-    let outermost = config
+    let outermost = nearest
         .ancestors()
         .skip(1)
         .filter(|dir| default_excluded_dir(dir))
