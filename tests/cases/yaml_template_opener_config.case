@@ -2,20 +2,22 @@
 {
   "config": {"core.autocrlf": "false"},
   "files": {
-    "yamark.toml": "[template]\nreplace_delimiters = [{ open = '<<', close = '>>' }]\n",
+    "yamark.toml": "[template]\nreplace_delimiters = [{ open = '<<', close = '>>' }, { open = ' [[', close = ']]' }]\n",
     "literal.yml": "body: |\n  << unfinished\ntags: [a,b]\n",
+    "spaced.yml": "body: |\n  [[ value ]]\ntags: [a,b]\n",
     "inline.yaml": "body: |\n  {{ value }}\nname: '<< value >>'\ntags: [a,b]\n"
   }
 }
 -- args
-format --verify literal.yml inline.yaml
+format --verify literal.yml spaced.yml inline.yaml
 -- stdin
 -- stdout
-2 files scanned, 1 formatted, 1 unchanged, 0 skipped, 0 failed
+3 files scanned, 1 formatted, 2 unchanged, 0 skipped, 0 failed
 -- stderr
 -- git-worktree
 {
   "literal.yml": "body: |\n  << unfinished\ntags: [a,b]\n",
+  "spaced.yml": "body: |\n  [[ value ]]\ntags: [a,b]\n",
   "inline.yaml": "body: |\n  {{ value }}\nname: '<< value >>'\ntags: [a, b]\n"
 }
 -- status

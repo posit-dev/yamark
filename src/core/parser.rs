@@ -110,14 +110,16 @@ fn parse_source_for_formatting(
 // even when the source looks like a scalar or has no matching closer.
 fn yaml_has_line_leading_template_opener(source: &SourceBuffer, config: &Config) -> bool {
     source.lines.iter().any(|line| {
-        let text = source
-            .slice(line.text)
-            .trim_start_matches('\u{feff}')
-            .trim_start();
-        config
-            .template_delimiters
-            .iter()
-            .any(|delimiter| text.starts_with(&delimiter.open))
+        let text = source.slice(line.text).trim_start_matches('\u{feff}');
+        let content = text.trim_start();
+        config.template_delimiters.iter().any(|delimiter| {
+            if delimiter.open.starts_with(char::is_whitespace) {
+                text.split_once(&delimiter.open)
+                    .is_some_and(|(prefix, _)| prefix.trim().is_empty())
+            } else {
+                content.starts_with(&delimiter.open)
+            }
+        })
     })
 }
 
