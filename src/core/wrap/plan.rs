@@ -11,7 +11,7 @@
 //! external formatter execution still belong to document emission.
 
 use super::*;
-use crate::core::document::{DocumentEmitMode, EmitPlan, PreparedTree};
+use crate::core::document::{Document, DocumentEmitMode, DocumentKind, EmitPlan, PreparedTree};
 use crate::core::emit::EmittedText;
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
 
@@ -114,8 +114,6 @@ impl Prefix {
         if matches!(self, Self::Indent(_)) || !child.as_str().contains('\t') {
             return false;
         }
-        let document = tree.document();
-        let mut nodes = document.nodes.as_slice();
         for (outer, inner) in markdown_lines(source).zip(markdown_lines(child.as_str())) {
             let moves = match self {
                 Self::Quote(indent) => outer.body.len() == indent.len() + 1 + inner.body.len(),
@@ -125,25 +123,46 @@ impl Prefix {
             if !moves || !inner.body.contains('\t') {
                 continue;
             }
-            // A skipped child stops parsing at the directive.
-            if document.skip_file {
-                return true;
-            }
-            while nodes
-                .first()
-                .is_some_and(|node| node.span.end <= inner.body_start)
-            {
-                nodes = &nodes[1..];
-            }
-            if let Some(node) = nodes.first()
-                && node.span.start <= inner.body_start
-                && matches!(node.emit, EmitPlan::MarkdownTable)
-                && normalize_spaces_preserving_protected_spans(inner.body).contains('\t')
-            {
+            if protected_table_tab(tree.document(), inner) {
                 return true;
             }
         }
         false
+    }
+}
+
+fn protected_table_tab(document: &Document, line: crate::core::lines::TextLine<'_>) -> bool {
+    // A skipped document stops parsing at the directive. Its tabs are literal.
+    if document.skip_file {
+        return true;
+    }
+    let index = document
+        .nodes
+        .partition_point(|node| node.span.end <= line.body_start);
+    let Some(node) = document
+        .nodes
+        .get(index)
+        .filter(|node| node.span.start <= line.body_start)
+    else {
+        return false;
+    };
+    match node.emit {
+        EmitPlan::MarkdownTable => {
+            normalize_spaces_preserving_protected_spans(line.body).contains('\t')
+        }
+        // Divs and Markdown fences share their parent's source offsets.
+        EmitPlan::MarkdownDiv { nested, .. }
+        | EmitPlan::MarkdownCodeFence {
+            nested: Some(nested),
+            ..
+        } => {
+            let child = &document.nested[nested];
+            child.kind == DocumentKind::Markdown
+                && child.range.start <= line.body_start
+                && line.body_start < child.range.end
+                && protected_table_tab(child, line)
+        }
+        _ => false,
     }
 }
 

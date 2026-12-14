@@ -11,9 +11,11 @@ format --stdin-file-path input.md --wrap sentence
 >Use *a	b* | c
 
 <!-- fmt: markdown -->
+>::: note
 >| Name | Example |
 >| ---- | ------- |
 >| a | `"a	b"` |
+>:::
 
 >| Name | Example |
 >| ---- | ------- |
@@ -36,9 +38,11 @@ Note.[^1]
 > Use *a	b* | c
 
 <!-- fmt: markdown -->
+>::: note
 >| Name | Example |
 >| ---- | ------- |
 >| a | `"a	b"` |
+>:::
 
 > | Name | Example |
 > | --- | --- |

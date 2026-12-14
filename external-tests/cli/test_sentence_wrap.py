@@ -85,6 +85,9 @@ def test_pipe_table_retains_code_tab_expansion(wrap: str) -> None:
         "\n"
         "> One  \n> two\n>\n"
         '>| Name | Example |\n>| ---- | ------- |\n>| a | `"a\tb"` |\n'
+        "\n>::: note\n"
+        ">| Name | Example |\n>| ---- | ------- |\n>| a | `a\tb` |\n"
+        ">:::\n"
         "\nNote.[^1]\n\n"
         '[^1]: | a | `"a\tb"` |\n    | --- | --- |\n    | c | b |\n'
     )
