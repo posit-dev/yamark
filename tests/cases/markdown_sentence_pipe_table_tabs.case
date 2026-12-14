@@ -5,17 +5,25 @@ format --stdin-file-path input.md --wrap sentence
 | ---- | ------- |
 | a    | `"a	b"` |
 
-| Name | Example |
-| ---- | ------- |
-| a	 | `"a  b"` |
+>| Name | Example |
+>| ---- | ------- |
+>| a | `"a	b"` |
+
+>| Name | Example |
+>| ---- | ------- |
+>| a	 | `"a  b"` |
 -- stdout
 | Name | Example |
 | ---- | ------- |
 | a    | `"a	b"` |
 
-| Name | Example |
-| --- | --- |
-| a | `"a  b"` |
+>| Name | Example |
+>| ---- | ------- |
+>| a | `"a	b"` |
+
+> | Name | Example |
+> | --- | --- |
+> | a | `"a  b"` |
 -- stderr
 -- status
 0

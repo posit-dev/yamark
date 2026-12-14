@@ -80,7 +80,11 @@ def test_sentence_semantics_do_not_launch_quarto_runtime(
 
 @pytest.mark.parametrize("wrap", ["sentence", "sentence:72", "72"])
 def test_pipe_table_retains_code_tab_expansion(wrap: str) -> None:
-    source = '| Name | Example |\n| ---- | ------- |\n| a   | `"a\tb"` |\n'
+    source = (
+        '| Name | Example |\n| ---- | ------- |\n| a   | `"a\tb"` |\n'
+        "\n"
+        '>| Name | Example |\n>| ---- | ------- |\n>| a | `"a\tb"` |\n'
+    )
     output = format_markdown(source, wrap)
     assert markdown_ast(output, "markdown") == markdown_ast(source, "markdown")
 

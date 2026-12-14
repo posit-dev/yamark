@@ -5,7 +5,7 @@ use super::plan::{Condition, Draft, FragmentInput, Prefix};
 use super::{
     MarkdownMultilineInlineScan, atx_heading_start, final_newline, markdown_block_start_line,
     markdown_html_block_start, markdown_line_bodies, markdown_reference_definition_start,
-    setext_underline_line, strip_final_newline,
+    normalize_spaces_preserving_protected_spans, setext_underline_line, strip_final_newline,
 };
 use crate::core::document::FormatOptions;
 use crate::core::lines::text_lines as markdown_lines;
@@ -277,6 +277,14 @@ fn prepare_rich_markdown_blockquote(source: &str) -> Option<Draft> {
             indent = Some(line_indent);
         }
         let rest = body[indent_len..].strip_prefix('>')?;
+        // Restoring "> " would shift a protected tab even if the child
+        // keeps its own layout, changing how Pandoc expands the tab.
+        if !rest.starts_with(' ')
+            && rest.contains('\t')
+            && normalize_spaces_preserving_protected_spans(rest).contains('\t')
+        {
+            return None;
+        }
         let rest = rest.strip_prefix(' ').unwrap_or(rest);
         nested.push_str(rest);
         nested.push_str(line.newline);
