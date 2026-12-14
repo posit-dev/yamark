@@ -477,7 +477,7 @@ fn parse_markdown_with_mode(
             i += 2;
             while i < end_line {
                 let candidate = source.line_text(i);
-                if !pipe_table_body_row(candidate) {
+                if !crate::core::wrap::pipe_table_body_row(candidate) {
                     break;
                 }
                 i += 1;
@@ -1754,11 +1754,6 @@ fn pipe_table_delimiter(text: &str) -> bool {
                 let dashes = cell.strip_suffix(':').unwrap_or(cell);
                 !dashes.is_empty() && dashes.bytes().all(|byte| byte == b'-')
             })
-}
-
-pub(crate) fn pipe_table_body_row(text: &str) -> bool {
-    let trimmed = text.trim();
-    !trimmed.is_empty() && trimmed.contains('|')
 }
 
 fn trim_optional_pipe_edges(mut text: &str) -> &str {

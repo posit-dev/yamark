@@ -1,0 +1,33 @@
+-- args
+format --stdin-file-path input.md --wrap none --verify
+-- stdin
+>> | A |
+>> | --- |
+>> | x |
+>> `a|b`
+
+>> | A |
+>> | --- |
+>> | x |
+>> a\|b
+
+>> | A |
+>> | --- |
+>> | x\|
+-- stdout
+> > | A |
+> > | --- |
+> > | x |
+> > `a|b`
+
+> > | A |
+> > | --- |
+> > | x |
+> > a\|b
+
+> > | A   |
+> > | --- |
+> > | x\| |
+-- stderr
+-- status
+0

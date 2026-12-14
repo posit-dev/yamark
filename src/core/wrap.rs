@@ -42,7 +42,7 @@ use syntax::{
     strikethrough_span_end,
 };
 pub use tables::{format_markdown_pandoc_table, format_markdown_table};
-pub(crate) use tables::{format_pandoc_table, format_pipe_table};
+pub(crate) use tables::{format_pandoc_table, format_pipe_table, pipe_table_body_row};
 pub(crate) use templates::ProseTemplateSpans;
 use templates::{TemplateBoundary, inline_template_at};
 use unicode_width::UnicodeWidthStr;

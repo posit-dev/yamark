@@ -384,7 +384,7 @@ fn prepare_nested_blockquote_markers(source: &str, offsets: TabOffsets<'_>) -> O
         && crate::core::markdown::pipe_table_start(header, delimiter)
         && rows
             .iter()
-            .all(|(body, _)| crate::core::markdown::pipe_table_body_row(body))
+            .all(|(body, _)| super::pipe_table_body_row(body))
     {
         let mut nested = ContainerBody::default();
         for (line, (body, _)) in markdown_lines(source).zip(pieces) {
