@@ -18,6 +18,7 @@ use crate::core::document::{Document, FormatOptions};
 use crate::core::source::{SourceBuffer, Span};
 use crate::core::yaml_model::{
     YamlAstNode, YamlEmitPlan, YamlRenderedKind, YamlScalar, YamlScalarSemantic, YamlScalarStyle,
+    YamlTriviaKind,
 };
 use crate::core::yaml_scalar;
 use crate::core::yaml_scalar::{DecodePolicy, decode_quoted_chars};
@@ -485,6 +486,13 @@ fn render_scalar_block_layout(
     body_indent: Option<usize>,
     literal_body_indent: usize,
 ) -> Option<String> {
+    // An inline block header after `---` is outside the supported YAML grammar.
+    if node.leading_trivia.last().is_some_and(|trivia| {
+        trivia.kind == YamlTriviaKind::DocumentMarker
+            && !source.slice(trivia.span).ends_with(['\r', '\n'])
+    }) {
+        return None;
+    }
     // Literal and folded layouts share the decoded value for this emission.
     let text = scalar_text_for_block_layout(source, scalar)?;
     let newline = line_ending_or_default(source, node.span, options);
