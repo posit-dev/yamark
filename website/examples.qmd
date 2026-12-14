@@ -160,8 +160,9 @@ Body text with a footnote.[^long]
 )
 ```
 
-Simple GFM pipe tables are aligned by display width. Git clean/smudge filters
-always use compact pipe-table output.
+By default, Yamark aligns GFM pipe tables by display width. Sentence wrapping
+and Git clean/smudge filters use [compact pipe tables](reference-options.qmd#table-widths)
+so editing one row leaves the others unchanged.
 
 ```{r}
 #| label: showcase-markdown-table
