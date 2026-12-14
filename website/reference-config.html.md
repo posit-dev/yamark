@@ -114,6 +114,17 @@ replace_delimiters = [
 
 Every entry must contain non-empty `open` and `close` strings.
 
+In YAML, a template expression at the start of a line, after any indentation,
+can change the structure of the rendered document. Yamark leaves the entire
+YAML stream unchanged in that case, including any other documents separated
+by `---`. In a Markdown file, this applies only to the affected YAML fence or
+front matter.
+
+An expression inside a quoted string or a literal or folded block scalar is
+part of the value, even when it starts a line. Yamark preserves that value
+and formats its neighbors. The same applies to inline values such as
+`image: "{{ repository }}:{{ tag }}"`.
+
 In Markdown paragraphs and supported prose containers, including lists and
 blockquotes, a complete single-line expression is one opaque word. Yamark
 preserves every byte inside it and wraps the surrounding prose normally. For

@@ -1,0 +1,50 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {
+    "yamark.toml": "[template]\nreplace_delimiters = [{open='<<', close='>>'}]\n"
+  }
+}
+-- args
+format --stdin-file-path input.md --verify
+-- stdin
+---
+options: [x,y]
+<< item >>
+---
+
+#   Title
+
+```yaml
+defaults: &defaults {a: b}
+items:
+  <<: *defaults
+tags: [a,b]
+```
+
+```yaml
+{{ ordinary }}
+tags: [a,b]
+```
+-- stdout
+---
+options: [x,y]
+<< item >>
+---
+
+# Title
+
+```yaml
+defaults: &defaults {a: b}
+items:
+  <<: *defaults
+tags: [a, b]
+```
+
+```yaml
+{{ ordinary }}
+tags: [a, b]
+```
+-- stderr
+-- status
+0

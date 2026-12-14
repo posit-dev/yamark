@@ -1,0 +1,17 @@
+-- args
+format --stdin-file-path input.yml --verify
+-- stdin
+label: ready
+  {{ render(
+    user
+  ) }}
+tags: [a,b]
+-- stdout
+label: ready
+  {{ render(
+    user
+  ) }}
+tags: [a,b]
+-- stderr
+-- status
+0

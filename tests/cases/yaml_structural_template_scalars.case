@@ -1,0 +1,21 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+image: "{{ name }}:{{ version }}"
+script: |-
+  {{ command }}
+  keep: [one,two]
+message: 'Hello
+  {% name %}!'
+tags: [one,two]
+-- stdout
+image: "{{ name }}:{{ version }}"
+script: |-
+  {{ command }}
+  keep: [one,two]
+message: 'Hello
+  {% name %}!'
+tags: [one, two]
+-- stderr
+-- status
+0

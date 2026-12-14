@@ -1,0 +1,35 @@
+-- args
+format --stdin-file-path input.md --verify
+-- stdin
+#   Example
+
+```yaml
+tags: [one,two]
+<< condition >>
+value: "example"
+<< done >>
+```
+
+```yaml
+tags: [one,two]
+```
+
+<!-- fmt: template.delimiters "<<" ">>" scope=file -->
+-- stdout
+# Example
+
+```yaml
+tags: [one,two]
+<< condition >>
+value: "example"
+<< done >>
+```
+
+```yaml
+tags: [one, two]
+```
+
+<!-- fmt: template.delimiters "<<" ">>" scope=file -->
+-- stderr
+-- status
+0

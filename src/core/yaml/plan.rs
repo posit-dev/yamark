@@ -27,7 +27,7 @@ use crate::core::document::{Document, FormatOptions};
 use crate::core::source::{SourceBuffer, SourceSpan};
 use crate::core::yaml_model::{
     YamlAstKind, YamlAstNode, YamlDocumentAst, YamlEmitPlan, YamlNodeId, YamlRenderedKind,
-    YamlScalar,
+    YamlScalar, YamlScalarStyle,
 };
 
 #[derive(Clone, Copy)]
@@ -141,6 +141,11 @@ impl<'a> YamlPlanner<'a> {
         let node_count = self.ast.nodes.len();
         for index in 0..node_count {
             let id = YamlNodeId::new(index);
+            // A late delimiter directive may change the decision for an earlier line.
+            if self.has_structural_template(self.ast.node(id)) {
+                self.doc.yaml_has_structural_template = true;
+                return;
+            }
             let needs_plan = replan_all || self.ast.node(id).must_preserve_source.is_none();
             if needs_plan {
                 self.plan_yaml_node_emit(id);
@@ -228,6 +233,54 @@ impl<'a> YamlPlanner<'a> {
                 | YamlEmitPlan::NestedMarkdownBlockScalar { .. }
         );
         self.ast.node_mut(id).emit = plan;
+    }
+
+    fn has_structural_template(&self, node: &YamlAstNode) -> bool {
+        if !self
+            .template_presence
+            .spans_possible_for_state(self.doc, self.config, node.state)
+        {
+            return false;
+        }
+        // Quotes and block headers make the following lines scalar content.
+        // Inspect collection children individually to avoid rescanning subtrees.
+        let check_continuations = match &node.kind {
+            YamlAstKind::Scalar(scalar) if scalar.style != YamlScalarStyle::Plain => return false,
+            YamlAstKind::Scalar(_) | YamlAstKind::Opaque(_) => true,
+            YamlAstKind::FlowMapping(_) | YamlAstKind::FlowSequence(_) => false,
+            YamlAstKind::Mapping(_)
+            | YamlAstKind::Sequence(_)
+            | YamlAstKind::Empty
+            | YamlAstKind::Alias(_) => return false,
+        };
+        let mut text = self.source.slice(node.span);
+        if node.span.start() == 0 && self.source.bom.is_some() {
+            text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        }
+        let first = text.trim_start_matches([' ', '\t']);
+        for delimiter in &self.doc.state(node.state).template_delimiters {
+            if let Some(rest) = first.strip_prefix(&delimiter.open) {
+                let prefix =
+                    self.source.as_str()[..node.span.start()].trim_end_matches([' ', '\t']);
+                if (prefix.is_empty() || prefix.ends_with(['\r', '\n']))
+                    && rest.contains(&delimiter.close)
+                {
+                    return true;
+                }
+            }
+            // A plain continuation can absorb a multiline expression. Check
+            // only lines before the last closer, once per delimiter.
+            if check_continuations
+                && let Some((before, _)) = text.rsplit_once(&delimiter.close)
+                && before.split(['\r', '\n']).skip(1).any(|line| {
+                    line.trim_start_matches([' ', '\t'])
+                        .starts_with(&delimiter.open)
+                })
+            {
+                return true;
+            }
+        }
+        false
     }
 
     fn yaml_node_should_preserve_uncached(&self, node: &YamlAstNode) -> bool {

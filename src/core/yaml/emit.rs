@@ -54,7 +54,11 @@ pub(crate) fn emit_planned_yaml_document_with_stats(
     options: FormatOptions,
     plugins: &PluginRegistry,
 ) -> Result<(String, YamlEmissionStats)> {
-    let Some(ast) = document.yaml.as_ref() else {
+    let Some(ast) = document
+        .yaml
+        .as_ref()
+        .filter(|_| !document.yaml_has_structural_template)
+    else {
         return Ok((
             source.slice(document.range).to_owned(),
             YamlEmissionStats::default(),
