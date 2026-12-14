@@ -449,7 +449,7 @@ fn normalize_quoted_string_scalar(
     } else {
         Cow::Owned(decode_quoted_scalar(raw)?)
     };
-    if plain_string_safe(&decoded, flow_context) {
+    if can_emit_plain_string(&decoded, scalar.style, flow_context) {
         Some(decoded.into_owned())
     } else {
         Some(quote_yaml_string(&decoded, scalar.style))
@@ -566,7 +566,7 @@ fn render_decoded_literal_scalar(
         return None;
     }
     if !decoded.contains('\n')
-        && (plain_string_safe(decoded, false)
+        && (can_emit_plain_string(decoded, scalar.style, false)
             || !decoded.contains('\'')
             || !decoded.contains(['"', '\\']))
     {
@@ -1007,7 +1007,7 @@ fn emit_simple_quoted_string_scalar_into(
         return None;
     }
     let decoded = simple_quoted_scalar_inner(raw)?;
-    if !plain_string_safe(decoded, flow_context) {
+    if !can_emit_plain_string(decoded, scalar.style, flow_context) {
         return None;
     }
     out.push_str(decoded);
@@ -1072,7 +1072,7 @@ fn normalize_core_scalar(
             Some(render_explicit_core_scalar(source, scalar, &decoded))
         }
         Some("!!str") => {
-            let value = if plain_string_safe(&decoded, flow_context) {
+            let value = if can_emit_plain_string(&decoded, scalar.style, flow_context) {
                 decoded
             } else {
                 quote_yaml_single_for_flow(&decoded)?
@@ -1156,7 +1156,7 @@ fn normalize_core_scalar_width(
             explicit_core_scalar_width(source, scalar, metadata, content.chars().count()),
         ),
         Some("!!str") => {
-            let value_width = if plain_string_safe(content, flow_context) {
+            let value_width = if can_emit_plain_string(content, scalar.style, flow_context) {
                 content.chars().count()
             } else {
                 quote_yaml_single_for_flow_width(content)
@@ -1191,7 +1191,9 @@ fn normalize_explicit_core_scalar_width(
         Some("!!float") if scalar_semantic(decoded) == YamlScalarSemantic::Float => {
             decoded.chars().count()
         }
-        Some("!!str") if plain_string_safe(decoded, flow_context) => decoded.chars().count(),
+        Some("!!str") if can_emit_plain_string(decoded, scalar.style, flow_context) => {
+            decoded.chars().count()
+        }
         Some("!!str") => quote_yaml_single_for_flow_width(decoded),
         Some(_) | None => return None,
     };
@@ -1336,11 +1338,13 @@ fn normalize_quoted_string_scalar_width(
         return None;
     }
     if let Some(decoded) = simple_quoted_scalar_inner(raw) {
-        return Some(if plain_string_safe(decoded, flow_context) {
-            decoded.chars().count()
-        } else {
-            quote_yaml_string_width(decoded, scalar.style)
-        });
+        return Some(
+            if can_emit_plain_string(decoded, scalar.style, flow_context) {
+                decoded.chars().count()
+            } else {
+                quote_yaml_string_width(decoded, scalar.style)
+            },
+        );
     }
     if let Some(state) = decoded_quoted_string_width_state(raw, flow_context)
         && let Some(width) = state.normalized_string_width(scalar.style)
@@ -1379,7 +1383,11 @@ pub(super) fn scalar_property_prefix(
         .join(" ")
 }
 
-fn plain_string_safe(value: &str, flow_context: bool) -> bool {
+fn can_emit_plain_string(value: &str, style: YamlScalarStyle, flow_context: bool) -> bool {
+    // Keep authored quotes for YAML 1.1 readers without changing YAML 1.2 resolution.
+    if style != YamlScalarStyle::Plain && yaml_1_1_only_bool(value.as_bytes()) {
+        return false;
+    }
     scalar_semantic(value) == YamlScalarSemantic::String
         && if flow_context {
             flow_plain_scalar_safe(value)
@@ -1562,6 +1570,16 @@ fn yaml_bool_bytes(value: &[u8]) -> bool {
     matches!(
         value,
         b"true" | b"True" | b"TRUE" | b"false" | b"False" | b"FALSE"
+    )
+}
+
+fn yaml_1_1_only_bool(value: &[u8]) -> bool {
+    matches!(
+        value,
+        b"y" | b"Y" | b"yes" | b"Yes" | b"YES" | b"on" | b"On" | b"ON"
+    ) || matches!(
+        value,
+        b"n" | b"N" | b"no" | b"No" | b"NO" | b"off" | b"Off" | b"OFF"
     )
 }
 
@@ -1755,11 +1773,9 @@ impl DecodedStringWidthState {
             || matches!(self.first, Some(ch) if ch.is_whitespace())
             || matches!(self.last, Some(ch) if ch.is_whitespace())
             || self.last == Some(':')
-            || self.non_string_core_semantic().is_some()
-    }
-
-    fn non_string_core_semantic(&self) -> Option<YamlScalarSemantic> {
-        non_string_core_semantic_bytes(self.core_value()?)
+            || self.core_value().is_some_and(|value| {
+                non_string_core_semantic_bytes(value).is_some() || yaml_1_1_only_bool(value)
+            })
     }
 
     fn core_value(&self) -> Option<&[u8]> {
@@ -1784,9 +1800,8 @@ impl DecodedStringWidthState {
     }
 }
 
-// Include every character accepted by the null/bool/int/float recognizers,
-// including radix prefixes and hexadecimal digits. Otherwise an escaped
-// numeric-looking string can be assigned a width that omits its quotes.
+// Include every character accepted by the core types and YAML 1.1 booleans
+// so escaped strings count any required quotes towards the line width.
 fn yaml_core_non_string_semantic_char(ch: char) -> bool {
     ch.is_ascii_hexdigit()
         || matches!(
@@ -1813,6 +1828,8 @@ fn yaml_core_non_string_semantic_char(ch: char) -> bool {
                 | 'U'
                 | 'x'
                 | 'X'
+                | 'y'
+                | 'Y'
         )
 }
 
