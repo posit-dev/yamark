@@ -9,7 +9,7 @@ Yamark has retired the experimental Git filter. If you used it, remove the drive
 
 ## Remove the driver
 
-1. Save any uncommitted edits first. Check where Git registered the driver and where this clone keeps its local attributes.
+1. Commit your edits or back them up outside the repository first. Check where Git registered the driver and where this clone keeps its local attributes.
 
    ```sh
    git config --show-origin --get-regexp '^filter\.yamark-md\.'
@@ -26,10 +26,20 @@ Yamark has retired the experimental Git filter. If you used it, remove the drive
 
 3. Remove the `filter=yamark-md` attribute from the local attributes file and any tracked `.gitattributes` files. Keep unrelated attributes on the same lines. Commit shared changes once for the repository.
 
-4. Review `git diff` and `git diff --cached`. A working file may still use column wrapping while the index stores one sentence per line. Review those differences before staging anything.
-
 ## Choose a single layout
 
-To keep diffs focused on the sentences you edit, set `wrap = "sentence:72"` under `[format]` in `yamark.toml`. Preview the changes with `yamark format --diff docs/`, using your own document directory. The same text now appears on disk and in Git, so you can use the regular VS Code diff.
+A file can still be column-wrapped on disk while Git stores one sentence per line. Git caches file metadata, so `git diff` and ordinary `git add` can miss this difference after you remove the filter.
+
+Choose the wrapping you want to keep in `yamark.toml`. For example, set `wrap = "sentence:72"` under `[format]` to keep diffs focused on the sentences you edit. Preview the result with `yamark format --diff docs/guide.md`, substituting a previously filtered file.
+
+Once you're happy with the layout, format the file and have Git read it again. `--renormalize` stages the entire file, so set aside any unrelated edits first.
+
+```sh
+yamark format docs/guide.md
+git add --renormalize -- docs/guide.md
+git diff --cached -- docs/guide.md
+```
+
+Repeat for the other previously filtered files. Review the staged changes before committing.
 
 You can [format on save, run the pre-commit hook, or check formatting in CI](usage.qmd#automation). Stage changes with your usual Git commands or editor.

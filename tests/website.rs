@@ -1561,6 +1561,7 @@ fn website_documents_editor_and_pre_commit_integrations() {
     for page in [git_filter, rendered_git_filter] {
         assert!(page.contains("git config --local --remove-section filter.yamark-md"));
         assert!(page.contains("filter=yamark-md"));
+        assert!(page.contains("git add --renormalize -- docs/guide.md"));
     }
 }
 
