@@ -5,9 +5,9 @@ format --stdin-file-path input.md --wrap sentence --verify
 | --- | --- |
 | a    | `"a	b"` |
 
-> | Name | Example |
-> | ---- | ------- |
-> | a    | `"a	b"` |
+>| Name | Example |
+>| ---- | ------- |
+>| a    | `"a	b"` |
 >
 > Outside `a	b`.
 
@@ -32,7 +32,7 @@ format --stdin-file-path input.md --wrap sentence --verify
 
 > | Name | Example |
 > | --- | --- |
-> | a | `"a  b"` |
+> | a | `"a   b"` |
 >
 > Outside `a	b`.
 

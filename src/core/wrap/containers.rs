@@ -311,13 +311,10 @@ fn prepare_rich_markdown_blockquote(source: &str, offsets: TabOffsets<'_>) -> Op
     }
 
     let indent = indent.unwrap_or("");
-    let quote_prefix_width = indent.chars().count() + "> ".chars().count();
+    let prefix = format!("{indent}> ");
     let mut out = Draft::new();
-    out.child(
-        nested.finish(offsets),
-        Prefix::Quote(indent.into()),
-        quote_prefix_width,
-    );
+    let width = prefix.len();
+    out.child(nested.finish(offsets), Prefix::Quote(prefix.into()), width);
     Some(out)
 }
 
@@ -394,12 +391,8 @@ fn prepare_nested_blockquote_markers(source: &str, offsets: TabOffsets<'_>) -> O
             nested.push(line, body, offsets);
         }
         let mut out = Draft::new();
-        let outer = prefix.strip_suffix("> ").expect("nested quote prefix");
-        out.child(
-            nested.finish(offsets),
-            Prefix::Quote(outer.into()),
-            prefix.len(),
-        );
+        let width = prefix.len();
+        out.child(nested.finish(offsets), Prefix::Quote(prefix.into()), width);
         return Some(out);
     }
     Some(prepare_prefixed_markdown_lines(

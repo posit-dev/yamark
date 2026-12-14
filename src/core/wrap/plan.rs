@@ -397,6 +397,18 @@ impl Plan {
                 Item::Scoped { text, plan } => plan.emit_into(text.get(source), output),
                 Item::Child { fragment, prefix } => {
                     let text = fragment.emit_protected();
+                    if let Prefix::Quote(marker) = prefix
+                        && quote_would_shift_tabs(
+                            source,
+                            fragment.source.as_str(),
+                            marker,
+                            &text.text,
+                        )
+                    {
+                        let span = Span::new(0, source.len());
+                        output.push_slice(source, &[span], span);
+                        continue;
+                    }
                     for line in markdown_lines(&text.text) {
                         match prefix {
                             Prefix::Indent(indent) => {
@@ -404,11 +416,11 @@ impl Plan {
                                     output.text.extend(std::iter::repeat_n(' ', *indent));
                                 }
                             }
-                            Prefix::Quote(indent) => {
-                                output.text.push_str(indent);
-                                output.text.push('>');
-                                if !line.body.is_empty() {
-                                    output.text.push(' ');
+                            Prefix::Quote(marker) => {
+                                if line.body.is_empty() {
+                                    output.text.push_str(marker.trim_end());
+                                } else {
+                                    output.text.push_str(marker);
                                 }
                             }
                             Prefix::Footnote { indent, .. } => {
@@ -446,6 +458,20 @@ impl Plan {
             });
         }
     }
+}
+
+// A skipped pipe table may retain tabs. Reflow can change line numbers, so
+// match surviving rows by content before replacing their quote markers.
+fn quote_would_shift_tabs(source: &str, body: &str, marker: &str, rendered: &str) -> bool {
+    if !rendered.contains('\t') {
+        return false;
+    }
+    let retained = markdown_line_bodies(rendered)
+        .filter(|line| line.contains('\t') && line.contains('|'))
+        .collect::<std::collections::HashSet<_>>();
+    markdown_line_bodies(source)
+        .zip(markdown_line_bodies(body))
+        .any(|(quoted, original)| !quoted.starts_with(marker) && retained.contains(original))
 }
 
 // Prefix restoration is an output-coordinate operation, not inline recognition.

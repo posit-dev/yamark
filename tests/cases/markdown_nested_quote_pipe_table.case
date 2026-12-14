@@ -5,6 +5,17 @@ format --stdin-file-path input.md --wrap sentence:72
 >>| --- | --- |
 >>| x | `a	b` |
 
+>>| a | b |
+>>| --- | --- |
+>>| x | `a	b` |
+>>| {{name}} | y |
+
+>| a | b |
+>| --- | --- |
+>| x | `{r} nchar("a	b")` |
+>
+> First sentence. Second sentence.
+
 >> <!-- fmt: skip file -->
 >>
 >> | A | B |
@@ -14,6 +25,17 @@ format --stdin-file-path input.md --wrap sentence:72
 > > | A | B |
 > > | --- | --- |
 > > | x | `a  b` |
+
+>>| a | b |
+>>| --- | --- |
+>>| x | `a	b` |
+>>| {{name}} | y |
+
+>| a | b |
+>| --- | --- |
+>| x | `{r} nchar("a	b")` |
+>
+> First sentence. Second sentence.
 
 >> <!-- fmt: skip file -->
 >>
