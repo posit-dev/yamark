@@ -3,6 +3,7 @@
 mod diff;
 mod paths;
 
+pub(crate) use paths::GlobFilter;
 use paths::{format_single_explicit_file, format_streaming_candidates};
 
 use std::fs;
@@ -270,27 +271,29 @@ pub fn format_paths_with_trace(
     config_path: Option<PathBuf>,
     collect_trace: bool,
 ) -> Result<FormatRun> {
-    format_paths_with_trace_and_overrides(
+    format_paths_with_options(
         paths,
         options,
         mode,
-        config_path,
+        config_path.as_deref(),
         FormatExecutionOptions {
             collect_trace,
             ..FormatExecutionOptions::default()
         },
+        &GlobFilter::default(),
     )
 }
 
-pub(crate) fn format_paths_with_trace_and_overrides(
+pub(crate) fn format_paths_with_options(
     paths: Vec<PathBuf>,
     options: FormatOptions,
     mode: FormatMode,
-    config_path: Option<PathBuf>,
+    config_path: Option<&Path>,
     execution: FormatExecutionOptions,
+    globs: &GlobFilter,
 ) -> Result<FormatRun> {
     if let Some(result) =
-        format_single_explicit_file(&paths, options, mode, config_path.as_deref(), execution)
+        format_single_explicit_file(&paths, options, mode, config_path, execution, globs)
     {
         let outcome = result?;
         let mut run = FormatRun::default();
@@ -301,7 +304,7 @@ pub(crate) fn format_paths_with_trace_and_overrides(
     }
 
     let (mut outcomes, scanned) =
-        format_streaming_candidates(paths, options, mode, config_path.as_deref(), execution)?;
+        format_streaming_candidates(paths, options, mode, config_path, execution, globs)?;
     outcomes.sort_by_key(|outcome| outcome.index);
 
     let mut run = FormatRun::default();

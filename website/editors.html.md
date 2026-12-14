@@ -127,11 +127,7 @@ them in `yamark.toml`:
 exclude = ["slides/", "NEWS.md"]
 ```
 
-Patterns use gitignore syntax and are relative to the directory containing
-`yamark.toml`. Yamark returns an excluded file unchanged; a configured next
-formatter still runs. `Yamark: Format Selection as Markdown` uses the virtual
-path `<file>.md`, so it skips the selection only if a pattern matches that path.
-See [Excluded files](reference-config.qmd#excluded-files) for the pattern rules.
+Yamark also respects `include` and the [default exclusions](reference-config.qmd#excluded-files). It returns an excluded file unchanged. A configured next formatter still runs. `Yamark: Format Selection as Markdown` applies the same rules to the virtual path `<file>.md`.
 
 ## Format on save
 

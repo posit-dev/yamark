@@ -1,0 +1,26 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    ".gitignore": "authored.md\n",
+    "authored.md": "#   Authored\n",
+    "_site/output.md": "#   Site\n",
+    "docs/pkgdown.yml": "",
+    "docs/index.html": "",
+    "docs/reference/index.md": "#   API\n"
+  }
+}
+-- args
+format -g *.md _site/output.md docs/reference/index.md authored.md
+-- stdin
+-- stdout
+3 files scanned, 1 formatted, 0 unchanged, 2 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "authored.md": "# Authored\n",
+  "_site/output.md": "#   Site\n",
+  "docs/reference/index.md": "#   API\n"
+}
+-- status
+0

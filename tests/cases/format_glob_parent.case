@@ -1,0 +1,18 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "template/file.md": "",
+    "README.md": "#   Source\n"
+  }
+}
+-- args
+format -g !template/ template/../README.md
+-- stdin
+-- stdout
+1 files scanned, 1 formatted, 0 unchanged, 0 skipped, 0 failed
+-- stderr
+-- git-worktree
+{"README.md": "# Source\n"}
+-- status
+0

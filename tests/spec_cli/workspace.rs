@@ -760,6 +760,25 @@ fn excluded_symlink_does_not_hide_its_target() {
 }
 
 #[test]
+fn glob_filter_matches_symlinks_by_name() {
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("source.md");
+    fs::write(&target, "#   Title\n").unwrap();
+    if !make_symlink(&target, &dir.path().join("alias.Rmd")) {
+        return;
+    }
+
+    yamark()
+        .current_dir(dir.path())
+        .args(["format", "--glob", "*.md", "alias.Rmd", "source.md"])
+        .assert()
+        .success()
+        .stdout("2 files scanned, 1 formatted, 0 unchanged, 1 skipped, 0 failed\n")
+        .stderr("");
+    assert_eq!(fs::read_to_string(&target).unwrap(), "# Title\n");
+}
+
+#[test]
 fn path_specific_embedded_markdown_template_config_preserves_targets() {
     let dir = tempdir().unwrap();
     let docs = dir.path().join("docs");

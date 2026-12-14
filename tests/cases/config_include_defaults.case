@@ -1,0 +1,30 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "[format]\ninclude = [\"**/*\", \"_site/README.md\"]\nexclude = [\"template/\"]\n",
+    "source.qmd": "#   Source\n",
+    "data.yaml": "a:    1\n",
+    "_site/README.md": "#   Readme\n",
+    "_site/index.md": "#   Generated\n",
+    "template/README.md": "#   Template\n",
+    "_freeze/run.md": "#   Cached\n"
+  }
+}
+-- args
+format .
+-- stdin
+-- stdout
+6 files scanned, 3 formatted, 0 unchanged, 3 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "source.qmd": "# Source\n",
+  "data.yaml": "a: 1\n",
+  "_site/README.md": "# Readme\n",
+  "_site/index.md": "#   Generated\n",
+  "template/README.md": "#   Template\n",
+  "_freeze/run.md": "#   Cached\n"
+}
+-- status
+0

@@ -3,19 +3,76 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread;
 
 use ignore::WalkBuilder;
+use ignore::overrides::{Override, OverrideBuilder};
 
 use super::diff::simple_diff;
 use super::{
     FileChange, FileFormatResult, FormatExecutionOptions, FormatMode, IndexedOutcome,
     format_source_with_config, load_config_for_formatted_path,
 };
-use crate::config::{Config, discover_config_path};
+use crate::config::{Config, discover_config_path, should_descend, written_absolute_path};
 use crate::core::document::{FileKind, FormatOptions};
 use crate::diagnostic::{Diagnostic, Result, YamarkError};
+
+/// Command-line globs narrow the files selected by the walker. Installing
+/// overrides on WalkBuilder itself would also revive ignored files.
+#[derive(Clone)]
+pub(crate) struct GlobFilter(Override);
+
+impl Default for GlobFilter {
+    fn default() -> Self {
+        Self(Override::empty())
+    }
+}
+
+impl GlobFilter {
+    pub(crate) fn new(patterns: &[String]) -> std::result::Result<Self, ignore::Error> {
+        if patterns.is_empty() {
+            return Ok(Self::default());
+        }
+        let mut builder = OverrideBuilder::new(std::env::current_dir().map_err(ignore::Error::Io)?);
+        for pattern in patterns {
+            // The ignore parser discards blank lines and comments. A discarded
+            // filter could turn a targeted write into a whole-project write.
+            if pattern.trim().is_empty() || pattern.starts_with('#') {
+                return Err(ignore::Error::Glob {
+                    glob: Some(pattern.clone()),
+                    err: if pattern.starts_with('#') {
+                        "escape the leading # as \\#".into()
+                    } else {
+                        "expected a nonempty glob".into()
+                    },
+                });
+            }
+            builder.add(pattern)?;
+        }
+        Ok(Self(builder.build()?))
+    }
+
+    pub(crate) fn matches(&self, path: &Path) -> bool {
+        if self.0.is_empty() {
+            return true;
+        }
+        let path = written_absolute_path(path);
+        !self.0.matched(&path, false).is_ignore()
+            && path
+                .parent()
+                .is_none_or(|parent| self.allows_directory(parent))
+    }
+
+    // Explicit paths and walk roots bypass the walker's directory filter.
+    fn allows_directory(&self, path: &Path) -> bool {
+        path.strip_prefix(self.0.path())
+            .unwrap_or(path)
+            .ancestors()
+            .filter(|dir| dir.file_name().is_some())
+            .all(|dir| !self.0.matched(dir, true).is_ignore())
+    }
+}
 
 #[derive(Debug, Clone)]
 struct FormatCandidate {
@@ -26,14 +83,26 @@ struct FormatCandidate {
 }
 
 impl FormatCandidate {
-    fn new(path: PathBuf, kind: FileKind, config: Option<Config>) -> Self {
-        let excluded = config.as_ref().is_some_and(|config| config.excludes(&path));
-        Self {
+    fn new(
+        path: PathBuf,
+        globs: &GlobFilter,
+        load_config: impl FnOnce(&Path) -> Result<Config>,
+    ) -> Result<Self> {
+        let kind = FileKind::for_path(&path);
+        let mut excluded = !globs.matches(&path);
+        let config = if kind.is_supported() && !excluded {
+            let config = load_config(&path)?;
+            excluded = config.excludes(&path);
+            Some(config)
+        } else {
+            None
+        };
+        Ok(Self {
             path,
             kind,
             config,
             excluded,
-        }
+        })
     }
 }
 
@@ -75,6 +144,7 @@ pub(super) fn format_single_explicit_file(
     mode: FormatMode,
     config_path: Option<&Path>,
     execution: FormatExecutionOptions,
+    globs: &GlobFilter,
 ) -> Option<Result<IndexedOutcome>> {
     let [path] = paths else {
         return None;
@@ -112,17 +182,10 @@ pub(super) fn format_single_explicit_file(
         )));
     }
 
-    let kind = FileKind::for_path(path);
-    let result = (|| {
-        let config = if kind.is_supported() {
-            Some(load_config_for_formatted_path(path, config_path)?)
-        } else {
-            None
-        };
-        let candidate = FormatCandidate::new(path.clone(), kind, config);
-        Ok(format_candidate(0, &candidate, options, mode, execution))
-    })();
-    Some(result)
+    let candidate = FormatCandidate::new(path.clone(), globs, |path| {
+        load_config_for_formatted_path(path, config_path)
+    });
+    Some(candidate.map(|candidate| format_candidate(0, &candidate, options, mode, execution)))
 }
 
 pub(super) fn format_streaming_candidates(
@@ -131,6 +194,7 @@ pub(super) fn format_streaming_candidates(
     mode: FormatMode,
     config_path: Option<&Path>,
     execution: FormatExecutionOptions,
+    globs: &GlobFilter,
 ) -> Result<(Vec<IndexedOutcome>, usize)> {
     let worker_count = format_worker_count_for_roots(&paths);
     let queue_capacity = worker_count.saturating_mul(2).max(1);
@@ -164,7 +228,7 @@ pub(super) fn format_streaming_candidates(
         }
         drop(outcome_sender);
 
-        stream_result = match CandidateProducer::new(config_path, job_sender) {
+        stream_result = match CandidateProducer::new(config_path, job_sender, globs) {
             Ok(mut producer) => match producer.stream(paths) {
                 Ok(()) => Ok(producer.scanned()),
                 Err(err) => Err(err),
@@ -177,18 +241,24 @@ pub(super) fn format_streaming_candidates(
     Ok((outcome_receiver.into_iter().collect(), scanned))
 }
 
-struct CandidateProducer {
+struct CandidateProducer<'a> {
     explicit_config: Option<Config>,
+    globs: &'a GlobFilter,
     config_cache: BTreeMap<PathBuf, Config>,
     seen: BTreeSet<(bool, PathBuf)>,
     sender: mpsc::SyncSender<FormatJob>,
     next_index: usize,
 }
 
-impl CandidateProducer {
-    fn new(explicit: Option<&Path>, sender: mpsc::SyncSender<FormatJob>) -> Result<Self> {
+impl<'a> CandidateProducer<'a> {
+    fn new(
+        explicit: Option<&Path>,
+        sender: mpsc::SyncSender<FormatJob>,
+        globs: &'a GlobFilter,
+    ) -> Result<Self> {
         Ok(Self {
             explicit_config: explicit.map(Config::from_path).transpose()?,
+            globs,
             config_cache: BTreeMap::new(),
             seen: BTreeSet::new(),
             sender,
@@ -235,27 +305,56 @@ impl CandidateProducer {
     }
 
     fn stream_directory(&mut self, root: &Path) -> Result<()> {
+        let absolute = written_absolute_path(root);
+        if !self.globs.allows_directory(&absolute) {
+            return Ok(());
+        }
+        // WalkBuilder doesn't call filter_entry for the root.
+        for dir in absolute.ancestors() {
+            if !should_descend(dir, self.explicit_config.as_ref())? {
+                return Ok(());
+            }
+        }
         let mut builder = WalkBuilder::new(root);
-        builder.follow_links(false);
+        builder.follow_links(false).hidden(false);
+        let globs = self.globs.clone();
+        let explicit = self.explicit_config.clone();
+        // The walker's predicate cannot return a configuration error.
+        let failure = Arc::new(OnceLock::new());
+        let error = Arc::clone(&failure);
+        builder.filter_entry(move |entry| {
+            if !entry.file_type().is_some_and(|ty| ty.is_dir()) {
+                return true;
+            }
+            (globs.0.is_empty()
+                || !globs
+                    .0
+                    .matched(written_absolute_path(entry.path()), true)
+                    .is_ignore())
+                && should_descend(entry.path(), explicit.as_ref()).unwrap_or_else(|err| {
+                    error.get_or_init(|| err.diagnostic);
+                    false
+                })
+        });
         builder.sort_by_file_name(|left, right| left.cmp(right));
         for entry in builder.build() {
+            if failure.get().is_some() {
+                break;
+            }
             let entry = entry
                 .map_err(|err| YamarkError::new(format!("failed to walk directory: {err}")))?;
             if entry.file_type().is_some_and(|ty| ty.is_file()) {
                 self.push_candidate(entry.path().to_path_buf())?;
             }
         }
+        if let Some(diagnostic) = failure.get() {
+            return Err(diagnostic.clone().into());
+        }
         Ok(())
     }
 
     fn push_candidate(&mut self, path: PathBuf) -> Result<()> {
-        let kind = FileKind::for_path(&path);
-        let config = if kind.is_supported() {
-            Some(self.config_for_path(&path)?)
-        } else {
-            None
-        };
-        let candidate = FormatCandidate::new(path, kind, config);
+        let candidate = FormatCandidate::new(path, self.globs, |path| self.config_for_path(path))?;
         // An exclusion matches a symlink by its own name, so an excluded
         // symlink must not hide its target from the same run.
         let canonical =

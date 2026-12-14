@@ -1,0 +1,173 @@
+//! File selection is shared by directory walks, explicit paths and editor stdin.
+
+use std::path::{Path, PathBuf};
+
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+
+use super::{Config, discover_config_path, written_absolute_path};
+use crate::diagnostic::{Result, YamarkError};
+
+fn vcs_dir(dir: &Path) -> bool {
+    matches!(
+        dir.file_name().and_then(|s| s.to_str()),
+        Some(".git" | ".hg" | ".svn" | ".jj" | ".sl")
+    )
+}
+
+fn default_excluded_dir(dir: &Path) -> bool {
+    matches!(
+        dir.file_name().and_then(|s| s.to_str()),
+        Some(
+            ".venv"
+                | "venv"
+                | "site-packages"
+                | ".tox"
+                | ".nox"
+                | "renv"
+                | "revdep"
+                | ".Rproj.user"
+                | "node_modules"
+                | ".quarto"
+                | "_freeze"
+                | "_site"
+                | "_book"
+                | "site_libs"
+        )
+    ) || (dir.join("pkgdown.yml").is_file() && dir.join("index.html").is_file())
+}
+
+/// Consult the enclosing project before looking inside generated output.
+pub(crate) fn should_descend(dir: &Path, explicit: Option<&Config>) -> Result<bool> {
+    if vcs_dir(dir) {
+        return Ok(false);
+    }
+    if !default_excluded_dir(dir) {
+        return Ok(true);
+    }
+    let discovered;
+    let config = match explicit {
+        Some(config) => config,
+        None => {
+            let Some(path) = discover_config_path(dir) else {
+                return Ok(false);
+            };
+            discovered = Config::from_path(&path)?;
+            &discovered
+        }
+    };
+    let Some(patterns) = &config.format.include else {
+        return Ok(false);
+    };
+    Ok(config
+        .written_path_below_config_dir(&written_absolute_path(dir))
+        .is_some_and(|relative| {
+            patterns
+                .iter()
+                .any(|pattern| pattern.prefix.starts_with(relative))
+        }))
+}
+
+fn quarto_intermediate(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|s| s.to_str())
+        .and_then(|name| name.strip_suffix(".html.md"))
+        .is_some_and(|stem| path.with_file_name(format!("{stem}.qmd")).is_file())
+}
+
+/// A single pattern must both name the excluded directory and match the file.
+/// Combining all patterns into one matcher would let a broad glob like **/*
+/// select every sibling of an explicitly included file.
+#[derive(Debug)]
+pub(super) struct Include {
+    prefix: PathBuf,
+    matcher: Gitignore,
+    directory: bool,
+}
+
+impl Include {
+    pub(super) fn parse(pattern: &str) -> Result<Self> {
+        if pattern.starts_with('!') {
+            return Err(YamarkError::new(
+                "format.include accepts positive globs only. Use format.exclude to exclude files",
+            ));
+        }
+        let mut builder = GitignoreBuilder::new("");
+        builder.allow_unclosed_class(false);
+        let matcher = builder
+            .add_line(None, pattern)
+            .and_then(|builder| builder.build())
+            .map_err(|err| YamarkError::new(format!("format.include: {err}")))?;
+        let prefix = pattern
+            .trim_start_matches('/')
+            .split('/')
+            .take_while(|part| !part.contains(['*', '?', '[', '{', '\\']))
+            .collect();
+        Ok(Self {
+            prefix,
+            matcher,
+            directory: pattern.ends_with('/'),
+        })
+    }
+
+    fn matches(&self, relative: &Path) -> bool {
+        if self.directory {
+            self.matcher
+                .matched_path_or_any_parents(relative, false)
+                .is_ignore()
+        } else {
+            self.matcher.matched(relative, false).is_ignore()
+        }
+    }
+}
+
+impl Config {
+    /// Whether the file should be left untouched by `yamark format`.
+    pub fn excludes(&self, path: &Path) -> bool {
+        let absolute = written_absolute_path(path);
+        if absolute.ancestors().skip(1).any(vcs_dir) {
+            return true;
+        }
+        let protected = if quarto_intermediate(&absolute) {
+            Some(absolute.as_path())
+        } else {
+            absolute
+                .ancestors()
+                .skip(1)
+                .find(|dir| default_excluded_dir(dir))
+        };
+        if self.format.include.is_none() && self.format.exclude.is_none() {
+            return protected.is_some();
+        }
+        let Some(relative) = self.written_path_below_config_dir(&absolute) else {
+            return protected.is_some() || self.format.include.is_some();
+        };
+        if let Some(patterns) = &self.format.include {
+            let prefix = match protected {
+                Some(dir) => {
+                    let Some(prefix) = self.written_path_below_config_dir(dir) else {
+                        return true;
+                    };
+                    prefix
+                }
+                None => Path::new(""),
+            };
+            if !patterns
+                .iter()
+                .any(|pattern| pattern.prefix.starts_with(prefix) && pattern.matches(relative))
+            {
+                return true;
+            }
+        } else if protected.is_some() {
+            return true;
+        }
+        // A Git-style ! exception cannot reopen a pruned parent.
+        self.format.exclude.as_ref().is_some_and(|exclude| {
+            exclude.matched(relative, false).is_ignore()
+                || relative
+                    .ancestors()
+                    .skip(1)
+                    .filter(|dir| !dir.as_os_str().is_empty())
+                    .any(|dir| exclude.matched(dir, true).is_ignore())
+        })
+    }
+}
