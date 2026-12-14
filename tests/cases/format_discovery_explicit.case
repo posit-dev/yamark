@@ -3,6 +3,8 @@
   "config": {},
   "files": {
     ".gitignore": "authored.md\n",
+    ".git/yamark.toml": "unknown = true\n",
+    ".git/notes.md": "#   Notes\n",
     "authored.md": "#   Authored\n",
     "_site/output.md": "#   Site\n",
     "docs/pkgdown.yml": "",
@@ -11,14 +13,15 @@
   }
 }
 -- args
-format -g *.md _site/output.md docs/reference/index.md authored.md
+format -g *.md _site/output.md docs/reference/index.md authored.md .git/notes.md
 -- stdin
 -- stdout
-3 files scanned, 1 formatted, 0 unchanged, 2 skipped, 0 failed
+4 files scanned, 1 formatted, 0 unchanged, 3 skipped, 0 failed
 -- stderr
 -- git-worktree
 {
   "authored.md": "# Authored\n",
+  ".git/notes.md": "#   Notes\n",
   "_site/output.md": "#   Site\n",
   "docs/reference/index.md": "#   API\n"
 }

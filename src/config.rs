@@ -277,16 +277,15 @@ fn default_template_delimiters() -> Vec<TemplateDelimiter> {
 pub fn discover_config_path(path: &Path) -> Option<PathBuf> {
     // Resolve .. before walking parents, including for virtual stdin paths.
     // A directory left via .. is not an ancestor of the selected file.
-    let path = written_absolute_path(path);
-    let mut dir = path.parent().unwrap_or_else(|| Path::new("."));
-    loop {
-        let candidate = dir.join("yamark.toml");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-        let parent = dir.parent()?;
-        dir = parent;
-    }
+    find_config_above(&written_absolute_path(path))
+}
+
+fn find_config_above(absolute: &Path) -> Option<PathBuf> {
+    absolute
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.join("yamark.toml"))
+        .find(|candidate| candidate.is_file())
 }
 
 fn apply_template_layer(

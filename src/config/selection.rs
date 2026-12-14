@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
-use super::{Config, discover_config_path, written_absolute_path};
+use super::{Config, find_config_above, written_absolute_path};
 use crate::diagnostic::{Result, YamarkError};
 
 // Case variants can name the same output or metadata on disk. Apply the
@@ -19,6 +19,10 @@ fn named_dir(dir: &Path, names: &[&str]) -> bool {
 
 fn vcs_dir(dir: &Path) -> bool {
     named_dir(dir, &[".git", ".hg", ".svn", ".jj", ".sl"])
+}
+
+fn in_vcs_dir(absolute: &Path) -> bool {
+    absolute.ancestors().skip(1).any(vcs_dir)
 }
 
 fn default_excluded_dir(dir: &Path) -> bool {
@@ -46,14 +50,18 @@ fn default_excluded_dir(dir: &Path) -> bool {
 /// A config copied into generated output cannot authorize formatting its
 /// siblings. Use the nearest project outside the entire excluded subtree.
 pub(crate) fn discover_format_config_path(path: &Path) -> Option<PathBuf> {
-    let nearest = discover_config_path(path)?;
+    let absolute = written_absolute_path(path);
+    if in_vcs_dir(&absolute) {
+        return None;
+    }
+    let nearest = find_config_above(&absolute)?;
     let outermost = nearest
         .ancestors()
         .skip(1)
         .filter(|dir| default_excluded_dir(dir))
         .last();
     match outermost {
-        Some(dir) => discover_config_path(dir),
+        Some(dir) => find_config_above(dir),
         None => Some(nearest),
     }
 }
@@ -200,7 +208,7 @@ impl Config {
     /// Whether the file should be left untouched by `yamark format`.
     pub fn excludes(&self, path: &Path) -> bool {
         let absolute = written_absolute_path(path);
-        if absolute.ancestors().skip(1).any(vcs_dir) {
+        if in_vcs_dir(&absolute) {
             return true;
         }
         let protected = if quarto_intermediate(&absolute) {
