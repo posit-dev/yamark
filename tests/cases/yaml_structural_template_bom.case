@@ -8,6 +8,9 @@ format --stdin-file-path input.yaml --verify
   {{ foo }}
 label: "Hello
   {{ user }}!"
+more:
+  |2
+  {{ foo }}
 ---
 tags: [a,b]
 -- stdout
@@ -18,6 +21,9 @@ tags: [a,b]
   {{ foo }}
 label: "Hello
   {{ user }}!"
+more:
+  |2
+  {{ foo }}
 ---
 tags: [a, b]
 -- stderr

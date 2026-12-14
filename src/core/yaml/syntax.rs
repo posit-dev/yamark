@@ -1101,7 +1101,19 @@ fn block_scalar_at_impl(
             (value_start, base_indent)
         }
         Some(_) => return None,
-        None => block_scalar_value_start(text, marker_index)?,
+        None => {
+            let (start, mut base) = block_scalar_value_start(text, marker_index);
+            // For a header on its own line, indentation is relative to the
+            // parent entry, just as in parse_block. Skip intervening trivia.
+            if base > 0 && start == indentation(text) {
+                base = (0..line)
+                    .rev()
+                    .map(|i| source.line_text(i))
+                    .find(|s| !s.trim_ascii().is_empty() && !s.trim_ascii_start().starts_with('#'))
+                    .map_or(0, |parent| block_scalar_value_start(parent, parent.len()).1);
+            }
+            (start, base)
+        }
     };
     if !block_scalar_metadata_prefix(&text[value_start..marker_index]) {
         return None;
@@ -1174,7 +1186,7 @@ fn block_scalar_header_info(indicators: &str) -> Option<YamlBlockScalarHeader> {
     })
 }
 
-fn block_scalar_value_start(text: &str, marker_index: usize) -> Option<(usize, usize)> {
+fn block_scalar_value_start(text: &str, marker_index: usize) -> (usize, usize) {
     let mut value_start = indentation(text);
     let mut base_indent = value_start;
     while let Some(marker) = compact_sequence_marker_at(text, value_start)
@@ -1194,7 +1206,7 @@ fn block_scalar_value_start(text: &str, marker_index: usize) -> Option<(usize, u
     if text.starts_with('\u{feff}') {
         base_indent -= '\u{feff}'.len_utf8();
     }
-    Some((value_start, base_indent))
+    (value_start, base_indent)
 }
 
 fn block_scalar_metadata_prefix(prefix: &str) -> bool {
