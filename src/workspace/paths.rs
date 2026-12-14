@@ -57,19 +57,33 @@ impl GlobFilter {
         if self.0.is_empty() {
             return true;
         }
-        let path = written_absolute_path(path);
+        let path = self.relative_path(&written_absolute_path(path));
         !self.0.matched(&path, false).is_ignore()
             && path
                 .parent()
                 .is_none_or(|parent| self.allows_directory(parent))
     }
 
+    // The matcher strips its root for descendants only. Spell sibling paths
+    // relative to the same root so that e.g. !../docs/ also works there.
+    fn relative_path(&self, absolute: &Path) -> PathBuf {
+        let mut relative = PathBuf::new();
+        for base in self.0.path().ancestors() {
+            if let Ok(rest) = absolute.strip_prefix(base) {
+                relative.push(rest);
+                return relative;
+            }
+            relative.push("..");
+        }
+        // Paths on different Windows drives have no common ancestor.
+        absolute.to_path_buf()
+    }
+
     // Explicit paths and walk roots bypass the walker's directory filter.
-    fn allows_directory(&self, path: &Path) -> bool {
-        path.strip_prefix(self.0.path())
-            .unwrap_or(path)
+    fn allows_directory(&self, relative: &Path) -> bool {
+        relative
             .ancestors()
-            .filter(|dir| dir.file_name().is_some())
+            .filter(|dir| !dir.as_os_str().is_empty())
             .all(|dir| !self.0.matched(dir, true).is_ignore())
     }
 }
@@ -306,7 +320,11 @@ impl<'a> CandidateProducer<'a> {
 
     fn stream_directory(&mut self, root: &Path) -> Result<()> {
         let absolute = written_absolute_path(root);
-        if !self.globs.allows_directory(&absolute) {
+        if !self.globs.0.is_empty()
+            && !self
+                .globs
+                .allows_directory(&self.globs.relative_path(&absolute))
+        {
             return Ok(());
         }
         // WalkBuilder doesn't call filter_entry for the root.
@@ -326,15 +344,16 @@ impl<'a> CandidateProducer<'a> {
             if !entry.file_type().is_some_and(|ty| ty.is_dir()) {
                 return true;
             }
-            (globs.0.is_empty()
-                || !globs
-                    .0
-                    .matched(written_absolute_path(entry.path()), true)
-                    .is_ignore())
-                && should_descend(entry.path(), explicit.as_ref()).unwrap_or_else(|err| {
-                    error.get_or_init(|| err.diagnostic);
-                    false
-                })
+            if !globs.0.is_empty() {
+                let relative = globs.relative_path(&written_absolute_path(entry.path()));
+                if globs.0.matched(relative, true).is_ignore() {
+                    return false;
+                }
+            }
+            should_descend(entry.path(), explicit.as_ref()).unwrap_or_else(|err| {
+                error.get_or_init(|| err.diagnostic);
+                false
+            })
         });
         builder.sort_by_file_name(|left, right| left.cmp(right));
         for entry in builder.build() {
