@@ -8,7 +8,7 @@ use crate::core::document::{
     Document, DocumentKind, EmitPlan, FormatOptions, Node, NodeKind, SourceNodeKind, SourceText,
 };
 use crate::core::lines::text_lines as source_lines;
-use crate::core::source::{LineEnding, SourceBuffer, SourceSpan, Span, TabOffsets};
+use crate::core::source::{LineEnding, SourceBuffer, SourceSpan, Span};
 use crate::diagnostic::Result;
 use unicode_width::UnicodeWidthStr;
 
@@ -519,7 +519,7 @@ fn plan_comment_markdown(
     });
     let options = markdown_options_with_reduced_width(options, display_width(&prefix_text));
     let nested = parse_generated_embedded_markdown(
-        SourceBuffer::new(body),
+        body,
         options,
         config,
         mode,
@@ -596,17 +596,7 @@ fn plan_string_markdown(
     let indent = common_body_indent(body_text);
     let indent_span = common_body_indent_span(source, literal.body, body_text, indent.len());
     let closing_indent = closing_delimiter_indent(source, literal);
-    let mut dedented = SourceBuffer::new(dedent_body(body_text, &indent));
-    // The string value includes this indentation, unlike a comment marker.
-    let offset = TabOffsets::default().after_prefix(0, &indent);
-    if offset != 0 && dedented.as_str().contains('\t') {
-        dedented.tab_offsets = dedented
-            .lines
-            .iter()
-            .filter(|line| dedented.slice(line.text).contains('\t'))
-            .map(|line| (line.text.start(), offset))
-            .collect();
-    }
+    let dedented = dedent_body(body_text, &indent);
     let options = markdown_options_with_reduced_width(options, display_width(&indent));
     let nested = parse_generated_embedded_markdown(
         dedented,
@@ -626,12 +616,13 @@ fn external_plugin_string_indent(source: &SourceBuffer, literal: LiteralCandidat
 }
 
 fn parse_generated_embedded_markdown(
-    mut generated_source: SourceBuffer,
+    body: String,
     options: FormatOptions,
     config: &Config,
     mode: EmbeddedMarkdownParseMode,
     template_mode: EmbeddedMarkdownTemplateMode,
 ) -> Result<Document> {
+    let generated_source = SourceBuffer::new(body);
     let mut embedded_config = config.clone();
     let template_delimiters = match template_mode {
         EmbeddedMarkdownTemplateMode::Configured => {
@@ -642,7 +633,6 @@ fn parse_generated_embedded_markdown(
     embedded_config.template_delimiters = template_delimiters.clone();
     embedded_config.embedded_markdown_template_delimiters = template_delimiters;
     if matches!(template_mode, EmbeddedMarkdownTemplateMode::PythonFString) {
-        generated_source.in_python_f_string = true;
         embedded_config.markdown_standalone_template_delimiters =
             python_f_string_template_delimiters();
     }

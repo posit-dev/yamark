@@ -92,7 +92,7 @@ projection.
 | Blockquotes | Formats when supported | Wraps supported blockquote shapes recursively. |
 | Footnote blocks | Formats or preserves | Wraps definitions and formats supported nested blocks by default. Indented setext underlines stay inside the note. A preserve setting keeps definitions byte-for-byte. |
 | Reference links | Formats around | Treats reference-style links as atomic wrapping tokens. Preserves reference definitions without relocation. |
-| Inline code and math | Preserves contents; formats around | Recognized spans retain authored whitespace and line endings. In [formatted tables](reference-options.qmd#table-widths), tabs expand to spaces. |
+| Inline code and math | Preserves contents; formats around | Recognized spans retain authored whitespace and line endings while surrounding prose formats. |
 | Nested image links | Formats when safe | Normalizes and wraps simple nested image labels and long destinations. |
 | Pandoc citations | Formats around | Protects citation spans such as `[@key]` and `[-@key]` while wrapping. |
 | Quarto divs | Formats when supported | Formats supported fenced div bodies recursively. |
@@ -173,8 +173,6 @@ triple quotes with no prefix, or an `r`, `f`, `rf`, or `fr` prefix; the closing
 delimiter must be on a later line. R targets use a multiline standard or raw
 string. Markdown formatting rejects backslashes in non-raw Python and R strings
 because rewriting them could change the host-language value.
-
-In Python f-strings, Yamark leaves a table unchanged if a line contains both a tab and a brace. The tab could be part of a Python expression, or its column could depend on the expression's value.
 
 The generated [hashpipe YAML example](examples.qmd#hashpipe-yaml-in-source-files)
 shows the automatic source-file transformation.

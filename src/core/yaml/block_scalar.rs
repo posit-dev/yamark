@@ -70,13 +70,8 @@ pub(crate) fn resolve_inline_markdown_plan(
         }
     } else {
         let metadata = scalar_metadata(source, scalar.value);
-        let fragment =
-            inline_markdown_scalar_content(source, scalar, metadata.content).map(|content| {
-                crate::core::wrap::Fragment::plan(
-                    source.decoded_scalar(content.into_owned()),
-                    options,
-                )
-            });
+        let fragment = inline_markdown_scalar_content(source, scalar, metadata.content)
+            .map(|content| crate::core::wrap::Fragment::plan(content.into_owned(), options));
         node.inline_markdown = Some(Box::new(InlineMarkdownPlan { fragment }));
     }
 }

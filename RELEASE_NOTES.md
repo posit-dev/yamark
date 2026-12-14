@@ -1,6 +1,6 @@
 <!-- Draft notes for the next release here as user-facing changes land. See RELEASE.md. -->
 
-`--wrap sentence` and `--wrap sentence:<n>` now use compact Markdown pipe tables. Editing a cell no longer changes the padding in other rows, keeping Git diffs small. In every wrap mode, Yamark expands tabs in formatted tables using Pandoc's default four-column tab stops, including inside inline code. `--table-widths preserve` keeps the widths after tab expansion.
+`--wrap sentence` and `--wrap sentence:<n>` now use compact Markdown pipe tables. Editing a cell no longer changes the padding in other rows, keeping Git diffs small. `--table-widths preserve` still keeps the original widths.
 
 To format the current directory in place, use `yamark format .`. Running `yamark format` by itself now shows help. In-place writes require a path, even when the directory contains a `yamark.toml`. To check or preview changes, use `yamark format --check .` or `yamark format --diff .`. Both still default to the current directory when the path is omitted.
 

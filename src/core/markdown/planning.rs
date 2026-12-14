@@ -7,7 +7,7 @@ use super::{
 };
 use crate::core::directives::{
     DirectiveState, DirectiveStateTable, StateId, TemplateDelimiter,
-    contains_markdown_template_span, contains_template_span,
+    contains_markdown_template_span,
 };
 use crate::core::document::{Document, EmitPlan, FormatOptions, MarkdownNodeKind, Node, NodeKind};
 use crate::core::source::{SourceBuffer, Span};
@@ -125,12 +125,8 @@ impl MarkdownPlanning {
         if matches!(
             kind,
             MarkdownBlockFormatKind::Table | MarkdownBlockFormatKind::PandocTable
-        ) {
-            // A template can contain literal tabs or change a later tab's
-            // column before Pandoc reads the row.
-            return input.contains('\t') && contains_template_span(input, delimiters);
-        }
-        if !contains_markdown_template_span(input, delimiters) {
+        ) || !contains_markdown_template_span(input, delimiters)
+        {
             return false;
         }
         !self
@@ -253,8 +249,7 @@ pub(super) fn push_markdown_list_node(
         );
         if doc.state(state).markdown_target && !retained.preserve {
             planning.draft = prepare_markdown_block(
-                source,
-                span,
+                source.slice(span),
                 MarkdownBlockFormatKind::List,
                 planning.list.as_deref(),
             );
@@ -292,7 +287,8 @@ fn plan_markdown_block(
     let (mut retained, mut planning) =
         initialize_markdown_planning(source, node, state, options, kind, None);
     if !retained.preserve {
-        planning.draft = prepare_markdown_block(source, node.span, kind, planning.list.as_deref());
+        planning.draft =
+            prepare_markdown_block(source.slice(node.span), kind, planning.list.as_deref());
         planning.resolve_plan(
             &mut retained,
             source.slice(node.span),
@@ -333,25 +329,20 @@ fn initialize_markdown_planning(
 }
 
 fn prepare_markdown_block(
-    source: &SourceBuffer,
-    span: Span,
+    input: &str,
     kind: MarkdownBlockFormatKind,
     list: Option<&super::ListStructure>,
 ) -> Option<crate::core::wrap::Draft> {
-    let input = source.slice(span);
-    let offsets = source.tab_offsets(span.start);
     match kind {
-        MarkdownBlockFormatKind::Paragraph => {
-            crate::core::wrap::prepare_markdown_paragraph(input, offsets)
-        }
+        MarkdownBlockFormatKind::Paragraph => crate::core::wrap::prepare_markdown_paragraph(input),
         MarkdownBlockFormatKind::List => {
-            crate::core::wrap::prepare_markdown_list_structure(input, list?, offsets)
+            crate::core::wrap::prepare_markdown_list_structure(input, list?)
         }
         MarkdownBlockFormatKind::DefinitionList => {
             crate::core::wrap::prepare_markdown_definition_list(input)
         }
         MarkdownBlockFormatKind::Blockquote => {
-            crate::core::wrap::prepare_markdown_blockquote(input, offsets)
+            crate::core::wrap::prepare_markdown_blockquote(input)
         }
         MarkdownBlockFormatKind::Table | MarkdownBlockFormatKind::PandocTable => None,
     }
@@ -395,8 +386,11 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                 }
                 let needs_preparation = !retained.preserve && planning.draft.is_none();
                 if needs_preparation {
-                    planning.draft =
-                        prepare_markdown_block(source, node.span, kind, planning.list.as_deref());
+                    planning.draft = prepare_markdown_block(
+                        source.slice(node.span),
+                        kind,
+                        planning.list.as_deref(),
+                    );
                 }
                 if !retained.preserve
                     && (needs_preparation
@@ -429,12 +423,11 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                 let retained = doc.markdown.get_mut(index).expect("planned table");
                 if !retained.preserve {
                     let input = source.slice(node.span);
-                    let offsets = source.tab_offsets(node.span.start);
                     let text = match kind {
                         MarkdownBlockFormatKind::Table => {
-                            crate::core::wrap::format_pipe_table(input, offsets, effective)
+                            crate::core::wrap::format_markdown_table(input, effective)
                         }
-                        _ => crate::core::wrap::format_pandoc_table(input, offsets, effective),
+                        _ => crate::core::wrap::format_markdown_pandoc_table(input, effective),
                     };
                     retained.plan = Some(crate::core::wrap::Plan::normalized_block(input, &text));
                 }

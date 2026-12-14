@@ -16,7 +16,7 @@ use crate::core::directives::TemplateDelimiter;
 use crate::core::document::{FormatOptions, MarkdownWrap};
 use crate::core::lines::text_lines as markdown_lines;
 use crate::core::markdown_marker::{markdown_list_marker, ordered_alpha_marker};
-use crate::core::source::{SourceBuffer, SourceSpan, Span, TabOffsets};
+use crate::core::source::{SourceSpan, Span};
 use containers::{footnote_definition, prepare_markdown_footnote};
 pub use containers::{
     format_markdown_blockquote, format_markdown_definition_list, format_markdown_list,
@@ -42,24 +42,23 @@ use syntax::{
     strikethrough_span_end,
 };
 pub use tables::{format_markdown_pandoc_table, format_markdown_table};
-pub(crate) use tables::{format_pandoc_table, format_pipe_table};
 pub(crate) use templates::ProseTemplateSpans;
 use templates::{TemplateBoundary, inline_template_at};
 use unicode_width::UnicodeWidthStr;
 
 pub fn format_markdown_paragraph(source: &str, options: FormatOptions) -> String {
-    prepare_markdown_paragraph(source, TabOffsets::default())
+    prepare_markdown_paragraph(source)
         .and_then(|mut draft| draft.resolve(source, options))
         .map(|plan| plan.emit(source))
         .unwrap_or_else(|| source.to_owned())
 }
 
-pub(crate) fn prepare_markdown_paragraph(source: &str, offsets: TabOffsets<'_>) -> Option<Draft> {
+pub(crate) fn prepare_markdown_paragraph(source: &str) -> Option<Draft> {
     let (body, newline) = strip_final_newline(source);
     if footnote_definition(body) {
         return Some(Draft::choice(
             Condition::FormatFootnotes,
-            prepare_markdown_footnote(source, offsets),
+            prepare_markdown_footnote(source),
             Some(Draft::text(source, source)),
         ));
     }
@@ -242,7 +241,7 @@ fn trim_heading_closing_hashes(source: &str) -> &str {
 }
 
 pub fn format_markdown_fragment(source: &str, options: FormatOptions) -> String {
-    Fragment::plan(SourceBuffer::new(source.to_owned()), options).emit()
+    Fragment::plan(source.to_owned(), options).emit()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

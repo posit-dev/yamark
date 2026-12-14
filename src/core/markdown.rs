@@ -477,7 +477,7 @@ fn parse_markdown_with_mode(
             i += 2;
             while i < end_line {
                 let candidate = source.line_text(i);
-                if !candidate.contains('|') {
+                if !pipe_table_body_row(candidate) {
                     break;
                 }
                 i += 1;
@@ -844,8 +844,7 @@ fn parse_nested_yaml_fence(
         cleaned.push_str(line.ending.as_str());
     }
     let (line, column) = source.line_column_at_byte(range.start);
-    let mut cleaned = SourceBuffer::nested(cleaned).with_diagnostic_origin(line, column);
-    cleaned.in_python_f_string = source.in_python_f_string;
+    let cleaned = SourceBuffer::nested(cleaned).with_diagnostic_origin(line, column);
     let cleaned_range = Span::new(0, cleaned.as_str().len());
     let mut nested = parse_nested_yaml(&cleaned, cleaned_range, options, config, mode)?;
     nested.source = Some(cleaned);
@@ -1617,11 +1616,9 @@ fn find_quarto_div_closing<'a>(
 }
 
 fn pipe_table_at(source: &SourceBuffer, line: usize, end: usize) -> bool {
-    line + 1 < end && pipe_table_start(source.line_text(line), source.line_text(line + 1))
-}
-
-pub(crate) fn pipe_table_start(header: &str, delimiter: &str) -> bool {
-    header.trim_start().starts_with('|') && pipe_table_delimiter(delimiter)
+    line + 1 < end
+        && source.line_text(line).trim_start().starts_with('|')
+        && pipe_table_delimiter(source.line_text(line + 1))
 }
 
 fn pandoc_grid_table_at(source: &SourceBuffer, line: usize, end: usize) -> bool {
@@ -1743,17 +1740,24 @@ fn grid_table_border(text: &str) -> Option<usize> {
 }
 
 fn pipe_table_delimiter(text: &str) -> bool {
-    // A line block can be followed by a thematic break or a setext
-    // underline. A pipe table needs a pipe and one dash run per column.
-    text.contains('|')
-        && trim_optional_pipe_edges(text.trim())
-            .split('|')
-            .all(|cell| {
-                let cell = cell.trim();
-                let cell = cell.strip_prefix(':').unwrap_or(cell);
-                let dashes = cell.strip_suffix(':').unwrap_or(cell);
-                !dashes.is_empty() && dashes.bytes().all(|byte| byte == b'-')
-            })
+    let trimmed = trim_optional_pipe_edges(text.trim());
+    if trimmed.is_empty() {
+        return false;
+    }
+    let mut saw_dash = false;
+    for ch in trimmed.chars() {
+        match ch {
+            '-' => saw_dash = true,
+            '|' | ':' | ' ' | '\t' => {}
+            _ => return false,
+        }
+    }
+    saw_dash
+}
+
+fn pipe_table_body_row(text: &str) -> bool {
+    let trimmed = text.trim();
+    !trimmed.is_empty() && trimmed.contains('|')
 }
 
 fn trim_optional_pipe_edges(mut text: &str) -> &str {

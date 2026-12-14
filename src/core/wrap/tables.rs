@@ -7,24 +7,12 @@ use super::{
     protected_spacing_span_can_start, protected_spacing_span_end, strip_final_newline,
 };
 use crate::core::document::{FormatOptions, MarkdownTableWidths};
-use crate::core::source::TabOffsets;
 use std::borrow::Cow;
 
 pub fn format_markdown_table(source: &str, options: FormatOptions) -> String {
-    format_pipe_table(source, TabOffsets::default(), options)
-}
-
-pub(crate) fn format_pipe_table(
-    source: &str,
-    offsets: TabOffsets<'_>,
-    options: FormatOptions,
-) -> String {
-    let Some(expanded) = expand_pandoc_table_tabs(source, offsets) else {
-        return source.to_owned();
-    };
-    let newline = final_newline(&expanded);
+    let newline = final_newline(source);
     let join_newline = newline_for_join(newline, options);
-    let mut rows = markdown_line_bodies(&expanded)
+    let mut rows = markdown_line_bodies(source)
         .map(split_pipe_row)
         .collect::<Vec<_>>();
     if rows.len() < 2 || rows.iter().any(Vec::is_empty) {
@@ -57,7 +45,7 @@ pub(crate) fn format_pipe_table(
         // when rows were not originally aligned with one another.
         let mut out = String::new();
         let mut formatted_rows = rows.iter();
-        for (index, line) in markdown_line_bodies(&expanded).enumerate() {
+        for (index, line) in markdown_line_bodies(source).enumerate() {
             if index == 1 {
                 out.push_str(line);
             } else {
@@ -112,17 +100,7 @@ pub(crate) fn format_pipe_table(
 }
 
 pub fn format_markdown_pandoc_table(source: &str, options: FormatOptions) -> String {
-    format_pandoc_table(source, TabOffsets::default(), options)
-}
-
-pub(crate) fn format_pandoc_table(
-    source: &str,
-    offsets: TabOffsets<'_>,
-    options: FormatOptions,
-) -> String {
-    let Some(expanded) = expand_pandoc_table_tabs(source, offsets) else {
-        return source.to_owned();
-    };
+    let expanded = expand_pandoc_table_tabs(source);
     let table_source = expanded.as_ref();
     if let Some(formatted) = format_markdown_multiline_table(table_source, options) {
         return formatted;
@@ -141,61 +119,32 @@ pub(crate) fn format_pandoc_table(
     format_pandoc_table_lines(table_source, &lines, columns, 0..1, options)
 }
 
-fn has_executable_inline_code(line: &str) -> bool {
-    // knitr matches its markers even inside escaped or doubled backticks.
-    if line.contains("`r ") || line.contains("`r#") {
-        return true;
-    }
-    // Quarto matches `{engine} expression` before Markdown pairs backticks.
-    // An earlier unmatched tick must not hide an executable expression.
-    for (start, _) in line.match_indices("`{") {
-        if line[..start].ends_with('`') {
-            continue;
-        }
-        let Some((code, _)) = line[start + 2..].split_once('`') else {
-            break;
-        };
-        if let Some((engine, expression)) = code.split_once('}')
-            && engine.starts_with(char::is_alphanumeric)
-            && !engine.contains(char::is_whitespace)
-            && expression.starts_with([' ', '\t'])
-            && expression.len() > 1
-        {
-            return true;
-        }
-    }
-    false
-}
-
-fn expand_pandoc_table_tabs<'a>(source: &'a str, offsets: TabOffsets<'_>) -> Option<Cow<'a, str>> {
+fn expand_pandoc_table_tabs(source: &str) -> Cow<'_, str> {
     if !source.contains('\t') {
-        return Some(Cow::Borrowed(source));
+        return Cow::Borrowed(source);
     }
     // Match Pandoc's tabFilter with its default four-character tab stops.
     // It counts characters here, then splits table cells by display width.
     let mut out = String::with_capacity(source.len());
-    for line in super::markdown_lines(source) {
-        // Python replacement fields and executable inline code run before
-        // Pandoc. A tab may be data, or its column may depend on the result.
-        if line.body.contains('\t')
-            && (offsets.in_python_f_string && line.body.contains(['{', '}'])
-                || has_executable_inline_code(line.body))
-        {
-            return None;
+    let mut column = 0usize;
+    for ch in source.chars() {
+        match ch {
+            '\t' => {
+                let padding = 4 - column % 4;
+                out.push_str(&" ".repeat(padding));
+                column += padding;
+            }
+            '\r' | '\n' => {
+                out.push(ch);
+                column = 0;
+            }
+            _ => {
+                out.push(ch);
+                column += 1;
+            }
         }
-        let mut column = offsets.column(line.body_start);
-        let mut rest = line.body;
-        while let Some((before, after)) = rest.split_once('\t') {
-            out.push_str(before);
-            let padding = 4 - (column + before.chars().count()) % 4;
-            out.push_str(&"    "[..padding]);
-            column = 0;
-            rest = after;
-        }
-        out.push_str(rest);
-        out.push_str(line.newline);
     }
-    Some(Cow::Owned(out))
+    Cow::Owned(out)
 }
 
 fn format_markdown_multiline_table(source: &str, options: FormatOptions) -> Option<String> {
@@ -564,14 +513,11 @@ fn split_pipe_row(line: &str) -> Vec<String> {
 
 fn pipe_cell_ranges(line: &str) -> Vec<std::ops::Range<usize>> {
     let (body, _) = strip_final_newline(line);
-    let row = body.trim();
-    let mut trimmed = row;
+    let mut trimmed = body.trim();
     if let Some(rest) = trimmed.strip_prefix('|') {
         trimmed = rest;
     }
-    if let Some(rest) = trimmed.strip_suffix('|')
-        && !super::escaped_at(trimmed, rest.len())
-    {
+    if let Some(rest) = trimmed.strip_suffix('|') {
         trimmed = rest;
     }
 
@@ -600,14 +546,12 @@ fn pipe_cell_ranges(line: &str) -> Vec<std::ops::Range<usize>> {
             continue;
         }
         escaped = ch == '\\' && !escaped;
+        if ch != '\\' {
+            escaped = false;
+        }
         index += ch.len_utf8();
     }
-    // Keep ambiguous lines in the candidate block so prose wrapping cannot
-    // merge them with a following row. Without a structural pipe, decline
-    // to lay out the block as a table.
-    if !cells.is_empty() || trimmed.len() != row.len() {
-        cells.push(offset + start..offset + trimmed.len());
-    }
+    cells.push(offset + start..offset + trimmed.len());
     cells
 }
 

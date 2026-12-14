@@ -21,7 +21,7 @@ use super::syntax::{
 };
 use crate::config::Config;
 use crate::core::directives::{DirectiveState, DirectiveTargetKind, StateId};
-use crate::core::source::{SourceSpan, Span};
+use crate::core::source::{SourceBuffer, SourceSpan, Span};
 use crate::core::yaml_model::{
     YamlAlias, YamlAstKind, YamlAstNode, YamlBlockScalarHeader, YamlMapping, YamlMappingPair,
     YamlNodeId, YamlOpaque, YamlOpaqueReason, YamlScalar, YamlScalarSemantic, YamlScalarStyle,
@@ -1777,9 +1777,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             .or_else(|| block_scalar_body_indent(source_body))
             .unwrap_or(0);
         let (line, column) = self.source.line_column_at_byte(body.start);
-        let nested_source = self
-            .source
-            .decoded_scalar(reindent_block_lines(source_body, indent, 0))
+        let nested_source = SourceBuffer::new(reindent_block_lines(source_body, indent, 0))
             .with_diagnostic_origin(line, column + indent);
         let range = Span::new(0, nested_source.as_str().len());
         let options = self.doc.state(state).markdown_options(self.options);
