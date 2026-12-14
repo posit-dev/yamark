@@ -132,6 +132,7 @@ languages Yamark preserves safely: `bash`, `sh`, `shell`, `zsh`, `ojs`, `text`,
 | Quoted scalars with hard newlines | Formats when safe | Can emit literal block style when the YAML value stays unchanged. |
 | Scalars below a mapping key or sequence marker | Formats when safe | Retains the complete entry when preserving a value. Ordinary scalar entries with parent tags, anchors, or comments retain their layout; editable siblings still format. |
 | Unsafe plain scalars | Quotes | Quotes scalars whose meaning would change in block or flow context. |
+| Quoted strings resembling booleans | Keeps quotes | Preserves quotes around YAML 1.1 boolean spellings such as `"yes"`, `'OFF'`, and `"n"`. Plain `yes` stays plain. |
 | Core booleans and nulls | Formats | Normalizes plain values to YAML 1.2 spellings such as `true`, `false`, and `null`. Normalizes explicit core tags when safe. |
 | Tags and anchors | Preserves | Preserves custom tags, anchors, aliases, and tag/anchor order. May remove a redundant core collection tag when syntax already implies the type. |
 | Comments and directives | Preserves and reads | Preserves comments around supported nodes. Reads `fmt:` comments as local controls. |

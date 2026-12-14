@@ -1,0 +1,33 @@
+-- args
+format --stdin-file-path input.yaml --line-width 28 --verify
+-- stdin
+enabled: "yes"
+short: ["y", 'Y', "n", 'N']
+yes: ['yes', "Yes", 'YES']
+no: ["no", 'No', "NO"]
+on: ['on', "On", 'ON']
+off: ["off", 'Off', "OFF"]
+flags: {"on": "no"}
+plain: [yes, off, TRUE]
+other: ['yEs', "only", 'nO']
+tagged: !!str on
+quoted: !!str 'yes'
+escaped: ["\x79es", example-long]
+-- stdout
+enabled: "yes"
+short: ["y", 'Y', "n", 'N']
+yes: ['yes', "Yes", 'YES']
+no: ["no", 'No', "NO"]
+on: ['on', "On", 'ON']
+off: ["off", 'Off', "OFF"]
+flags: {"on": "no"}
+plain: [yes, off, true]
+other: [yEs, only, nO]
+tagged: !!str on
+quoted: !!str 'yes'
+escaped:
+  - "yes"
+  - example-long
+-- stderr
+-- status
+0
