@@ -477,7 +477,7 @@ fn parse_markdown_with_mode(
             i += 2;
             while i < end_line {
                 let candidate = source.line_text(i);
-                if !crate::core::wrap::pipe_table_body_row(candidate) {
+                if !candidate.contains('|') {
                     break;
                 }
                 i += 1;

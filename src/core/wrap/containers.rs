@@ -382,10 +382,13 @@ fn prepare_nested_blockquote_markers(source: &str, offsets: TabOffsets<'_>) -> O
     // Parsing adjacent prose or directives as a new document changes them.
     if let [(header, _), (delimiter, _), rows @ ..] = pieces.as_slice()
         && crate::core::markdown::pipe_table_start(header, delimiter)
-        && rows
-            .iter()
-            .all(|(body, _)| super::pipe_table_body_row(body))
     {
+        if !rows
+            .iter()
+            .all(|(body, _)| body.trim_start().starts_with('|'))
+        {
+            return prepare_varying_nested_quote_lines(source);
+        }
         let mut nested = ContainerBody::default();
         for (line, (body, _)) in markdown_lines(source).zip(pieces) {
             nested.push(line, body, offsets);

@@ -564,55 +564,53 @@ fn split_pipe_row(line: &str) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn pipe_table_body_row(text: &str) -> bool {
-    let trimmed = text.trim();
-    trimmed.starts_with('|') || (trimmed.contains('|') && pipe_separators(trimmed).next().is_some())
-}
-
 fn pipe_cell_ranges(line: &str) -> Vec<std::ops::Range<usize>> {
     let (body, _) = strip_final_newline(line);
-    let trimmed = body.trim();
-    let trimmed = trimmed.strip_prefix('|').unwrap_or(trimmed);
+    let row = body.trim();
+    let mut trimmed = row;
+    if let Some(rest) = trimmed.strip_prefix('|') {
+        trimmed = rest;
+    }
+    if let Some(rest) = trimmed.strip_suffix('|')
+        && !super::escaped_at(trimmed, rest.len())
+    {
+        trimmed = rest;
+    }
+
+    let mut scan = InlineScan::new(trimmed);
     let mut cells = Vec::new();
     let offset = trimmed.as_ptr() as usize - line.as_ptr() as usize;
     let mut start = 0;
-    for index in pipe_separators(trimmed) {
-        cells.push(offset + start..offset + index);
-        start = index + 1;
+    let mut escaped = false;
+    let mut index = 0usize;
+    while index < trimmed.len() {
+        if !escaped
+            && protected_spacing_span_can_start(trimmed, index)
+            && let Some(end) = protected_spacing_span_end(&mut scan, index)
+        {
+            index = end;
+            continue;
+        }
+        let ch = trimmed[index..]
+            .chars()
+            .next()
+            .expect("index is on a char boundary");
+        if ch == '|' && !escaped {
+            cells.push(offset + start..offset + index);
+            index += ch.len_utf8();
+            start = index;
+            continue;
+        }
+        escaped = ch == '\\' && !escaped;
+        index += ch.len_utf8();
     }
-    if start < trimmed.len() || cells.is_empty() {
+    // Keep ambiguous lines in the candidate block so prose wrapping cannot
+    // merge them with a following row. Without a structural pipe, decline
+    // to lay out the block as a table.
+    if !cells.is_empty() || trimmed.len() != row.len() {
         cells.push(offset + start..offset + trimmed.len());
     }
     cells
-}
-
-// Row recognition and cell layout must agree about escaped and literal pipes.
-fn pipe_separators(trimmed: &str) -> impl Iterator<Item = usize> + '_ {
-    let mut scan = InlineScan::new(trimmed);
-    let mut escaped = false;
-    let mut index = 0usize;
-    std::iter::from_fn(move || {
-        while index < trimmed.len() {
-            if !escaped
-                && protected_spacing_span_can_start(trimmed, index)
-                && let Some(end) = protected_spacing_span_end(&mut scan, index)
-            {
-                index = end;
-                continue;
-            }
-            let ch = trimmed[index..]
-                .chars()
-                .next()
-                .expect("index is on a char boundary");
-            if ch == '|' && !escaped {
-                index += 1;
-                return Some(index - 1);
-            }
-            escaped = ch == '\\' && !escaped;
-            index += ch.len_utf8();
-        }
-        None
-    })
 }
 
 fn canonicalize_table_rows(rows: &mut [Vec<String>], options: FormatOptions) {

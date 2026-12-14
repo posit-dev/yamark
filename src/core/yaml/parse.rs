@@ -21,7 +21,7 @@ use super::syntax::{
 };
 use crate::config::Config;
 use crate::core::directives::{DirectiveState, DirectiveTargetKind, StateId};
-use crate::core::source::{SourceBuffer, SourceSpan, Span};
+use crate::core::source::{SourceSpan, Span};
 use crate::core::yaml_model::{
     YamlAlias, YamlAstKind, YamlAstNode, YamlBlockScalarHeader, YamlMapping, YamlMappingPair,
     YamlNodeId, YamlOpaque, YamlOpaqueReason, YamlScalar, YamlScalarSemantic, YamlScalarStyle,
