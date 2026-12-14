@@ -92,7 +92,7 @@ projection.
 | Blockquotes | Formats when supported | Wraps supported blockquote shapes recursively. |
 | Footnote blocks | Formats or preserves | Wraps definitions and formats supported nested blocks by default. Indented setext underlines stay inside the note. A preserve setting keeps definitions byte-for-byte. |
 | Reference links | Formats around | Treats reference-style links as atomic wrapping tokens. Preserves reference definitions without relocation. |
-| Inline code and math | Preserves contents; formats around | Recognized spans retain authored whitespace and line endings while surrounding prose formats. |
+| Inline code and math | Preserves contents; formats around | Recognized spans retain authored whitespace and line endings. In [formatted tables](reference-options.qmd#table-widths), tabs expand to spaces. |
 | Nested image links | Formats when safe | Normalizes and wraps simple nested image labels and long destinations. |
 | Pandoc citations | Formats around | Protects citation spans such as `[@key]` and `[-@key]` while wrapping. |
 | Quarto divs | Formats when supported | Formats supported fenced div bodies recursively. |

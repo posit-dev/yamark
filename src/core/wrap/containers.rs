@@ -1,6 +1,7 @@
 //! Container drafts retain the logical body and prefix policy separately so
 //! wrapping and nested formatting cannot change list or quote membership.
 
+use super::TabOffsets;
 use super::plan::{Condition, Draft, FragmentInput, Prefix};
 use super::{
     MarkdownMultilineInlineScan, atx_heading_start, final_newline, markdown_block_start_line,
@@ -8,8 +9,38 @@ use super::{
     setext_underline_line, strip_final_newline,
 };
 use crate::core::document::FormatOptions;
-use crate::core::lines::text_lines as markdown_lines;
+use crate::core::lines::{TextLine, text_lines as markdown_lines};
 use crate::core::markdown_marker::markdown_list_marker;
+use crate::core::source::SourceBuffer;
+
+// Capture the authored column before stripping each prefix. Keep the tabs
+// themselves until we know which lines belong to a formatted table.
+#[derive(Default)]
+struct ContainerBody {
+    text: String,
+    tab_offsets: Vec<(usize, u8)>,
+}
+
+impl ContainerBody {
+    fn push(&mut self, line: TextLine<'_>, body: &str, offsets: TabOffsets<'_>) {
+        if body.contains('\t') {
+            let prefix = line.body.strip_suffix(body).expect("container line suffix");
+            let column = match prefix.rsplit_once('\t') {
+                Some((_, tail)) => tail.chars().count(),
+                None => offsets.column(line.body_start) + prefix.chars().count(),
+            };
+            self.tab_offsets.push((self.text.len(), (column % 4) as u8));
+        }
+        self.text.push_str(body);
+        self.text.push_str(line.newline);
+    }
+
+    fn finish(self) -> FragmentInput {
+        let mut buffer = SourceBuffer::nested(self.text);
+        buffer.tab_offsets = self.tab_offsets.into_boxed_slice();
+        FragmentInput::Buffer(std::sync::Arc::new(buffer))
+    }
+}
 
 pub fn format_markdown_list(source: &str, options: FormatOptions) -> String {
     prepare_markdown_list(source)
@@ -20,7 +51,7 @@ pub fn format_markdown_list(source: &str, options: FormatOptions) -> String {
 
 pub(crate) fn prepare_markdown_list(source: &str) -> Option<Draft> {
     let structure = crate::core::markdown::ListStructure::recognize(source)?;
-    prepare_markdown_list_structure(source, &structure)
+    prepare_markdown_list_structure(source, &structure, TabOffsets::default())
 }
 
 /// Layout consumes authored item and block boundaries; it never reclassifies
@@ -28,6 +59,7 @@ pub(crate) fn prepare_markdown_list(source: &str) -> Option<Draft> {
 pub(crate) fn prepare_markdown_list_structure(
     source: &str,
     structure: &crate::core::markdown::ListStructure,
+    offsets: TabOffsets<'_>,
 ) -> Option<Draft> {
     use crate::core::markdown::{ListBlockKind, leading_list_spaces};
 
@@ -87,21 +119,19 @@ pub(crate) fn prepare_markdown_list_structure(
                 if prefix.makes_child_code(indent) || prefix.misaligns_div(opener, indent) {
                     return None;
                 }
-                let mut nested = String::with_capacity(span.len());
+                let mut nested = ContainerBody::default();
+                nested.text.reserve(span.len());
+                let offsets = offsets.shifted(span.start());
                 for line in markdown_lines(span.span().slice(source)) {
-                    if !line.body.trim().is_empty() {
+                    let body = if line.body.trim().is_empty() {
+                        ""
+                    } else {
                         // Recognition proved the authored ASCII prefix exists.
-                        nested.push_str(&line.body[indent..]);
-                    }
-                    nested.push_str(line.newline);
+                        &line.body[indent..]
+                    };
+                    nested.push(line, body, offsets);
                 }
-                out.child(
-                    FragmentInput::Buffer(std::sync::Arc::new(
-                        crate::core::source::SourceBuffer::nested(nested),
-                    )),
-                    Prefix::Indent(indent),
-                    indent,
-                );
+                out.child(nested.finish(), Prefix::Indent(indent), indent);
             }
         }
     }
@@ -200,16 +230,16 @@ pub(crate) fn prepare_markdown_definition_list(source: &str) -> Option<Draft> {
 }
 
 pub fn format_markdown_blockquote(source: &str, options: FormatOptions) -> String {
-    prepare_markdown_blockquote(source)
+    prepare_markdown_blockquote(source, TabOffsets::default())
         .and_then(|mut draft| draft.resolve(source, options))
         .map(|plan| plan.emit(source))
         .unwrap_or_else(|| source.to_owned())
 }
 
-pub(crate) fn prepare_markdown_blockquote(source: &str) -> Option<Draft> {
+pub(crate) fn prepare_markdown_blockquote(source: &str, offsets: TabOffsets<'_>) -> Option<Draft> {
     Some(Draft::fallback(
         prepare_simple_markdown_blockquote(source),
-        prepare_rich_markdown_blockquote(source),
+        prepare_rich_markdown_blockquote(source, offsets),
     ))
 }
 
@@ -256,12 +286,12 @@ fn prepare_simple_markdown_blockquote(source: &str) -> Option<Draft> {
     ))
 }
 
-fn prepare_rich_markdown_blockquote(source: &str) -> Option<Draft> {
+fn prepare_rich_markdown_blockquote(source: &str, offsets: TabOffsets<'_>) -> Option<Draft> {
     if !blockquote_needs_rich_format(source) {
         return None;
     }
     let mut indent = None::<&str>;
-    let mut nested = String::new();
+    let mut nested = ContainerBody::default();
     for line in markdown_lines(source) {
         let body = line.body;
         let indent_len = body.bytes().take_while(|byte| *byte == b' ').count();
@@ -278,17 +308,14 @@ fn prepare_rich_markdown_blockquote(source: &str) -> Option<Draft> {
         }
         let rest = body[indent_len..].strip_prefix('>')?;
         let rest = rest.strip_prefix(' ').unwrap_or(rest);
-        nested.push_str(rest);
-        nested.push_str(line.newline);
+        nested.push(line, rest, offsets);
     }
 
     let indent = indent.unwrap_or("");
     let quote_prefix_width = indent.chars().count() + "> ".chars().count();
     let mut out = Draft::new();
     out.child(
-        FragmentInput::Buffer(std::sync::Arc::new(
-            crate::core::source::SourceBuffer::nested(nested),
-        )),
+        nested.finish(),
         Prefix::Quote(indent.into()),
         quote_prefix_width,
     );
@@ -413,7 +440,7 @@ pub(super) fn footnote_definition(source: &str) -> bool {
     indent <= 3 && trimmed.starts_with("[^") && markdown_reference_definition_start(trimmed)
 }
 
-pub(super) fn prepare_markdown_footnote(source: &str) -> Option<Draft> {
+pub(super) fn prepare_markdown_footnote(source: &str, offsets: TabOffsets<'_>) -> Option<Draft> {
     let newline = final_newline(source);
     let mut lines = markdown_lines(source);
     let first = lines.next()?;
@@ -468,8 +495,9 @@ pub(super) fn prepare_markdown_footnote(source: &str) -> Option<Draft> {
         let block_continuation_refs = block_continuation_refs?;
         return Some(prepare_markdown_footnote_block(
             source,
+            offsets,
             &label,
-            (first_content, first.newline),
+            first_content,
             &block_continuation_refs,
             &block_continuation_prefix,
             newline,
@@ -492,28 +520,27 @@ fn footnote_needs_recursive_body(first_content: &str, continuation_lines: &[(&st
 
 fn prepare_markdown_footnote_block(
     source: &str,
+    offsets: TabOffsets<'_>,
     label: &str,
-    first_line: (&str, &str),
+    first_content: &str,
     continuation_lines: &[(&str, &str)],
     continuation_prefix: &str,
     newline: &str,
 ) -> Draft {
-    let mut nested = String::new();
-    if !first_line.0.is_empty() {
-        nested.push_str(first_line.0);
-        nested.push_str(first_line.1);
+    let mut nested = ContainerBody::default();
+    let mut lines = markdown_lines(source);
+    let first = lines.next().expect("footnote label");
+    if !first_content.is_empty() {
+        nested.push(first, first_content, offsets);
     }
-    for (body, newline) in continuation_lines {
-        nested.push_str(body);
-        nested.push_str(newline);
+    for (line, (body, _)) in lines.zip(continuation_lines) {
+        nested.push(line, body, offsets);
     }
     let mut out = Draft::new();
     out.push_str(source, label);
     out.push_join_newline(newline);
     out.child(
-        FragmentInput::Buffer(std::sync::Arc::new(
-            crate::core::source::SourceBuffer::nested(nested),
-        )),
+        nested.finish(),
         Prefix::Footnote {
             indent: continuation_prefix.into(),
             newline: newline.into(),

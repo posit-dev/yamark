@@ -151,6 +151,9 @@ pub struct Line {
 #[derive(Debug, Clone)]
 pub struct SourceBuffer {
     text: String,
+    // Local line start and original column modulo four, only for lines
+    // with tabs in dedented Markdown.
+    pub(crate) tab_offsets: Box<[(usize, u8)]>,
     diagnostic_line_offset: usize,
     diagnostic_column_offset: usize,
     pub bom: Option<Span>,
@@ -158,7 +161,36 @@ pub struct SourceBuffer {
     pub dominant_line_ending: LineEnding,
 }
 
+/// Original starting columns for a slice of a dedented buffer.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct TabOffsets<'a> {
+    lines: &'a [(usize, u8)],
+    start: usize,
+}
+
+impl TabOffsets<'_> {
+    pub(crate) fn shifted(self, bytes: usize) -> Self {
+        Self {
+            start: self.start + bytes,
+            ..self
+        }
+    }
+
+    pub(crate) fn column(self, line_start: usize) -> usize {
+        self.lines
+            .binary_search_by_key(&(self.start + line_start), |&(byte, _)| byte)
+            .map_or(0, |i| usize::from(self.lines[i].1))
+    }
+}
+
 impl SourceBuffer {
+    pub(crate) fn tab_offsets(&self, start: usize) -> TabOffsets<'_> {
+        TabOffsets {
+            lines: &self.tab_offsets,
+            start,
+        }
+    }
+
     pub fn new(text: String) -> Self {
         let bom = text
             .starts_with('\u{feff}')
@@ -206,6 +238,7 @@ impl SourceBuffer {
 
         Self {
             text,
+            tab_offsets: Box::default(),
             diagnostic_line_offset: 0,
             diagnostic_column_offset: 0,
             bom,

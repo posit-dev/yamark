@@ -6,6 +6,13 @@ including spaces, tabs, escapes, and LF, CRLF, or CR line endings. Supported
 surrounding prose, links, and emphasis still receive the requested formatting.
 A multiline literal is one wrapping token and can exceed the requested width.
 
+Table layout is an exception. Pandoc expands tabs before parsing Markdown,
+so changing an earlier cell's padding can change the text of a code span.
+For lines with tabs, container preparation records the original starting
+column modulo four before stripping the prefix. Table layout uses that
+offset to expand tabs before splitting cells. Skipped tables and literals
+outside tables keep their original tabs.
+
 Container preparation removes structural prefixes and retains the remaining
 content and authored line endings. In a definition list, four authored spaces
 can precede content even when the formatted continuation prefix has five.

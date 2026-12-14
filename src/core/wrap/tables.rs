@@ -7,12 +7,22 @@ use super::{
     protected_spacing_span_can_start, protected_spacing_span_end, strip_final_newline,
 };
 use crate::core::document::{FormatOptions, MarkdownTableWidths};
+use crate::core::source::TabOffsets;
 use std::borrow::Cow;
 
 pub fn format_markdown_table(source: &str, options: FormatOptions) -> String {
-    let newline = final_newline(source);
+    format_pipe_table(source, TabOffsets::default(), options)
+}
+
+pub(crate) fn format_pipe_table(
+    source: &str,
+    offsets: TabOffsets<'_>,
+    options: FormatOptions,
+) -> String {
+    let expanded = expand_pandoc_table_tabs(source, offsets);
+    let newline = final_newline(&expanded);
     let join_newline = newline_for_join(newline, options);
-    let mut rows = markdown_line_bodies(source)
+    let mut rows = markdown_line_bodies(&expanded)
         .map(split_pipe_row)
         .collect::<Vec<_>>();
     if rows.len() < 2 || rows.iter().any(Vec::is_empty) {
@@ -45,7 +55,7 @@ pub fn format_markdown_table(source: &str, options: FormatOptions) -> String {
         // when rows were not originally aligned with one another.
         let mut out = String::new();
         let mut formatted_rows = rows.iter();
-        for (index, line) in markdown_line_bodies(source).enumerate() {
+        for (index, line) in markdown_line_bodies(&expanded).enumerate() {
             if index == 1 {
                 out.push_str(line);
             } else {
@@ -79,11 +89,7 @@ pub fn format_markdown_table(source: &str, options: FormatOptions) -> String {
         }
         return out;
     }
-    // Only protected tabs survive cell normalization. Keep the usual layout
-    // for them because Pandoc expands tabs based on their source column.
-    let compact = options.markdown_compact_tables
-        || (options.markdown_wrap.breaks_at_sentences()
-            && rows.iter().flatten().all(|cell| !cell.contains('\t')));
+    let compact = options.markdown_compact_tables || options.markdown_wrap.breaks_at_sentences();
     let mut widths = vec![0usize; columns];
     if !compact {
         for row in &rows {
@@ -104,7 +110,15 @@ pub fn format_markdown_table(source: &str, options: FormatOptions) -> String {
 }
 
 pub fn format_markdown_pandoc_table(source: &str, options: FormatOptions) -> String {
-    let expanded = expand_pandoc_table_tabs(source);
+    format_pandoc_table(source, TabOffsets::default(), options)
+}
+
+pub(crate) fn format_pandoc_table(
+    source: &str,
+    offsets: TabOffsets<'_>,
+    options: FormatOptions,
+) -> String {
+    let expanded = expand_pandoc_table_tabs(source, offsets);
     let table_source = expanded.as_ref();
     if let Some(formatted) = format_markdown_multiline_table(table_source, options) {
         return formatted;
@@ -123,30 +137,25 @@ pub fn format_markdown_pandoc_table(source: &str, options: FormatOptions) -> Str
     format_pandoc_table_lines(table_source, &lines, columns, 0..1, options)
 }
 
-fn expand_pandoc_table_tabs(source: &str) -> Cow<'_, str> {
+fn expand_pandoc_table_tabs<'a>(source: &'a str, offsets: TabOffsets<'_>) -> Cow<'a, str> {
     if !source.contains('\t') {
         return Cow::Borrowed(source);
     }
     // Match Pandoc's tabFilter with its default four-character tab stops.
     // It counts characters here, then splits table cells by display width.
     let mut out = String::with_capacity(source.len());
-    let mut column = 0usize;
-    for ch in source.chars() {
-        match ch {
-            '\t' => {
-                let padding = 4 - column % 4;
-                out.push_str(&" ".repeat(padding));
-                column += padding;
-            }
-            '\r' | '\n' => {
-                out.push(ch);
-                column = 0;
-            }
-            _ => {
-                out.push(ch);
-                column += 1;
-            }
+    for line in super::markdown_lines(source) {
+        let mut column = offsets.column(line.body_start);
+        let mut rest = line.body;
+        while let Some((before, after)) = rest.split_once('\t') {
+            out.push_str(before);
+            let padding = 4 - (column + before.chars().count()) % 4;
+            out.push_str(&"    "[..padding]);
+            column = 0;
+            rest = after;
         }
+        out.push_str(rest);
+        out.push_str(line.newline);
     }
     Cow::Owned(out)
 }

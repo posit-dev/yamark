@@ -161,6 +161,16 @@ fn late_options_use_the_original_literal_boundaries() {
 }
 
 #[test]
+fn quoted_table_tabs_use_the_original_column_after_mixed_line_endings() {
+    assert_format(
+        ">\r>\n> | N | E |\r> | --- | --- |\n> | a | `a\tb` |\n",
+        ">\r\n> | N | E |\n> | --- | --- |\n> | a | `a  b` |\n",
+        "sentence",
+        false,
+    );
+}
+
+#[test]
 fn unwrapped_nested_quotes_keep_line_scopes_and_depth_changes() {
     for (source, expected) in [
         (
