@@ -2,9 +2,13 @@
 
 `--wrap sentence` and `--wrap sentence:<n>` now use compact Markdown pipe tables. Editing a cell no longer changes the padding in other rows, keeping Git diffs small. `--table-widths preserve` still keeps the original widths.
 
+Use `yamark format -g '*.md' .` to format only `.md` files. Repeat `-g` or `--glob` to combine patterns, as in `yamark format -g '*.{md,qmd}' -g '!template/' .`. The same filters work with `--check` and `--diff`.
+
 To format the current directory in place, use `yamark format .`. Running `yamark format` by itself now shows help. In-place writes require a path, even when the directory contains a `yamark.toml`. To check or preview changes, use `yamark format --check .` or `yamark format --diff .`. Both still default to the current directory when the path is omitted.
 
-Use `exclude` in the `[format]` table of `yamark.toml` to keep files out of Yamark formatting. Its gitignore-style patterns are relative to the config directory. Unlike `.gitignore` and `.ignore`, which affect only directory traversal, `exclude` also applies to explicit paths and `--stdin-file-path`. Excluded file paths are counted as skipped, and stdin for an excluded path passes through unchanged. This also applies to editor Format Document and format-on-save; a configured next formatter still runs.
+Directory walks now include hidden paths such as `.agents/skills` and `.github/workflows`. Yamark still respects ignore files and skips common dependency directories, Quarto output and pkgdown sites by default.
+
+Set `include` and `exclude` under `[format]` in `yamark.toml` to select files for directory walks, explicit paths and editor formatting. For example, `include = ["**/*", "_site/README.md"]` adds one file to the default selection. `exclude` always wins. Excluded stdin passes through unchanged.
 
 The experimental `yamark git-filter` commands and the VS Code filtered diff have been removed. If you enabled the filter, [remove the driver and attributes](https://posit-dev.github.io/yamark/git-filter.html) in each clone before upgrading.
 

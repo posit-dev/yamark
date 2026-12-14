@@ -1,0 +1,24 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "guide.qmd": "#   Guide\n",
+    "guide.HTML.MD": "#   Rendered\n",
+    "other.HTML.MD": "#   Authored\n",
+    "_SITE/page.md": "#   Site\n"
+  }
+}
+-- args
+format guide.HTML.MD other.HTML.MD _SITE/page.md
+-- stdin
+-- stdout
+3 files scanned, 1 formatted, 0 unchanged, 2 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "guide.HTML.MD": "#   Rendered\n",
+  "other.HTML.MD": "# Authored\n",
+  "_SITE/page.md": "#   Site\n"
+}
+-- status
+0

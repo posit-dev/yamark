@@ -1,0 +1,16 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "[format]\ninclude = [\"_site/ \"]\n"
+  }
+}
+-- args
+format --stdin-file-path _site/README.md
+-- stdin
+#   Title
+-- stdout
+# Title
+-- stderr
+-- status
+0

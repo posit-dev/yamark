@@ -21,15 +21,9 @@ the output.
 | YAML scalars following `# fmt: markdown` | The scalar value as Markdown. | Explicit directive. |
 | YAML literal scalars following `# fmt: <name>` or `# fmt: embedded <name>` | The scalar value through a built-in or configured embedded formatter. | Explicit directive. |
 
-Extension matching is ASCII case-insensitive. In path mode, unsupported
-extensions are counted as skipped and do not make the run fail. An unsupported
-`--stdin-file-path` is an error because stdin mode requires file-aware behavior.
+Extension matching is ASCII case-insensitive. Use [`--glob`](cli-help.qmd#file-globs) to narrow the selection with case-sensitive patterns for one run. In path mode, unsupported extensions are counted as skipped and do not make the run fail. An unsupported `--stdin-file-path` is an error unless the path is excluded.
 
-Directory traversal skips hidden paths and respects `.gitignore`, `.ignore`,
-and global Git ignore files. Passing a hidden path explicitly selects it. To
-have Yamark skip a file even when it is passed explicitly or through
-`--stdin-file-path`, list it under
-[`exclude`](reference-config.qmd#excluded-files) in `yamark.toml`.
+Directory walks include hidden paths and respect `.gitignore`, `.ignore`, and global Git ignore files. The [file selection rules](reference-config.qmd#excluded-files) in `yamark.toml` and the default exclusions also apply to explicit paths and `--stdin-file-path`.
 
 ## JSON-to-YAML projection
 

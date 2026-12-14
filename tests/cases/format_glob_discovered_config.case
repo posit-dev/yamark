@@ -1,0 +1,22 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "docs/page.md": "#   Page\n",
+    "other/yamark.toml": "unknown = true\n",
+    "other/_site/index.md": "#   Generated\n"
+  }
+}
+-- args
+format -g docs/*.md .
+-- stdin
+-- stdout
+3 files scanned, 1 formatted, 0 unchanged, 2 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "docs/page.md": "# Page\n",
+  "other/_site/index.md": "#   Generated\n"
+}
+-- status
+0
