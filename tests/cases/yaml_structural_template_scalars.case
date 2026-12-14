@@ -12,6 +12,8 @@ message: 'Hello
 --- "foo
 
   bar"
+--- !md "Hello
+  world"
 ---
 tags: [one,two]
 -- stdout
@@ -26,6 +28,8 @@ message: 'Hello
 --- "foo
 
   bar"
+--- !md "Hello
+  world"
 ---
 tags: [one, two]
 -- stderr

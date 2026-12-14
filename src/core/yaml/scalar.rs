@@ -101,6 +101,15 @@ pub(super) struct YamlScalarEmitPosition {
     pub(super) root_line_start: bool,
 }
 
+// Neither ordinary nor Markdown layout may introduce a block header
+// immediately after `---`. The parser preserves those streams as opaque.
+fn follows_inline_document_marker(source: &SourceBuffer, node: &YamlAstNode) -> bool {
+    node.leading_trivia.last().is_some_and(|trivia| {
+        trivia.kind == YamlTriviaKind::DocumentMarker
+            && !source.slice(trivia.span).ends_with(['\r', '\n'])
+    })
+}
+
 pub(super) fn emit_yaml_rendered_scalar_plan(
     out: &mut String,
     source: &SourceBuffer,
@@ -111,6 +120,9 @@ pub(super) fn emit_yaml_rendered_scalar_plan(
     position: YamlScalarEmitPosition,
 ) {
     match &node.emit {
+        YamlEmitPlan::Rendered(
+            YamlRenderedKind::EmptyMarkdownScalar | YamlRenderedKind::InlineMarkdownScalar,
+        ) if follows_inline_document_marker(source, node) => out.push_str(source.slice(node.span)),
         YamlEmitPlan::Rendered(YamlRenderedKind::EmptyMarkdownScalar) => {
             out.push_str(&render_empty_markdown_scalar(
                 source,
@@ -486,11 +498,7 @@ fn render_scalar_block_layout(
     body_indent: Option<usize>,
     literal_body_indent: usize,
 ) -> Option<String> {
-    // An inline block header after `---` is outside the supported YAML grammar.
-    if node.leading_trivia.last().is_some_and(|trivia| {
-        trivia.kind == YamlTriviaKind::DocumentMarker
-            && !source.slice(trivia.span).ends_with(['\r', '\n'])
-    }) {
+    if follows_inline_document_marker(source, node) {
         return None;
     }
     // Literal and folded layouts share the decoded value for this emission.
