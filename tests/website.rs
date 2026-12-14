@@ -1556,6 +1556,7 @@ fn website_documents_editor_and_pre_commit_integrations() {
         assert!(page.contains("editors.qmd#format-on-save"));
         assert!(page.contains(hook));
         assert!(page.contains("pre-commit install"));
+        assert!(page.contains("pre-commit run yamark-format"));
         assert!(page.contains("yamark format --check ."));
     }
     for page in [git_filter, rendered_git_filter] {

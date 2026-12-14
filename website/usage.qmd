@@ -88,6 +88,8 @@ Pre-commit builds Yamark from the pinned revision with Rust and caches the binar
 
 If formatting changes a file, the commit stops. Review the edits with `git diff`, stage the changes you want, and commit again. Use `git add -p` to keep unrelated edits out of the commit.
 
+If unstaged edits conflict with formatting, pre-commit warns that it is rolling back fixes. It restores your edits and undoes the formatting. Set the unstaged edits aside, leaving the staged changes intact. Run `pre-commit run yamark-format`, review and stage the formatting, then commit before reapplying your edits.
+
 ### Check formatting in CI {#ci-and-stdin}
 
 Run this from the repository root in CI so the check also covers contributors who haven't installed the hook.
