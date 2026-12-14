@@ -78,7 +78,11 @@ Use positive patterns in `include`. Within `exclude`, a later `!` pattern can un
 
 #### Ignore files and explicit paths
 
-Directory walks respect `.gitignore`, `.ignore`, and global Git ignore files, even when `include` names an ignored file. Passing the file explicitly or using `--stdin-file-path` bypasses those ignore files. Yamark's default exclusions, `include`, `exclude`, and `--glob` still apply.
+Yamark checks `.gitignore`, `.ignore`, and global Git ignore files for entries below the directory where a walk starts. An `include` pattern cannot restore an ignored entry.
+
+Passing a directory explicitly starts a walk there even if the directory itself is ignored. For example, if `.gitignore` contains `/generated/`, `yamark format .` skips that directory, but `yamark format generated/` can rewrite files inside it. Ignore rules for individual entries still apply.
+
+Passing a file explicitly or using `--stdin-file-path` bypasses ignore files. Yamark's default exclusions, `include`, `exclude`, and `--glob` still apply to all of these commands.
 
 | Selection | Result for an excluded file |
 | --- | --- |

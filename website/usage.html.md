@@ -86,7 +86,7 @@ repos:
     - id: yamark-format
 ```
 
-The example pins the first commit with the hook. You can also set `rev` to a Yamark release tag that includes the hook.
+The example pins the first commit with the hook. That revision supports `exclude` but rejects `include` and predates the default exclusions. To use `include` or rely on the default exclusions, set `rev` to a commit or release tag that supports them before installing the hook.
 
 Install pre-commit if needed, then run `pre-commit install --install-hooks` once per clone.
 
@@ -111,7 +111,7 @@ yamark format --check .
 
 The check leaves files unchanged and exits with status `1` if any selected file needs formatting. Use the same Yamark version and embedded formatters locally and in CI.
 
-The hook passes staged files by name, including any ignored files that a directory walk skips. To check those files in CI, list them explicitly, for example `yamark format --check . ignored.md`. Both the hook and the CI check respect `include`, `exclude`, and the default exclusions.
+The hook passes staged files by name, including any ignored files that a directory walk skips. To check those files in CI, list them explicitly, for example `yamark format --check . ignored.md`.
 
 ## Preview changes and format stdin
 
