@@ -371,16 +371,21 @@ fn prepare_nested_blockquote_markers(source: &str, offsets: TabOffsets<'_>) -> O
         } else {
             depth = Some(line_depth);
         }
+        if rest.trim().is_empty() {
+            return prepare_varying_nested_quote_lines(source);
+        }
         pieces.push((rest, line.newline));
     }
     let indent = indent.unwrap_or("");
     let depth = depth?;
     let prefix = format!("{indent}{}", "> ".repeat(depth));
-    // A uniform run of nested markers usually wraps as one paragraph.
-    // Give tables their own block layout before joining any lines.
-    if pieces
-        .windows(2)
-        .any(|pair| crate::core::markdown::pipe_table_start(pair[0].0, pair[1].0))
+    // Only a standalone table can bypass the nested quote's line scopes.
+    // Parsing adjacent prose or directives as a new document changes them.
+    if let [(header, _), (delimiter, _), rows @ ..] = pieces.as_slice()
+        && crate::core::markdown::pipe_table_start(header, delimiter)
+        && rows
+            .iter()
+            .all(|(body, _)| crate::core::markdown::pipe_table_body_row(body))
     {
         let mut nested = ContainerBody::default();
         for (line, (body, _)) in markdown_lines(source).zip(pieces) {
@@ -390,9 +395,6 @@ fn prepare_nested_blockquote_markers(source: &str, offsets: TabOffsets<'_>) -> O
         let outer = prefix.strip_suffix("> ").expect("nested quote prefix");
         out.child(nested.finish(), Prefix::Quote(outer.into()), prefix.len());
         return Some(out);
-    }
-    if pieces.iter().any(|(rest, _)| rest.trim().is_empty()) {
-        return prepare_varying_nested_quote_lines(source);
     }
     Some(prepare_prefixed_markdown_lines(
         source, &pieces, &prefix, &prefix, true,

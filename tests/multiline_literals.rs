@@ -178,6 +178,10 @@ fn unwrapped_nested_quotes_keep_line_scopes_and_depth_changes() {
             "> > Before <tag> value.\n> > Next [r](t) *outside*.\n",
         ),
         (
+            "> > Before <tag> value.\n> > Next [r](  t  )\n> >\n> > | A | B |\n> > | --- | --- |\n",
+            "> > Before <tag> value.\n> > Next [r](t)\n> >\n> > | A | B |\n> > | --- | --- |\n",
+        ),
+        (
             "> > Before [r](  t  ) _outside_.\n> > > Next [r](  t  ) _outside_.\n",
             "> > Before [r](t) *outside*.\n> > > Next [r](t) *outside*.\n",
         ),

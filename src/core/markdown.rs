@@ -1757,7 +1757,7 @@ fn pipe_table_delimiter(text: &str) -> bool {
     saw_dash
 }
 
-fn pipe_table_body_row(text: &str) -> bool {
+pub(crate) fn pipe_table_body_row(text: &str) -> bool {
     let trimmed = text.trim();
     !trimmed.is_empty() && trimmed.contains('|')
 }

@@ -4,10 +4,22 @@ format --stdin-file-path input.md --wrap sentence:72
 >>| A | B |
 >>| --- | --- |
 >>| x | `a	b` |
+
+>> <!-- fmt: skip file -->
+>>
+>> | A | B |
+>> | --- | --- |
+>> | x | `a	b` |
 -- stdout
 > > | A | B |
 > > | --- | --- |
 > > | x | `a  b` |
+
+>> <!-- fmt: skip file -->
+>>
+>> | A | B |
+>> | --- | --- |
+>> | x | `a	b` |
 -- stderr
 -- status
 0
