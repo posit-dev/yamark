@@ -7,35 +7,39 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use super::{Config, discover_config_path, written_absolute_path};
 use crate::diagnostic::{Result, YamarkError};
 
-fn vcs_dir(dir: &Path) -> bool {
-    // Reserve case variants even for virtual paths that cannot be resolved
-    // on disk. An explicit .GIT path can refer to the same metadata as .git.
+// Case variants can name the same output or metadata on disk. Apply the
+// same built-in exclusions to virtual editor paths and on every platform.
+fn named_dir(dir: &Path, names: &[&str]) -> bool {
     dir.file_name().is_some_and(|name| {
-        [".git", ".hg", ".svn", ".jj", ".sl"]
+        names
             .iter()
-            .any(|vcs| name.eq_ignore_ascii_case(vcs))
+            .any(|candidate| name.eq_ignore_ascii_case(candidate))
     })
 }
 
+fn vcs_dir(dir: &Path) -> bool {
+    named_dir(dir, &[".git", ".hg", ".svn", ".jj", ".sl"])
+}
+
 fn default_excluded_dir(dir: &Path) -> bool {
-    matches!(
-        dir.file_name().and_then(|s| s.to_str()),
-        Some(
-            ".venv"
-                | "venv"
-                | "site-packages"
-                | ".tox"
-                | ".nox"
-                | "renv"
-                | "revdep"
-                | ".Rproj.user"
-                | "node_modules"
-                | ".quarto"
-                | "_freeze"
-                | "_site"
-                | "_book"
-                | "site_libs"
-        )
+    named_dir(
+        dir,
+        &[
+            ".venv",
+            "venv",
+            "site-packages",
+            ".tox",
+            ".nox",
+            "renv",
+            "revdep",
+            ".Rproj.user",
+            "node_modules",
+            ".quarto",
+            "_freeze",
+            "_site",
+            "_book",
+            "site_libs",
+        ],
     ) || (dir.join("pkgdown.yml").is_file() && dir.join("index.html").is_file())
 }
 
@@ -87,10 +91,16 @@ pub(crate) fn should_descend(dir: &Path, explicit: Option<&Config>) -> Result<bo
 }
 
 fn quarto_intermediate(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|s| s.to_str())
-        .and_then(|name| name.strip_suffix(".html.md"))
-        .is_some_and(|stem| path.with_file_name(format!("{stem}.qmd")).is_file())
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+    {
+        return false;
+    }
+    let html = path.with_extension("");
+    html.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
+        && html.with_extension("qmd").is_file()
 }
 
 // The empty parent of a top-level file is the config root itself. A

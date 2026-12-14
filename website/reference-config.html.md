@@ -47,7 +47,7 @@ Omitting `include` selects all [supported files](reference-files.qmd#files-and-r
 
 #### Default exclusions
 
-Yamark visits hidden paths such as `.agents/skills` and `.github/workflows`. It skips the following paths by default.
+Yamark visits hidden paths such as `.agents/skills` and `.github/workflows`. It skips the following paths by default. Yamark ignores ASCII case when matching the directory names and the `.html.md` suffix in this table.
 
 | Source | Paths skipped |
 | --- | --- |
