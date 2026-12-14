@@ -5,6 +5,12 @@ format --stdin-file-path input.md --wrap sentence
 | ---- | ------- |
 | a    | `"a	b"` |
 
+<!-- fmt: markdown -->
+>First sentence. Second sentence.
+>
+>*a	b*
+
+<!-- fmt: markdown -->
 >| Name | Example |
 >| ---- | ------- |
 >| a | `"a	b"` |
@@ -17,6 +23,13 @@ format --stdin-file-path input.md --wrap sentence
 | ---- | ------- |
 | a    | `"a	b"` |
 
+<!-- fmt: markdown -->
+> First sentence.
+> Second sentence.
+>
+> *a	b*
+
+<!-- fmt: markdown -->
 >| Name | Example |
 >| ---- | ------- |
 >| a | `"a	b"` |

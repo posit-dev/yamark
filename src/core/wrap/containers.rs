@@ -277,13 +277,15 @@ fn prepare_rich_markdown_blockquote(source: &str) -> Option<Draft> {
             indent = Some(line_indent);
         }
         let rest = body[indent_len..].strip_prefix('>')?;
-        // Restoring "> " would shift a protected tab even if the child
-        // keeps its own layout, changing how Pandoc expands the tab.
+        // Restoring "> " on a pipe row could shift a protected tab even
+        // when the table keeps its layout. Preserve the whole quote so
+        // cleanup cannot strip hard breaks or skipped content around it.
         if !rest.starts_with(' ')
             && rest.contains('\t')
+            && rest.contains('|')
             && normalize_spaces_preserving_protected_spans(rest).contains('\t')
         {
-            return None;
+            return Some(Draft::verbatim_source());
         }
         let rest = rest.strip_prefix(' ').unwrap_or(rest);
         nested.push_str(rest);

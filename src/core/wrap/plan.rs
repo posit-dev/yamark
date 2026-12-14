@@ -55,6 +55,7 @@ pub(crate) struct Plan {
 #[derive(Debug, Clone)]
 pub(super) enum Item {
     Text(Text),
+    VerbatimSource,
     Inline(InlinePlan),
     Unwrapped(UnwrappedPlan),
     Scoped {
@@ -378,6 +379,11 @@ impl Plan {
         for item in &self.items {
             match item {
                 Item::Text(text) => output.text.push_str(text.get(source)),
+                Item::VerbatimSource => {
+                    let start = output.text.len();
+                    output.text.push_str(source);
+                    output.verbatim.push(Span::new(start, output.text.len()));
+                }
                 Item::Inline(inline) => inline.emit(source, output),
                 Item::Unwrapped(inline) => {
                     output.text.push_str(inline.first_prefix.get(source));
@@ -531,6 +537,7 @@ enum DraftBody {
 enum DraftItem {
     JoinNewline(Box<str>),
     Text(Text),
+    VerbatimSource,
     Inline(InlineDraft),
     Child {
         input: FragmentInput,
@@ -583,6 +590,12 @@ impl Draft {
     pub(super) fn text(source: &str, text: &str) -> Self {
         let mut draft = Self::new();
         draft.push_str(source, text);
+        draft
+    }
+
+    pub(super) fn verbatim_source() -> Self {
+        let mut draft = Self::new();
+        draft.items_mut().push(DraftItem::VerbatimSource);
         draft
     }
 
@@ -718,6 +731,7 @@ impl Draft {
                     plan.push_str(source, newline_for_join(newline, options))
                 }
                 DraftItem::Text(text) => plan.items.push(Item::Text(text.clone())),
+                DraftItem::VerbatimSource => plan.items.push(Item::VerbatimSource),
                 DraftItem::Inline(inline) => {
                     let unwrapped = matches!(
                         options.markdown_wrap,

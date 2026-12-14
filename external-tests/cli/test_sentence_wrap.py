@@ -83,6 +83,7 @@ def test_pipe_table_retains_code_tab_expansion(wrap: str) -> None:
     source = (
         '| Name | Example |\n| ---- | ------- |\n| a   | `"a\tb"` |\n'
         "\n"
+        "> One  \n> two\n>\n"
         '>| Name | Example |\n>| ---- | ------- |\n>| a | `"a\tb"` |\n'
     )
     output = format_markdown(source, wrap)

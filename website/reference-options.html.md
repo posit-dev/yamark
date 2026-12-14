@@ -77,7 +77,7 @@ For Pandoc tables, this keeps the borders and gaps that determine widths. For
 pipe tables, it keeps separator lengths and row widths, even when the original
 rows are not aligned with one another.
 
-Yamark leaves a pipe table unchanged if a tab occurs inside protected text such as inline code. Pandoc expands tabs based on their position in the line, so changing the padding in an earlier cell could change the code.
+Yamark leaves a pipe table unchanged if a tab occurs inside protected text such as inline code. Pandoc expands tabs based on their position in the line, so changing the padding in an earlier cell could change the code. If adding a space after a blockquote marker (`>`) would move such a tab, Yamark preserves the whole blockquote.
 
 Pandoc can use source widths to determine rendered column proportions and
 wrapping. Choose `preserve` when those widths are intentional:
