@@ -113,6 +113,13 @@ fn literal_component(part: &str) -> Option<String> {
 
 impl Include {
     pub(super) fn parse(pattern: &str) -> Result<Self> {
+        // GitignoreBuilder trims trailing whitespace unless the final space
+        // is escaped. Use the same spelling for the prefix and directory flag.
+        let pattern = if pattern.ends_with("\\ ") {
+            pattern
+        } else {
+            pattern.trim_end()
+        };
         if pattern.starts_with('!') {
             return Err(YamarkError::new(
                 "format.include accepts positive globs only. Use format.exclude to exclude files",
