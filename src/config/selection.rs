@@ -8,10 +8,13 @@ use super::{Config, discover_config_path, written_absolute_path};
 use crate::diagnostic::{Result, YamarkError};
 
 fn vcs_dir(dir: &Path) -> bool {
-    matches!(
-        dir.file_name().and_then(|s| s.to_str()),
-        Some(".git" | ".hg" | ".svn" | ".jj" | ".sl")
-    )
+    // Reserve case variants even for virtual paths that cannot be resolved
+    // on disk. An explicit .GIT path can refer to the same metadata as .git.
+    dir.file_name().is_some_and(|name| {
+        [".git", ".hg", ".svn", ".jj", ".sl"]
+            .iter()
+            .any(|vcs| name.eq_ignore_ascii_case(vcs))
+    })
 }
 
 fn default_excluded_dir(dir: &Path) -> bool {

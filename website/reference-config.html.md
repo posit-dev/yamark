@@ -65,7 +65,9 @@ include = ["**/*", "_site/README.md"]
 
 This selects the usual files plus `_site/README.md`. Other files in `_site/` stay excluded. To select **only** that file, use `include = ["_site/README.md"]`.
 
-An inclusion must spell out the path through the skipped directory before the first wildcard. For example, `_site/**/*.md` selects Markdown files in that directory, while `*.md` leaves it alone. Name a Quarto intermediate such as `guide.html.md` in full to select it. Use `exclude` for custom output directories. Version control metadata under `.git/`, `.hg/`, `.svn/`, `.jj/`, and `.sl/` is always skipped.
+An inclusion must spell out the path through the skipped directory before the first wildcard. For example, `_site/**/*.md` selects Markdown files in that directory, while `*.md` leaves it alone. Name a Quarto intermediate such as `guide.html.md` in full to select it. Use `exclude` for custom output directories.
+
+Yamark always skips version control metadata under `.git/`, `.hg/`, `.svn/`, `.jj/`, and `.sl/`, regardless of ASCII case.
 
 #### Pattern rules
 

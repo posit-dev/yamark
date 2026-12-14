@@ -1,0 +1,16 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "[format]\ninclude = [\".GIT/notes.md\"]\n"
+  }
+}
+-- args
+format --stdin-file-path .GIT/notes.md
+-- stdin
+#   Notes
+-- stdout
+#   Notes
+-- stderr
+-- status
+0
