@@ -1118,9 +1118,12 @@ fn block_scalar_at_impl(
             continue;
         }
         let indent = candidate.bytes().take_while(|byte| *byte == b' ').count();
-        // Any nonblank line below the content indentation is outside the
-        // scalar, even if it is still indented past the parent.
-        if indent <= base_indent || content_indent.is_some_and(|required| indent < required) {
+        // Comments below the content indentation belong to YAML, even when
+        // they remain indented farther than the scalar's enclosing parent.
+        if indent <= base_indent
+            || candidate.as_bytes().get(indent) == Some(&b'#')
+                && content_indent.is_some_and(|content_indent| indent < content_indent)
+        {
             break;
         }
         content_indent.get_or_insert(indent);

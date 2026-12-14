@@ -5,9 +5,10 @@
 //! ownership boundary does not add a source or AST traversal.
 
 use super::block_scalar::{
-    block_scalar_body_reindent_is_safe, block_scalar_following_comment_indent,
-    inline_markdown_scalar_is_renderable, markdown_block_scalar_body_is_empty,
-    resolve_inline_markdown_plan, yaml_scalar_keeps_parent_header, yaml_tag_is_markdown,
+    block_scalar_body_indent, block_scalar_body_reindent_is_safe,
+    block_scalar_following_comment_indent, inline_markdown_scalar_is_renderable,
+    markdown_block_scalar_body_is_empty, resolve_inline_markdown_plan,
+    yaml_scalar_keeps_parent_header, yaml_tag_is_markdown,
 };
 use super::flow_emit::{
     flow_trailing_comment, mapping_pair_child_indent, planned_yaml_inline_width_or_source,
@@ -25,10 +26,10 @@ use super::{YamlParser, YamlTemplatePresence};
 use crate::config::Config;
 use crate::core::directives::{DirectiveDelta, TemplateDelimiter};
 use crate::core::document::{Document, FormatOptions};
-use crate::core::source::{SourceBuffer, SourceSpan};
+use crate::core::source::{SourceBuffer, SourceSpan, Span};
 use crate::core::yaml_model::{
-    YamlAstKind, YamlAstNode, YamlDocumentAst, YamlEmitPlan, YamlNodeId, YamlRenderedKind,
-    YamlScalar, YamlScalarStyle, YamlTrivia,
+    YamlAstKind, YamlAstNode, YamlBlockScalarHeader, YamlDocumentAst, YamlEmitPlan, YamlNodeId,
+    YamlRenderedKind, YamlScalar, YamlScalarStyle, YamlTrivia,
 };
 use std::collections::HashMap;
 
@@ -79,6 +80,34 @@ struct StructuralTemplates<'a> {
 }
 
 impl StructuralTemplates<'_> {
+    fn below_block_indent(
+        &mut self,
+        body: Span,
+        header: YamlBlockScalarHeader,
+        delimiters: &[TemplateDelimiter],
+    ) -> bool {
+        // The parser retains underindented lines to preserve malformed blocks.
+        // A template on such a line is outside the literal content.
+        let text = self.source.slice(body);
+        let required = header
+            .indent
+            .map(|n| header.base_indent + usize::from(n))
+            .or_else(|| block_scalar_body_indent(text));
+        let Some(required) = required else {
+            return false;
+        };
+        let mut start = body.start;
+        for line in text.split_inclusive(['\r', '\n']) {
+            if line.len() - line.trim_start_matches(' ').len() < required
+                && self.at(start, delimiters)
+            {
+                return true;
+            }
+            start += line.len();
+        }
+        false
+    }
+
     fn in_opaque(&mut self, span: SourceSpan, delimiters: &[TemplateDelimiter]) -> bool {
         // A preserved root has no child nodes. Use the same scalar boundaries
         // as the syntax scan so literal content cannot freeze later documents.
@@ -89,11 +118,14 @@ impl StructuralTemplates<'_> {
             if self.at(start, delimiters) {
                 return true;
             }
-            let scalar = block_scalar_at(self.source, line, end)
-                .map(|block| block.full)
-                .or_else(|| {
-                    supported_quoted_scalar_block_at(self.source, line, end).map(|block| block.full)
-                });
+            let scalar = if let Some(block) = block_scalar_at(self.source, line, end) {
+                if self.below_block_indent(block.body, block.header_info, delimiters) {
+                    return true;
+                }
+                Some(block.full)
+            } else {
+                supported_quoted_scalar_block_at(self.source, line, end).map(|block| block.full)
+            };
             line = scalar.map_or(line + 1, |span| self.source.line_at_byte(span.end - 1) + 1);
         }
         false
@@ -367,6 +399,13 @@ impl<'a> YamlPlanner<'a> {
         // Use the parsed spans to identify line starts outside strings. The
         // template itself can contain apparent YAML keys, comments or dedents.
         let span = match &node.kind {
+            YamlAstKind::Scalar(YamlScalar {
+                body: Some(body),
+                block_header: Some(header),
+                ..
+            }) => {
+                return templates.below_block_indent(body.span(), *header, delimiters);
+            }
             YamlAstKind::Scalar(scalar) if scalar.style != YamlScalarStyle::Plain => return false,
             YamlAstKind::Scalar(scalar) => scalar.value,
             YamlAstKind::Opaque(_) => return templates.in_opaque(node.span, delimiters),
