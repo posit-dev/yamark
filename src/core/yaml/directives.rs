@@ -8,7 +8,7 @@ use super::syntax::{
 };
 use crate::config::Config;
 use crate::core::directives::{
-    Directive, DirectiveDelta, file_scope_delta, parse_yaml_hash_directive,
+    Directive, DirectiveDelta, StateId, file_scope_delta, parse_yaml_hash_directive,
 };
 use crate::core::document::{Document, FormatOptions};
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
@@ -63,6 +63,10 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 )?;
                 Some(YamlTriviaKind::Directive)
             } else if text.trim_ascii_start().starts_with('#') {
+                if self.plan_emits {
+                    let state = self.engine.state_for_node(&mut self.doc, false);
+                    self.doc.yaml_comment_lines.push((line.full, state));
+                }
                 Some(YamlTriviaKind::Comment)
             } else {
                 None
@@ -229,14 +233,18 @@ pub(super) fn patch_existing_ast_states(
     ast: &mut YamlDocumentAst,
     delta: &DirectiveDelta,
 ) {
-    let mut patched = Vec::with_capacity(ast.nodes.len());
-    for node in &ast.nodes {
-        let mut state = doc.states.get(node.state).clone();
+    let mut patch = |id: &mut StateId| {
+        let mut state = doc.states.get(*id).clone();
         delta.apply_to(&mut state);
-        patched.push(doc.states.intern(state));
+        *id = doc.states.intern(state);
+    };
+    for node in &mut ast.nodes {
+        patch(&mut node.state);
     }
-    for (node, state) in ast.nodes.iter_mut().zip(patched) {
-        node.state = state;
+    if !delta.add_template_delimiters.is_empty() {
+        for (_, state) in &mut doc.yaml_comment_lines {
+            patch(state);
+        }
     }
 }
 

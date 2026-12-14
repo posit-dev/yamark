@@ -1,0 +1,61 @@
+-- args
+format --stdin-file-path input.md --verify
+-- stdin
+```yaml
+data: hello
+  {{ "\nscript: | # header" }}
+  tags: [one,two]
+```
+
+```yaml
+<%= render partial: "header" %>
+  tags: [one,two]
+```
+
+```yaml
+#{ header }
+  tags: [one,two]
+# fmt: template.delimiters "#{" "}" scope=file
+```
+
+```yaml
+#{ header }
+  tags: [one,two]
+```
+
+```yaml
+items: # fmt: template.delimiters "<<" ">>" scope=next
+  << key >>: value
+tags: [one,two]
+```
+-- stdout
+```yaml
+data: hello
+  {{ "\nscript: | # header" }}
+  tags: [one,two]
+```
+
+```yaml
+<%= render partial: "header" %>
+  tags: [one,two]
+```
+
+```yaml
+#{ header }
+  tags: [one,two]
+# fmt: template.delimiters "#{" "}" scope=file
+```
+
+```yaml
+#{ header }
+  tags: [one, two]
+```
+
+```yaml
+items: # fmt: template.delimiters "<<" ">>" scope=next
+  << key >>: value
+tags: [one,two]
+```
+-- stderr
+-- status
+0

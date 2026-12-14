@@ -22,12 +22,12 @@ use super::table::{
 };
 use super::{YamlParser, YamlTemplatePresence};
 use crate::config::Config;
-use crate::core::directives::DirectiveDelta;
+use crate::core::directives::{DirectiveDelta, TemplateDelimiter};
 use crate::core::document::{Document, FormatOptions};
 use crate::core::source::{SourceBuffer, SourceSpan};
 use crate::core::yaml_model::{
     YamlAstKind, YamlAstNode, YamlDocumentAst, YamlEmitPlan, YamlNodeId, YamlRenderedKind,
-    YamlScalar, YamlScalarStyle,
+    YamlScalar, YamlScalarStyle, YamlTrivia,
 };
 use std::collections::HashMap;
 
@@ -68,6 +68,63 @@ impl YamlPlanRefresh {
             // selects RetainCaches explicitly when no file policy changed.
             Self::Layout
         }
+    }
+}
+
+struct StructuralTemplates<'a> {
+    source: &'a SourceBuffer,
+    end: usize,
+    last_closers: HashMap<String, Option<usize>>,
+}
+
+impl StructuralTemplates<'_> {
+    fn in_flow(
+        &mut self,
+        value: SourceSpan,
+        trivia: &[YamlTrivia],
+        delimiters: &[TemplateDelimiter],
+    ) -> bool {
+        // The entries have their own nodes. Check only the opening line and
+        // comments here, leaving quoted continuations to their scalar nodes.
+        self.at(value.start(), delimiters)
+            || trivia
+                .iter()
+                .any(|item| self.at(item.span.start(), delimiters))
+    }
+
+    fn at(&mut self, start: usize, delimiters: &[TemplateDelimiter]) -> bool {
+        let source = &self.source.as_str()[..self.end];
+        let mut text = &source[start..];
+        if start == 0 && self.source.bom.is_some() {
+            text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        }
+        let text = text.trim_start_matches([' ', '\t']);
+        for delimiter in delimiters {
+            let Some(rest) = text.strip_prefix(&delimiter.open) else {
+                continue;
+            };
+            let prefix = source[..start].trim_end_matches([' ', '\t']);
+            if !prefix.is_empty() && !prefix.ends_with(['\r', '\n']) {
+                return false;
+            }
+            // An opener that is itself a complete mapping key (e.g. `<<:`)
+            // must not pair with a closer in its value.
+            if let Some(value) = rest.trim_start_matches([' ', '\t']).strip_prefix(':')
+                && (value.is_empty() || value.starts_with(char::is_whitespace))
+            {
+                continue;
+            }
+            // A closer can be in a different YAML node. Search once per
+            // delimiter even when the input has many unmatched openers.
+            let last = self
+                .last_closers
+                .entry(delimiter.close.clone())
+                .or_insert_with(|| source.rfind(&delimiter.close));
+            if last.is_some_and(|pos| pos >= self.end - rest.len()) {
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -140,11 +197,23 @@ impl<'a> YamlPlanner<'a> {
         }
         let replan_all = !matches!(refresh, YamlPlanRefresh::RetainCaches);
         let node_count = self.ast.nodes.len();
-        let mut last_closers = HashMap::new();
+        let mut templates = StructuralTemplates {
+            source: self.source,
+            end: self.doc.range.end,
+            last_closers: HashMap::new(),
+        };
+        // A late file-scoped directive can add a delimiter that starts with '#'.
+        for &(line, state) in &self.doc.yaml_comment_lines {
+            let delimiters = &self.doc.state(state).template_delimiters;
+            if templates.at(line.start(), delimiters) {
+                self.doc.yaml_has_structural_template = true;
+                return;
+            }
+        }
         for index in 0..node_count {
             let id = YamlNodeId::new(index);
             // A late delimiter directive may change the decision for an earlier line.
-            if self.has_structural_template(self.ast.node(id), &mut last_closers) {
+            if self.has_structural_template(self.ast.node(id), &mut templates) {
                 self.doc.yaml_has_structural_template = true;
                 return;
             }
@@ -240,7 +309,7 @@ impl<'a> YamlPlanner<'a> {
     fn has_structural_template(
         &self,
         node: &YamlAstNode,
-        last_closers: &mut HashMap<String, Option<usize>>,
+        templates: &mut StructuralTemplates<'_>,
     ) -> bool {
         if !self
             .template_presence
@@ -248,58 +317,40 @@ impl<'a> YamlPlanner<'a> {
         {
             return false;
         }
-        // A node's full span can include its parent key. Check each value and
-        // key separately so an opener in one cannot pair with a closer in the other.
-        let (span, check_continuations) = match &node.kind {
+        let delimiters = &self.doc.state(node.state).template_delimiters;
+        // Use the parsed spans to identify line starts outside strings. The
+        // template itself can contain apparent YAML keys, comments or dedents.
+        let span = match &node.kind {
             YamlAstKind::Scalar(scalar) if scalar.style != YamlScalarStyle::Plain => return false,
-            YamlAstKind::Scalar(scalar) => (scalar.value, true),
-            YamlAstKind::Opaque(_) => (node.span, true),
-            YamlAstKind::FlowMapping(mapping) => (mapping.value, false),
-            YamlAstKind::FlowSequence(sequence) => (sequence.value, false),
-            YamlAstKind::Mapping(_)
-            | YamlAstKind::Sequence(_)
-            | YamlAstKind::Empty
-            | YamlAstKind::Alias(_) => return false,
+            YamlAstKind::Scalar(scalar) => scalar.value,
+            YamlAstKind::Opaque(_) => node.span,
+            YamlAstKind::FlowMapping(mapping) => {
+                return templates.in_flow(mapping.value, &mapping.inner_trivia, delimiters);
+            }
+            YamlAstKind::FlowSequence(sequence) => {
+                return templates.in_flow(sequence.value, &sequence.inner_trivia, delimiters);
+            }
+            // A scope=next directive can target the container itself.
+            YamlAstKind::Mapping(_) | YamlAstKind::Alias(_) => {
+                return templates.at(node.span.start(), delimiters);
+            }
+            YamlAstKind::Sequence(sequence) => {
+                return sequence
+                    .items
+                    .iter()
+                    .any(|item| templates.at(item.marker.start(), delimiters));
+            }
+            YamlAstKind::Empty => return false,
         };
-        let mut text = self.source.slice(span);
-        if span.start() == 0 && self.source.bom.is_some() {
-            text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        }
-        for delimiter in &self.doc.state(node.state).template_delimiters {
-            let after_opener = |line: &'a str| {
-                line.trim_start_matches([' ', '\t'])
-                    .strip_prefix(&delimiter.open)
-            };
-            let first = after_opener(text).filter(|_| {
-                let prefix = self.source.as_str()[..span.start()].trim_end_matches([' ', '\t']);
-                prefix.is_empty() || prefix.ends_with(['\r', '\n'])
-            });
-            let Some(rest) = first.or_else(|| {
-                if !check_continuations {
-                    return None;
-                }
-                text.match_indices(['\r', '\n'])
-                    .find_map(|(i, _)| after_opener(&text[i + 1..]))
-            }) else {
-                continue;
-            };
-            if rest.contains(&delimiter.close) {
-                return true;
-            }
-            // A dedent can split one expression into several YAML nodes. Cross
-            // only line boundaries, never a key's colon or a flow separator.
-            if !self.source.slice(node.span).ends_with(['\r', '\n']) {
-                continue;
-            }
-            // Repeated unmatched openers should scan the stream only once.
-            let last = last_closers
-                .entry(delimiter.close.clone())
-                .or_insert_with(|| self.source.slice(self.doc.range).rfind(&delimiter.close));
-            if last.is_some_and(|pos| self.doc.range.start + pos >= node.span.end()) {
-                return true;
-            }
-        }
-        false
+        templates.at(span.start(), delimiters)
+            || self
+                .source
+                .slice(span)
+                .match_indices(['\r', '\n'])
+                .any(|(i, _)| {
+                    let start = span.start() + i + 1;
+                    start < span.end() && templates.at(start, delimiters)
+                })
     }
 
     fn yaml_node_should_preserve_uncached(&self, node: &YamlAstNode) -> bool {
