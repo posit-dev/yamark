@@ -74,6 +74,16 @@ fn quarto_intermediate(path: &Path) -> bool {
         .is_some_and(|stem| path.with_file_name(format!("{stem}.qmd")).is_file())
 }
 
+// The empty parent of a top-level file is the config root itself. A
+// directory pattern such as */ must match a directory below that root.
+fn matches_parent(patterns: &Gitignore, relative: &Path) -> bool {
+    relative
+        .ancestors()
+        .skip(1)
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .any(|dir| patterns.matched(dir, true).is_ignore())
+}
+
 /// A single pattern must both name the excluded directory and match the file.
 /// Combining all patterns into one matcher would let a broad glob like **/*
 /// select every sibling of an explicitly included file.
@@ -111,9 +121,7 @@ impl Include {
 
     fn matches(&self, relative: &Path) -> bool {
         if self.directory {
-            self.matcher
-                .matched_path_or_any_parents(relative, false)
-                .is_ignore()
+            matches_parent(&self.matcher, relative)
         } else {
             self.matcher.matched(relative, false).is_ignore()
         }
@@ -162,12 +170,7 @@ impl Config {
         }
         // A Git-style ! exception cannot reopen a pruned parent.
         self.format.exclude.as_ref().is_some_and(|exclude| {
-            exclude.matched(relative, false).is_ignore()
-                || relative
-                    .ancestors()
-                    .skip(1)
-                    .filter(|dir| !dir.as_os_str().is_empty())
-                    .any(|dir| exclude.matched(dir, true).is_ignore())
+            exclude.matched(relative, false).is_ignore() || matches_parent(exclude, relative)
         })
     }
 }
