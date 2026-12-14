@@ -15,7 +15,7 @@ use super::{
     format_source_with_config, load_config_for_formatted_path,
 };
 use crate::config::{
-    Config, discover_config_path, should_descend, written_absolute_path, written_path_below,
+    Config, discover_format_config_path, should_descend, written_absolute_path, written_path_below,
 };
 use crate::core::document::{FileKind, FormatOptions};
 use crate::diagnostic::{Diagnostic, Result, YamarkError};
@@ -395,7 +395,7 @@ impl<'a> CandidateProducer<'a> {
         if let Some(config) = &self.explicit_config {
             return Ok(config.for_formatted_path(path));
         }
-        let Some(config_path) = discover_config_path(path) else {
+        let Some(config_path) = discover_format_config_path(path) else {
             return Ok(Config::default().for_formatted_path(path));
         };
         if !self.config_cache.contains_key(&config_path) {

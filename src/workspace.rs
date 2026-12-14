@@ -9,7 +9,7 @@ use paths::{format_single_explicit_file, format_streaming_candidates};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::config::{Config, discover_config_path};
+use crate::config::{Config, discover_config_path, discover_format_config_path};
 use crate::core::document::{FileKind, FormatOptions, MarkdownTableWidths, MarkdownWrap};
 use crate::core::parser::format_source_report_with_policy;
 use crate::diagnostic::{Diagnostic, Result, YamarkError};
@@ -141,7 +141,7 @@ pub fn project_source_to_yaml(
         )
         .with_path(path));
     };
-    let mut config = load_config_for_formatted_path(path, config_path)?;
+    let mut config = load_config(path, config_path, discover_config_path)?;
     // JSON-family input cannot contain active YAML templates. Delimiter text
     // in the generated YAML is data and must not preserve a flow collection.
     config.template_delimiters.clear();
@@ -372,10 +372,18 @@ pub(crate) fn load_config_for_formatted_path(
     path: &Path,
     explicit: Option<&Path>,
 ) -> Result<Config> {
+    load_config(path, explicit, discover_format_config_path)
+}
+
+fn load_config(
+    path: &Path,
+    explicit: Option<&Path>,
+    discover: fn(&Path) -> Option<PathBuf>,
+) -> Result<Config> {
     if let Some(config_path) = explicit {
         return Config::from_path(config_path).map(|config| config.for_formatted_path(path));
     }
-    if let Some(config_path) = discover_config_path(path) {
+    if let Some(config_path) = discover(path) {
         return Config::from_path(&config_path).map(|config| config.for_formatted_path(path));
     }
     Ok(Config::default())

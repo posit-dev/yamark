@@ -6,6 +6,8 @@ description: Discovery and the complete yamark.toml schema.
 Yamark discovers `yamark.toml` from each formatted file's directory upward. It
 uses only the nearest file; it does not merge ancestor configs.
 
+For files inside a [directory excluded by default](#default-exclusions), `yamark format` starts its search above that directory. This keeps a config copied into generated output from changing which files the project formats.
+
 Pass `--config path/to/yamark.toml` to use one explicit file for every selected
 path instead. Unknown keys and invalid values are errors.
 

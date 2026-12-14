@@ -39,6 +39,22 @@ fn default_excluded_dir(dir: &Path) -> bool {
     ) || (dir.join("pkgdown.yml").is_file() && dir.join("index.html").is_file())
 }
 
+/// A config copied into generated output cannot authorize formatting its
+/// siblings. Use the nearest project outside the entire excluded subtree.
+pub(crate) fn discover_format_config_path(path: &Path) -> Option<PathBuf> {
+    let nearest = discover_config_path(path)?;
+    let config = written_absolute_path(&nearest);
+    let outermost = config
+        .ancestors()
+        .skip(1)
+        .filter(|dir| default_excluded_dir(dir))
+        .last();
+    match outermost {
+        Some(dir) => discover_config_path(dir),
+        None => Some(nearest),
+    }
+}
+
 /// Consult the enclosing project before looking inside generated output.
 pub(crate) fn should_descend(dir: &Path, explicit: Option<&Config>) -> Result<bool> {
     if vcs_dir(dir) {
@@ -51,7 +67,7 @@ pub(crate) fn should_descend(dir: &Path, explicit: Option<&Config>) -> Result<bo
     let config = match explicit {
         Some(config) => config,
         None => {
-            let Some(path) = discover_config_path(dir) else {
+            let Some(path) = discover_format_config_path(dir) else {
                 return Ok(false);
             };
             discovered = Config::from_path(&path)?;
@@ -62,7 +78,7 @@ pub(crate) fn should_descend(dir: &Path, explicit: Option<&Config>) -> Result<bo
         return Ok(false);
     };
     Ok(config
-        .written_path_below_config_dir(&written_absolute_path(dir))
+        .protected_prefix(&written_absolute_path(dir))
         .is_some_and(|relative| {
             patterns
                 .iter()
@@ -153,6 +169,20 @@ impl Include {
 }
 
 impl Config {
+    // Even an explicit config must be able to name the whole excluded
+    // subtree. A config inside _site cannot opt into _site or its children.
+    fn protected_prefix<'a>(&self, path: &'a Path) -> Option<&'a Path> {
+        if self
+            .config_dir
+            .as_deref()
+            .is_some_and(|base| base.ancestors().any(default_excluded_dir))
+        {
+            return None;
+        }
+        self.written_path_below_config_dir(path)
+            .filter(|prefix| !prefix.as_os_str().is_empty())
+    }
+
     /// Whether the file should be left untouched by `yamark format`.
     pub fn excludes(&self, path: &Path) -> bool {
         let absolute = written_absolute_path(path);
@@ -176,7 +206,7 @@ impl Config {
         if let Some(patterns) = &self.format.include {
             let prefix = match protected {
                 Some(dir) => {
-                    let Some(prefix) = self.written_path_below_config_dir(dir) else {
+                    let Some(prefix) = self.protected_prefix(dir) else {
                         return true;
                     };
                     prefix
