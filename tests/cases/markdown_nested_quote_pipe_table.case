@@ -1,0 +1,13 @@
+-- args
+format --stdin-file-path input.md --wrap sentence:72
+-- stdin
+>>| A | B |
+>>| --- | --- |
+>>| x | `a	b` |
+-- stdout
+> > | A | B |
+> > | --- | --- |
+> > | x | `a  b` |
+-- stderr
+-- status
+0

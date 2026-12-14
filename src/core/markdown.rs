@@ -1616,9 +1616,11 @@ fn find_quarto_div_closing<'a>(
 }
 
 fn pipe_table_at(source: &SourceBuffer, line: usize, end: usize) -> bool {
-    line + 1 < end
-        && source.line_text(line).trim_start().starts_with('|')
-        && pipe_table_delimiter(source.line_text(line + 1))
+    line + 1 < end && pipe_table_start(source.line_text(line), source.line_text(line + 1))
+}
+
+pub(crate) fn pipe_table_start(header: &str, delimiter: &str) -> bool {
+    header.trim_start().starts_with('|') && pipe_table_delimiter(delimiter)
 }
 
 fn pandoc_grid_table_at(source: &SourceBuffer, line: usize, end: usize) -> bool {

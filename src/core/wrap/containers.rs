@@ -238,14 +238,14 @@ pub fn format_markdown_blockquote(source: &str, options: FormatOptions) -> Strin
 
 pub(crate) fn prepare_markdown_blockquote(source: &str, offsets: TabOffsets<'_>) -> Option<Draft> {
     Some(Draft::fallback(
-        prepare_simple_markdown_blockquote(source),
+        prepare_simple_markdown_blockquote(source, offsets),
         prepare_rich_markdown_blockquote(source, offsets),
     ))
 }
 
-fn prepare_simple_markdown_blockquote(source: &str) -> Option<Draft> {
+fn prepare_simple_markdown_blockquote(source: &str, offsets: TabOffsets<'_>) -> Option<Draft> {
     if has_nested_blockquote_marker(source) {
-        return prepare_nested_blockquote_markers(source);
+        return prepare_nested_blockquote_markers(source, offsets);
     }
     if blockquote_needs_rich_format(source) {
         return None;
@@ -351,7 +351,7 @@ fn rich_child_block_start(trimmed: &str) -> bool {
         || markdown_list_marker(trimmed).is_some()
 }
 
-fn prepare_nested_blockquote_markers(source: &str) -> Option<Draft> {
+fn prepare_nested_blockquote_markers(source: &str, offsets: TabOffsets<'_>) -> Option<Draft> {
     let mut indent = None::<&str>;
     let mut depth = None::<usize>;
     let mut pieces = Vec::new();
@@ -371,14 +371,29 @@ fn prepare_nested_blockquote_markers(source: &str) -> Option<Draft> {
         } else {
             depth = Some(line_depth);
         }
-        if rest.trim().is_empty() {
-            return prepare_varying_nested_quote_lines(source);
-        }
         pieces.push((rest, line.newline));
     }
     let indent = indent.unwrap_or("");
     let depth = depth?;
     let prefix = format!("{indent}{}", "> ".repeat(depth));
+    // A uniform run of nested markers usually wraps as one paragraph.
+    // Give tables their own block layout before joining any lines.
+    if pieces
+        .windows(2)
+        .any(|pair| crate::core::markdown::pipe_table_start(pair[0].0, pair[1].0))
+    {
+        let mut nested = ContainerBody::default();
+        for (line, (body, _)) in markdown_lines(source).zip(pieces) {
+            nested.push(line, body, offsets);
+        }
+        let mut out = Draft::new();
+        let outer = prefix.strip_suffix("> ").expect("nested quote prefix");
+        out.child(nested.finish(), Prefix::Quote(outer.into()), prefix.len());
+        return Some(out);
+    }
+    if pieces.iter().any(|(rest, _)| rest.trim().is_empty()) {
+        return prepare_varying_nested_quote_lines(source);
+    }
     Some(prepare_prefixed_markdown_lines(
         source, &pieces, &prefix, &prefix, true,
     ))
