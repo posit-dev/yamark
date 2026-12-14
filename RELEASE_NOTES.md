@@ -17,3 +17,5 @@ Yamark now provides a [pre-commit hook](https://posit-dev.github.io/yamark/usage
 `[paths]` overrides now match a `--stdin-file-path` that does not exist on disk on Windows, or when the path passes through a symlinked directory. Previously these paths could fail to match the config directory.
 
 Yamark now preserves quotes around YAML 1.1 boolean spellings such as `"yes"`, `"no"`, `"on"`, and `"off"`. This prevents Helm and kubectl from interpreting those strings as booleans.
+
+Yamark leaves a YAML file unchanged when any line starts with a configured template opener such as `{{` after optional whitespace. This preserves indentation that can affect the rendered YAML.

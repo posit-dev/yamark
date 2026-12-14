@@ -106,7 +106,7 @@ projection.
 
 A backtick opener accepts a bare language and an optional attribute block, or an attribute block alone. Yamark preserves the opener and body when additional text follows, because Pandoc reads that form as inline code. Existing MyST `{code-cell} language` fences retain their executable-fence behavior.
 
-YAML fences follow Markdown's code-body cleanup: trailing ASCII spaces and tabs are removed before the YAML formatter chooses a layout. Formatting that cleaned body as standalone YAML produces the same result. Standalone YAML preserves trailing spaces that belong to scalar values; it does not apply Markdown's code cleanup. Markdown `fmt: skip` and `fmt: off` controls retain the original fenced bytes.
+Yamark removes trailing ASCII spaces and tabs from YAML fences before formatting the body. The [template opener rule](reference-config.qmd#template) applies only to standalone YAML files. A line starting with a template opener inside a fence still allows Yamark to format surrounding YAML. Standalone YAML preserves trailing spaces that belong to scalar values. Markdown `fmt: skip` and `fmt: off` controls retain the original fenced bytes.
 
 For Quarto header promotion, a supported fence is a YAML or Markdown fence, a
 language with a built-in or configured formatter, or one of the opaque
@@ -118,6 +118,7 @@ languages Yamark preserves safely: `bash`, `sh`, `shell`, `zsh`, `ojs`, `text`,
 
 | Construct | Result | Details |
 | --- | --- | --- |
+| Line starting with a [template opener](reference-config.qmd#template) after optional whitespace | Preserves the whole file | Applies to `.yaml` and `.yml` files, including multi-document streams. |
 | Block mappings and sequences | Formats | Normalizes indentation and spacing. Does not reorder keys. |
 | Flow mappings and sequences | Formats | Normalizes spacing. Expands multiline or over-width collections to block style when safe. |
 | Compact collections | Formats when enabled | Collapses eligible block collections to flow style with `--compact`, `[format].compact`, or `fmt: compact`. |
