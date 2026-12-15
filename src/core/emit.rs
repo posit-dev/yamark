@@ -290,7 +290,9 @@ fn emit_document_inner(
                         .text
                         .push_str(line_ending_for_span(source, *opening));
                 }
-                out.push_verbatim_lines(&nested_output.text);
+                // An enclosing Markdown document must also preserve the YAML
+                // bytes. Trailing spaces can be part of a literal scalar.
+                out.push_verbatim(&nested_output.text, false);
                 emit_front_matter_marker(&mut out, source, *closing, false);
             }
             EmitPlan::MarkdownCodeFence {
@@ -605,15 +607,6 @@ impl EmitOutput {
         if !fragment.text.is_empty() && fragment.preserve_eof_at == fragment.text.len() {
             self.preserve_eof_at = self.text.len();
         }
-    }
-
-    fn push_verbatim_lines(&mut self, text: &str) {
-        assert!(
-            text.is_empty() || text.ends_with('\n') || text.ends_with('\r'),
-            "verbatim line block must end at a line boundary"
-        );
-        self.text.push_str(text);
-        self.line_trim_end = self.text.len();
     }
 
     fn finish(mut self) -> EmittedText {

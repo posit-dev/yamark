@@ -1,0 +1,19 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "[format]\ninclude = ['\\#docs/\\[notes\\]/_site/*.md']\n",
+    "#docs/[notes]/_site/page.md": "#   Page\n",
+    "#docs/[notes]/_site/data.yaml": "a:    1\n"
+  }
+}
+-- args
+format #docs
+-- stdin
+-- stdout
+2 files scanned, 1 formatted, 0 unchanged, 1 skipped, 0 failed
+-- stderr
+-- git-worktree
+{"#docs/[notes]/_site/page.md": "# Page\n", "#docs/[notes]/_site/data.yaml": "a:    1\n"}
+-- status
+0

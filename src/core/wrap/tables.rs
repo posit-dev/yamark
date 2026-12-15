@@ -79,25 +79,20 @@ pub fn format_markdown_table(source: &str, options: FormatOptions) -> String {
         }
         return out;
     }
+    let compact = options.markdown_compact_tables || options.markdown_wrap.breaks_at_sentences();
     let mut widths = vec![0usize; columns];
-    for row in &rows {
-        for (index, cell) in row.iter().enumerate() {
-            widths[index] = widths[index].max(display_width(cell));
+    if !compact {
+        for row in &rows {
+            for (index, cell) in row.iter().enumerate() {
+                widths[index] = widths[index].max(display_width(cell));
+            }
         }
-    }
-    if !options.markdown_compact_tables {
         for (index, width) in widths.iter_mut().enumerate() {
             let alignment = alignments.get(index).copied().unwrap_or(Alignment::None);
             *width = (*width).max(delimiter_min_width(alignment));
         }
     }
-    let mut out = render_table(
-        &rows,
-        &alignments,
-        &widths,
-        options.markdown_compact_tables,
-        join_newline,
-    );
+    let mut out = render_table(&rows, &alignments, &widths, compact, join_newline);
     if newline.is_empty() {
         trim_trailing_line_ending(&mut out);
     }

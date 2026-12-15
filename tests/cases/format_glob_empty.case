@@ -1,0 +1,8 @@
+-- args
+format --glob= --check README.md
+-- stdin
+-- stdout
+-- stderr
+error: --glob: error parsing glob '': expected a nonempty glob
+-- status
+2

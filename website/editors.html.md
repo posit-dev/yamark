@@ -32,7 +32,6 @@ The extension contributes:
 | `Yamark: Format Selection as Markdown` | Format the active non-empty selection as Markdown only. |
 | `Yamark: Preview Format Document` | Run the same formatting stages as Format Document and open the result as a read-only snapshot. Supports Markdown, R Markdown, Quarto, YAML, Python, and R. |
 | `Yamark: View JSON as YAML` | Project JSON, JSONC, JSON5, JSONL, or NDJSON to formatted YAML in a read-only view. |
-| `Yamark: Open Filtered Working Tree Diff` | Compare an unstaged file with its smudged Git index baseline. |
 | `Yamark: Show Log` | Open the Yamark output channel. |
 
 `Yamark: Format Selection as Markdown` does not run configured native formatter
@@ -62,15 +61,6 @@ Preview commands do not use `yamark.enabledFileExtensions`. The JSON-to-YAML
 projection does not run the configured next formatter, apply
 `yamark.extraArguments`, or interpret embedded formatter directives.
 JSON-family files remain excluded from Format Document and format-on-save.
-
-## Git filter diffs
-
-For a path managed by `filter=yamark-md`, VS Code's built-in unstaged preview
-can show wrapping changes that are not part of the Git diff. Right-click the
-file under **Changes** and run `Yamark: Open Filtered Working Tree Diff`.
-
-See [Git Filter: VS Code diff preview](git-filter.qmd#vs-code-diff-preview) for
-the clean/smudge details and the limits of this command.
 
 ## Executable
 
@@ -137,11 +127,7 @@ them in `yamark.toml`:
 exclude = ["slides/", "NEWS.md"]
 ```
 
-Patterns use gitignore syntax and are relative to the directory containing
-`yamark.toml`. Yamark returns an excluded file unchanged; a configured next
-formatter still runs. `Yamark: Format Selection as Markdown` uses the virtual
-path `<file>.md`, so it skips the selection only if a pattern matches that path.
-See [Excluded files](reference-config.qmd#excluded-files) for the pattern rules.
+Yamark also respects `include` and the [default exclusions](reference-config.qmd#excluded-files). It returns an excluded file unchanged. A configured next formatter still runs. `Yamark: Format Selection as Markdown` applies the same rules to the virtual path `<file>.md`.
 
 ## Format on save
 
