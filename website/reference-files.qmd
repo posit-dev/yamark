@@ -106,7 +106,7 @@ projection.
 
 A backtick opener accepts a bare language and an optional attribute block, or an attribute block alone. Yamark preserves the opener and body when additional text follows, because Pandoc reads that form as inline code. Existing MyST `{code-cell} language` fences retain their executable-fence behavior.
 
-After Quarto options in a `markdown` or `md` fence, Yamark keeps the original horizontal rule markers. Changing them can turn prose into YAML metadata or a rule into a heading. A leading `---` followed by a blank line is a horizontal rule.
+After Quarto options in a `markdown` or `md` fence, Yamark keeps the original horizontal rule markers. Changing them can turn prose into YAML metadata or a rule into a heading. A leading `---` followed by a blank line is a horizontal rule. If the body starts with an underlined heading followed immediately by another underline that could start a list or metadata block, Yamark preserves the body.
 
 Yamark removes trailing ASCII spaces and tabs from YAML fences before formatting the body. The [template opener rule](reference-config.qmd#template) applies only to standalone YAML files. A line starting with a template opener inside a fence still allows Yamark to format surrounding YAML. Standalone YAML preserves trailing spaces that belong to scalar values. Markdown `fmt: skip` and `fmt: off` controls retain the original fenced bytes.
 

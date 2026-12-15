@@ -39,6 +39,23 @@ Title
 ```
 
 ```{md}
+#| label: list-after-heading
+Title
+===
+-
+  > Item
+```
+
+```{md}
+#| label: metadata-after-heading
+Title
+===
+---
+title: Demo
+---
+```
+
+```{md}
 #| label: adjacent
 ::: {.note}
 ----
@@ -89,6 +106,23 @@ title: Demo
 #| label: heading
 # Title
 
+---
+```
+
+```{md}
+#| label: list-after-heading
+Title
+===
+-
+  > Item
+```
+
+```{md}
+#| label: metadata-after-heading
+Title
+===
+---
+title: Demo
 ---
 ```
 

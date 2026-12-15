@@ -446,6 +446,20 @@ fn parse_markdown_with_mode(
         }
 
         if let Some((content, depth)) = setext_heading_at(source, i, end_line) {
+            // Separating #| options can expose a heading followed immediately
+            // by a second underline. Unless it is a standalone rule, that
+            // line may instead open a list or metadata spanning later blocks.
+            // Preserve the body rather than guessing where that construct ends.
+            if body_kind == MarkdownBody::AfterQuartoOptions
+                && i == start_line
+                && i + 2 < end_line
+                && setext_underline_depth(source.line_text(i + 2)).is_some()
+                && (!thematic_break_at(source.line_text(i + 2))
+                    || (i + 3 < end_line && !line_is_blank(source, i + 3)))
+            {
+                doc.skip_file = true;
+                return Ok(doc);
+            }
             let state = engine.state_for_node(&mut doc, true);
             let span = Span::new(source.lines[i].full.start(), source.lines[i + 1].full.end());
             let supported = !contains_markdown_template_span(
