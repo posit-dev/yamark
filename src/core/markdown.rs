@@ -726,7 +726,7 @@ fn parse_markdown_blocks(
             let state = engine.state_for_node(&mut doc, true);
             let state_value = doc.state(state).clone();
             let nested_options = state_value.markdown_options(options);
-            let normalized_opening = (!local_skip)
+            let mut normalized_opening = (!local_skip)
                 .then(|| {
                     normalized_code_fence_opening(
                         source.line_full(i),
@@ -762,13 +762,22 @@ fn parse_markdown_blocks(
                         let promoted = normalized_opening.as_deref().is_some_and(|opening| {
                             crate::core::lines::text_lines(opening).nth(1).is_some()
                         });
+                        // Moving options before a document's front matter would
+                        // make it ordinary Markdown on subsequent passes.
+                        let first_after_options =
+                            if promoted && front_matter_opening(source.line_text(i + 1)) {
+                                normalized_opening = None;
+                                None
+                            } else {
+                                options_end.filter(|&line| line > i + 1 || promoted)
+                            };
                         Some(doc.push_nested(parse_markdown_blocks(
                             source,
                             content,
                             nested_options,
                             &nested_config,
                             mode,
-                            options_end.filter(|&line| line > i + 1 || promoted),
+                            first_after_options,
                         )?))
                     }
                     _ => None,
@@ -834,8 +843,14 @@ fn parse_paragraph(
     let mut end = first_after_options.unwrap_or(lines.start + 1);
     let mut has_marker = false;
     while end < lines.end {
-        if first_after_options.is_some() && markdown_indented_code_at(source.line_text(end)) {
-            break;
+        if let Some(first) = first_after_options {
+            let text = source.line_text(end);
+            // An opening list owns its continuation even across blank lines.
+            if markdown_indented_code_at(text)
+                || (end == first && list_item_at(text) && !thematic_break_at(text))
+            {
+                break;
+            }
         }
         match paragraph_continuation(source, end, &config.markdown_standalone_template_delimiters) {
             ParagraphContinuation::Prose => {}

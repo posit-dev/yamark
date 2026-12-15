@@ -1,0 +1,44 @@
+-- args
+format --stdin-file-path example.qmd --verify --wrap 32
+-- stdin
+```{md, echo=FALSE, warning=FALSE, eval=FALSE}
+---
+title: Demo
+
+author: Jane
+date: today
+
+---
+```
+
+```{md, echo=FALSE, warning=FALSE, eval=FALSE}
+- First
+
+  Second.
+
+- Third
+```
+-- stdout
+```{md, echo=FALSE, warning=FALSE, eval=FALSE}
+---
+title: Demo
+
+author: Jane
+date: today
+
+---
+```
+
+```{md}
+#| echo: false
+#| warning: false
+#| eval: false
+- First
+
+  Second.
+
+- Third
+```
+-- stderr
+-- status
+0
