@@ -162,48 +162,39 @@ fn parse_markdown_with_mode(
         let closing_span = source.lines[closing].full;
         let content = Span::new(opening.end(), source.lines[closing].full.start());
         let nested_document = parse_nested_yaml(source, content, options, config, mode)?;
-        if nested_document.skip_file {
+        // Only mappings are Pandoc metadata. Otherwise the apparent closing
+        // marker can be inside a literal fence. Do not resume parsing there.
+        if nested_document.skip_file
+            || (body_kind == MarkdownBody::AfterQuartoOptions
+                && !frontmatter::has_mapping_root(&nested_document))
+        {
             doc.skip_file = true;
             return Ok(doc);
         }
+        let markdown_delta = options
+            .respect_frontmatter_markdown_options
+            .then(|| front_matter_markdown_delta(source, &nested_document))
+            .flatten();
+        let nested = doc.push_nested(nested_document);
         let state = engine.state_for_node(&mut doc, true);
-        let span = Span::new(opening.start(), closing_span.end());
-        // Pandoc reads only mappings as metadata. A quoted scalar, for
-        // example, may be prose whose quotes must stay visible.
-        if body_kind == MarkdownBody::AfterQuartoOptions
-            && !frontmatter::has_mapping_root(&nested_document)
-        {
-            doc.push_node(Node {
-                kind: NodeKind::Markdown(MarkdownNodeKind::Raw),
-                span,
-                state,
-                emit: EmitPlan::Preserve,
-            });
-        } else {
-            let markdown_delta = options
-                .respect_frontmatter_markdown_options
-                .then(|| front_matter_markdown_delta(source, &nested_document))
-                .flatten();
-            let nested = doc.push_nested(nested_document);
-            doc.push_node(Node {
-                kind: NodeKind::Markdown(MarkdownNodeKind::FrontMatter),
-                span,
-                state,
-                emit: EmitPlan::MarkdownFrontMatter {
-                    opening: opening.into(),
-                    closing: closing_span.into(),
-                    nested,
+        doc.push_node(Node {
+            kind: NodeKind::Markdown(MarkdownNodeKind::FrontMatter),
+            span: Span::new(opening.start(), closing_span.end()),
+            state,
+            emit: EmitPlan::MarkdownFrontMatter {
+                opening: opening.into(),
+                closing: closing_span.into(),
+                nested,
+            },
+        });
+        if let Some(delta) = markdown_delta {
+            engine.apply_directive(
+                &mut doc,
+                Directive::Markdown {
+                    scope: Scope::FromHere,
+                    delta,
                 },
-            });
-            if let Some(delta) = markdown_delta {
-                engine.apply_directive(
-                    &mut doc,
-                    Directive::Markdown {
-                        scope: Scope::FromHere,
-                        delta,
-                    },
-                );
-            }
+            );
         }
         i = closing + 1;
     }
@@ -460,8 +451,9 @@ fn parse_markdown_with_mode(
         }
 
         if let Some((content, depth)) = setext_heading_at(source, i, end_line) {
-            // An underline or table separator can make the opening block
-            // ambiguous. A standalone rule has a clear boundary.
+            // After an ambiguous underline or table separator, even a blank
+            // line may be inside a literal fence. Preserve the complete body.
+            // A standalone rule has a clear boundary.
             if body_kind == MarkdownBody::AfterQuartoOptions
                 && i == start_line
                 && i + 2 < end_line
@@ -470,21 +462,8 @@ fn parse_markdown_with_mode(
                 && (!thematic_break_at(source.line_text(i + 2))
                     || (i + 3 < end_line && !line_is_blank(source, i + 3)))
             {
-                let state = engine.state_for_node(&mut doc, true);
-                i += 3;
-                while i < end_line
-                    && !line_is_blank(source, i)
-                    && !source.line_text(i).trim_start().starts_with("<!--")
-                {
-                    i += 1;
-                }
-                doc.push_node(Node {
-                    kind: NodeKind::Markdown(MarkdownNodeKind::Raw),
-                    span: Span::new(line.full.start(), source.lines[i - 1].full.end()),
-                    state,
-                    emit: EmitPlan::Preserve,
-                });
-                continue;
+                doc.skip_file = true;
+                return Ok(doc);
             }
             let state = engine.state_for_node(&mut doc, true);
             let span = Span::new(source.lines[i].full.start(), source.lines[i + 1].full.end());

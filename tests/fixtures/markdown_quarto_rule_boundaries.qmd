@@ -9,6 +9,28 @@ title: Example
 ```
 
 ```{md}
+#| label: nested-rule
+---
+~~~text
+#| fmt: skip
+...
+* Example
+~~~
+```
+
+```{md}
+#| label: nested-heading
+Title
+===
+---
+~~~text
+#| fmt: skip
+
+* Example
+~~~
+```
+
+```{md}
 #| label: rule
 ***
 Text: "hello"
