@@ -394,14 +394,13 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
             };
             // A promoted header and authored options form one YAML mapping.
             // Only a successful code formatter uses that header for a plugin.
-            if let Some(opening) = opening
-                && let Some(first) = crate::core::lines::text_lines(opening).next()
-                && first.full.len() < opening.len()
+            if let Some((header, promoted)) =
+                opening.and_then(super::fences::promoted_quarto_opening)
             {
-                let combined = format!("{}{authored}", &opening[first.full.len()..]);
+                let combined = format!("{promoted}{authored}");
                 let body = super::fences::format_quarto_options(&combined, chunk, options, state)
                     .unwrap_or(combined);
-                chunk.promoted = Some(format!("{}{body}", first.full));
+                chunk.promoted = Some(format!("{header}{body}"));
             }
             if chunk.layout == QuartoLayout::Authored
                 && (chunk.promoted.is_none()

@@ -326,6 +326,12 @@ pub(super) fn quarto_option_language(text: &str) -> Option<String> {
     code_fence_language_token(first).filter(|name| !matches!(name.as_str(), "yaml" | "yml"))
 }
 
+pub(super) fn promoted_quarto_opening(opening: &str) -> Option<(&str, &str)> {
+    let header = text_lines(opening).next()?.full;
+    let options = &opening[header.len()..];
+    (!options.is_empty()).then_some((header, options))
+}
+
 pub(super) fn simple_quarto_name(name: &str) -> bool {
     !name.is_empty()
         && name
@@ -364,12 +370,9 @@ pub(crate) fn simple_quarto_options(source: &SourceBuffer, document: &Document) 
                 .contains(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'])
     };
     mapping.pairs.iter().all(|pair| {
-        let key = source.slice(pair.key).trim();
         !pair.explicit
             && pair.source == pair.line
-            // Normalizing the spacing of a fmt key can activate a skip.
-            && key != "fmt"
-            && simple_quarto_name(key)
+            && simple_quarto_name(source.slice(pair.key).trim())
             && pair.value.is_some_and(|id| match &ast.node(id).kind {
                 YamlAstKind::FlowSequence(list) => {
                     list.tag.is_none()
@@ -451,6 +454,10 @@ pub(super) fn format_quarto_options(
     }
     let mut output = String::new();
     for line in text_lines(&formatted.output) {
+        // Spacing and prose folding can turn ordinary text into a directive.
+        if quarto_skip_line(line.body) {
+            return None;
+        }
         output.push_str(&prefix);
         output.push_str(line.full);
     }
@@ -645,6 +652,13 @@ fn local_skip_directive_ends(tokens: &[&str], start: usize) -> bool {
         || (tokens.get(start).copied() == Some("scope=next") && start + 1 == tokens.len())
 }
 
+fn quarto_skip_line(content: &str) -> bool {
+    matches!(
+        content.trim(),
+        "fmt: skip" | "fmt:skip" | "fmt: skip scope=next"
+    )
+}
+
 /// First line past the initial options, or None for a local skip.
 pub(super) fn quarto_options_end(
     source: &SourceBuffer,
@@ -654,8 +668,7 @@ pub(super) fn quarto_options_end(
     while line < closing {
         let trimmed = source.line_text(line).trim_start();
         if trimmed.starts_with("#|") {
-            let rest = trimmed.trim_start_matches("#|").trim();
-            if rest == "fmt: skip" || rest == "fmt:skip" || rest == "fmt: skip scope=next" {
+            if quarto_skip_line(trimmed.trim_start_matches("#|")) {
                 return None;
             }
             line += 1;

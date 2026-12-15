@@ -804,10 +804,21 @@ fn parse_markdown_blocks(
                 local_skip || supported_language_behavior,
             )?;
             let nested_config = config_for_directive_state(config, &state_value);
+            // When the body parser cannot identify a compact header, keep
+            // its options untouched unless promotion supplies a new opening.
+            let authored_chunk = option_language.is_some() && option_language == language;
+            let promoted_language = if has_options && !authored_chunk {
+                normalized_opening
+                    .as_deref()
+                    .and_then(fences::promoted_quarto_opening)
+                    .and_then(|(header, _)| fences::quarto_option_language(header))
+            } else {
+                None
+            };
             let nested = if local_skip {
                 None
             } else {
-                match language.as_deref() {
+                match language.as_deref().or(promoted_language.as_deref()) {
                     Some("yaml" | "yml") => Some(doc.push_nested(parse_nested_yaml_fence(
                         source,
                         content,
@@ -829,15 +840,10 @@ fn parse_markdown_blocks(
                     _ => None,
                 }
             };
-            let authored_chunk = option_language.is_some();
             if has_options
                 && !local_skip
                 && let Some(end) = prefix_end
-                && let Some(name) = option_language.or_else(|| {
-                    let opening = normalized_opening.as_deref()?;
-                    let first = crate::core::lines::text_lines(opening).next()?;
-                    fences::quarto_option_language(first.body)
-                })
+                && let Some(name) = promoted_language.or(option_language)
             {
                 let span = Span::new(content.start, source.lines[end].full.start());
                 let layout = if in_container {
@@ -846,7 +852,6 @@ fn parse_markdown_blocks(
                 } else if authored_chunk {
                     QuartoLayout::Authored
                 } else {
-                    // A class such as .julia becomes a chunk only after promotion.
                     QuartoLayout::PromotedOnly
                 };
                 doc.markdown.quarto_options.insert(

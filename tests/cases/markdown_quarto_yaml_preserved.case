@@ -17,6 +17,12 @@ plot(x)
 Keep   this.
 ```
 
+```{md,echo=FALSE}
+#| classes: [a,b]
+<!-- fmt: skip file -->
+Keep   this.
+```
+
 ```{r}
 #| echo = TRUE, fig.cap = "Example: [a,b]"
 1
@@ -45,6 +51,12 @@ plot(x)
 
 ```{md}
 #| fig-width: [3,4]
+<!-- fmt: skip file -->
+Keep   this.
+```
+
+```{md,echo=FALSE}
+#| classes: [a,b]
 <!-- fmt: skip file -->
 Keep   this.
 ```

@@ -111,7 +111,8 @@ In a Quarto chunk such as `{r}`, `{python}`, `{julia}`, or `{md}`, Yamark format
 consecutive `#|` lines at the start of the chunk as YAML. Each line must use the
 same indentation and a space after `#|`. The first line must start with a YAML
 key such as `#| fig-cap:`. Keys promoted from a long fence opening count
-as the first options.
+as the first options. If Yamark cannot identify the chunk language from
+the opening it emits, it leaves the options alone.
 
 Yamark formats a single block mapping with simple keys (ASCII letters,
 digits, `-`, `_`, and `.`). Each key and its value must share one line.
@@ -119,8 +120,9 @@ Values may be scalars or flat lists of scalars. For example,
 `#| fig-width: [3,4]` becomes `#| fig-width: [3, 4]`. If a list would
 expand onto multiple lines at `--line-width`, including the prefix, Yamark
 keeps the entire option block as written. The same applies to nested
-mappings, tags, anchors, values written below their keys, and `fmt` keys
-whose spacing could turn them into directives.
+mappings, tags, anchors, and values written below their keys. Yamark
+also rejects a rewrite that would create a `#| fmt: skip` directive,
+including when folding a caption.
 
 Yamark keeps the options in block form even with `--compact`. It preserves
 the line breaks in Jupyter and Markdown chunks because moving a value can
