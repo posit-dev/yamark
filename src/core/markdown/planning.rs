@@ -17,6 +17,7 @@ use crate::diagnostic::Result;
 /// Only formatted nodes own a retained record; other nodes need one small index.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct MarkdownPlans {
+    pub(crate) preserve_rule_markers: bool,
     by_node: Vec<Option<std::num::NonZeroUsize>>,
     // Both vectors share each slot through finalization; emission reads only plans.
     plans: Vec<RetainedMarkdown>,

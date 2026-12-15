@@ -235,16 +235,20 @@ fn emit_document_inner(
                             )
                         )
                     {
-                        // A normalized --- must not become the preceding
+                        // A following --- must not become the preceding
                         // heading's setext underline in Pandoc.
                         out.push_str(line_ending_for_span(source, previous.span));
                     }
                 }
-                out.push_str(&crate::core::markdown::render_markdown_thematic_break(
-                    source,
-                    node.span,
-                    state.markdown_options(options),
-                ))
+                if document.markdown.preserve_rule_markers {
+                    out.push_str(source.slice(node.span));
+                } else {
+                    out.push_str(&crate::core::markdown::render_markdown_thematic_break(
+                        source,
+                        node.span,
+                        state.markdown_options(options),
+                    ));
+                }
             }
             EmitPlan::MarkdownHeading { .. }
             | EmitPlan::MarkdownSetextHeading { .. }

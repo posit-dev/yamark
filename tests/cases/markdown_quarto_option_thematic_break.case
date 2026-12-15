@@ -32,6 +32,13 @@ title:    Demo
 ```
 
 ```{md}
+#| label: heading
+Title
+===
+---
+```
+
+```{md}
 #| label: adjacent
 ::: {.note}
 ----
@@ -75,6 +82,13 @@ title: Demo
 #| label: metadata
 ---
 title: Demo
+---
+```
+
+```{md}
+#| label: heading
+# Title
+
 ---
 ```
 

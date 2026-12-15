@@ -143,6 +143,9 @@ fn parse_markdown_with_mode(
     }
     let mut doc = Document::new(DocumentKind::Markdown, range);
     doc.options = options;
+    // After Quarto options, changing rule markers can introduce or remove
+    // Pandoc metadata blocks or turn adjacent rules into a Setext heading.
+    doc.markdown.preserve_rule_markers = body_kind == MarkdownBody::AfterQuartoOptions;
     let mut engine = DirectiveEngine::for_document(&mut doc, config.template_delimiters.clone());
     let start_line = first_line_index(source, range);
     let mut i = start_line;
@@ -487,7 +490,7 @@ fn parse_markdown_with_mode(
                 kind: NodeKind::Markdown(MarkdownNodeKind::ThematicBreak),
                 span: line.full.into(),
                 state,
-                emit: plan_markdown_thematic_break(body_kind),
+                emit: EmitPlan::MarkdownThematicBreak,
             });
             i += 1;
             continue;
@@ -1119,15 +1122,6 @@ fn plan_markdown_setext_heading(
         return EmitPlan::Copy;
     }
     EmitPlan::MarkdownSetextHeading { content, depth }
-}
-
-fn plan_markdown_thematic_break(body: MarkdownBody) -> EmitPlan {
-    match body {
-        MarkdownBody::Document => EmitPlan::MarkdownThematicBreak,
-        // In a Quarto body, changing the marker can introduce or remove a
-        // Pandoc metadata block or turn adjacent rules into a Setext heading.
-        MarkdownBody::AfterQuartoOptions => EmitPlan::Copy,
-    }
 }
 
 pub(crate) fn render_markdown_heading(
