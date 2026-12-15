@@ -108,11 +108,11 @@ projection.
 A backtick opener accepts a bare language and an optional attribute block, or an attribute block alone. Yamark preserves the opener and body when additional text follows, because Pandoc reads that form as inline code. Existing MyST `{code-cell} language` fences retain their executable-fence behavior.
 
 In a Quarto chunk such as `{r}`, `{python}`, `{julia}`, or `{md}`, Yamark formats
-consecutive `#|` lines at the start of the chunk as YAML. Each line must use the
-same indentation and a space after `#|`. The first line must start with a YAML
-key such as `#| fig-cap:`. Keys promoted from a long fence opening count
-as the first options. If Yamark cannot identify the chunk language from
-the opening it emits, it leaves the options alone.
+consecutive `#|` lines at the start of the chunk as YAML. Each line must match
+the opening fence's indentation and include a space after `#|`. The first line
+must start with a YAML key such as `#| fig-cap:`. Keys promoted from a long
+fence opening count as the first options. If Yamark cannot identify the
+chunk language from the opening it emits, it leaves the options alone.
 
 Yamark formats a single block mapping with simple keys (ASCII letters,
 digits, `-`, `_`, and `.`). Each key and its value must share one line.

@@ -846,8 +846,11 @@ fn parse_markdown_blocks(
                 && let Some(name) = promoted_language.or(option_language)
             {
                 let span = Span::new(content.start, source.lines[end].full.start());
-                let layout = if in_container {
-                    // The restored list, quote or footnote prefix is outside this buffer.
+                // knitr removes the opening fence's indentation. Any extra spaces
+                // leave a code comment. Containers restore prefixes outside this buffer.
+                let layout = if in_container
+                    || list::leading_spaces(text) != list::leading_spaces(source.line_text(i + 1))
+                {
                     QuartoLayout::Preserve
                 } else if authored_chunk {
                     QuartoLayout::Authored

@@ -13,6 +13,16 @@ plot(x)
 #| values: [a,b]
 ```
 
+```{r, eval=2}
+  #| fig-cap: Average daily temperatures in June
+1 + 1
+```
+
+  ```{r}
+  #| fig-width: [3,4]
+plot(x)
+  ```
+
 ```{julia}
 #| label: "off"
 #| fig-cap: |
@@ -41,6 +51,16 @@ engine: knitr
 plot(x)
 #| values: [a,b]
 ```
+
+```{r, eval=2}
+  #| fig-cap: Average daily temperatures in June
+1 + 1
+```
+
+  ```{r}
+  #| fig-width: [3, 4]
+plot(x)
+  ```
 
 ```{julia}
 #| label: "off"
