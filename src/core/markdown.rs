@@ -48,14 +48,7 @@ pub(crate) fn parse_markdown(
     options: FormatOptions,
     config: &Config,
 ) -> Result<Document> {
-    parse_markdown_with_mode(
-        source,
-        range,
-        options,
-        config,
-        MarkdownParseMode::Concrete,
-        MarkdownBody::Document,
-    )
+    parse_markdown_with_mode(source, range, options, config, MarkdownParseMode::Concrete)
 }
 
 pub(crate) fn parse_markdown_for_formatting(
@@ -70,7 +63,6 @@ pub(crate) fn parse_markdown_for_formatting(
         options,
         config,
         MarkdownParseMode::SemanticOnly,
-        MarkdownBody::Document,
     )
 }
 
@@ -86,7 +78,6 @@ pub(crate) fn parse_markdown_for_validation(
         options,
         config,
         MarkdownParseMode::SemanticOnlyValidation,
-        MarkdownBody::Document,
     )
 }
 
@@ -102,7 +93,6 @@ pub(crate) fn parse_markdown_for_concrete_validation(
         options,
         config,
         MarkdownParseMode::ConcreteValidation,
-        MarkdownBody::Document,
     )
 }
 
@@ -120,35 +110,23 @@ impl MarkdownParseMode {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-enum MarkdownBody {
-    Document,
-    Quarto { first_line: usize },
-}
-
-// A leading rule can also delimit metadata. A second separator underneath a
-// Setext heading can belong to a list, table or metadata block. Don't guess
-// where these end. A blank line or delimiter may be inside a literal fence.
-fn ambiguous_quarto_opening(source: &SourceBuffer, start: usize, end: usize) -> bool {
-    if start < end && thematic_break_at(source.line_text(start)) {
-        return true;
-    }
-    if start + 2 >= end || setext_heading_at(source, start, end).is_none() {
-        return false;
-    }
-    let next = source.line_text(start + 2);
-    thematic_break_at(next)
-        || setext_underline_depth(next).is_some()
-        || pandoc_table_separator(next)
-}
-
 fn parse_markdown_with_mode(
     source: &SourceBuffer,
     range: Span,
     options: FormatOptions,
     config: &Config,
     mode: MarkdownParseMode,
-    body: MarkdownBody,
+) -> Result<Document> {
+    parse_markdown_blocks(source, range, options, config, mode, None)
+}
+
+fn parse_markdown_blocks(
+    source: &SourceBuffer,
+    range: Span,
+    options: FormatOptions,
+    config: &Config,
+    mode: MarkdownParseMode,
+    first_after_options: Option<usize>,
 ) -> Result<Document> {
     let mut options = options;
     if !matches!(
@@ -160,35 +138,22 @@ fn parse_markdown_with_mode(
     let mut doc = Document::new(DocumentKind::Markdown, range);
     doc.options = options;
     let mut engine = DirectiveEngine::for_document(&mut doc, config.template_delimiters.clone());
-    let end_line = end_line_index(source, range);
-    let start_line = match body {
-        MarkdownBody::Document => first_line_index(source, range),
-        MarkdownBody::Quarto { first_line } => {
-            let preserve_body = ambiguous_quarto_opening(source, first_line, end_line);
-            let prefix_end = if preserve_body {
-                range.end
-            } else {
-                source.lines[first_line].full.start()
-            };
-            if prefix_end > range.start {
-                let state = engine.state_for_node(&mut doc, false);
-                doc.push_node(Node {
-                    kind: NodeKind::Markdown(MarkdownNodeKind::Raw),
-                    span: Span::new(range.start, prefix_end),
-                    state,
-                    emit: EmitPlan::Preserve,
-                });
-            }
-            if preserve_body {
-                return Ok(doc);
-            }
-            first_line
-        }
-    };
+    let start_line = first_line_index(source, range);
     let mut i = start_line;
+    let end_line = end_line_index(source, range);
 
-    if matches!(body, MarkdownBody::Document)
-        && i < end_line
+    if first_after_options.is_some() {
+        // Options start the first paragraph. Parsing its remaining lines as
+        // a new document could reinterpret a rule as YAML front matter.
+        i = parse_paragraph(
+            source,
+            &mut doc,
+            &mut engine,
+            config,
+            i..end_line,
+            first_after_options,
+        )?;
+    } else if i < end_line
         && front_matter_opening(source.line_text(i))
         && let Some(closing) = find_front_matter_closing(source, i + 1, end_line)
     {
@@ -365,12 +330,6 @@ fn parse_markdown_with_mode(
                 nested_options,
                 &nested_config,
                 mode,
-                match body {
-                    MarkdownBody::Document => MarkdownBody::Document,
-                    MarkdownBody::Quarto { .. } => MarkdownBody::Quarto {
-                        first_line: start + 1,
-                    },
-                },
             )?);
             let span = Span::new(opening.start(), closing_span.end());
             validate_markdown_format_target(source, &doc, state, span, true)?;
@@ -744,21 +703,11 @@ fn parse_markdown_with_mode(
                 i = closing + 1;
                 continue;
             }
-            let state = engine.state_for_node(&mut doc, true);
-            let span = Span::new(opening.start(), closing_span.end());
-            let Some(first_line) = first_line_after_options(source, i, closing) else {
-                doc.push_node(Node {
-                    kind: NodeKind::Markdown(MarkdownNodeKind::CodeFence),
-                    span,
-                    state,
-                    emit: EmitPlan::Preserve,
-                });
-                i = closing + 1;
-                continue;
-            };
             let language = code_fence_language(text);
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
+            let options_end = first_line_after_options(source, i + 1, closing);
+            let local_skip = code_fence_local_skip(text) || options_end.is_none();
             let language_has_formatter = language.as_deref().is_some_and(|language| {
                 crate::plugins::PluginRegistry::is_known_formatter(config, language)
             });
@@ -774,58 +723,65 @@ fn parse_markdown_with_mode(
                 || supported_opaque_language
                 || raw_format
                 || code_cell_without_language;
+            let state = engine.state_for_node(&mut doc, true);
             let state_value = doc.state(state).clone();
             let nested_options = state_value.markdown_options(options);
-            let normalized_opening = normalized_code_fence_opening(
-                source.line_full(i),
-                supported_language_behavior,
-                nested_options,
-            )
-            .map(String::into_boxed_str);
+            let normalized_opening = (!local_skip)
+                .then(|| {
+                    normalized_code_fence_opening(
+                        source.line_full(i),
+                        supported_language_behavior,
+                        nested_options,
+                    )
+                    .map(String::into_boxed_str)
+                })
+                .flatten();
+            let span = Span::new(opening.start(), closing_span.end());
             validate_markdown_format_target(
                 source,
                 &doc,
                 state,
                 span,
-                supported_language_behavior,
+                local_skip || supported_language_behavior,
             )?;
             let nested_config = config_for_directive_state(config, &state_value);
-            let nested = match language.as_deref() {
-                Some("yaml" | "yml") => Some(doc.push_nested(parse_nested_yaml_fence(
-                    source,
-                    content,
-                    nested_options,
-                    &nested_config,
-                    mode,
-                )?)),
-                Some("markdown" | "md") => {
-                    // A promoted header writes its #| lines with the opener.
-                    // Apply the same body boundary on this and later passes.
-                    let promoted = normalized_opening.as_deref().is_some_and(|opening| {
-                        crate::core::lines::text_lines(opening).nth(1).is_some()
-                    });
-                    let nested_body = if first_line != i + 1 || promoted {
-                        MarkdownBody::Quarto { first_line }
-                    } else {
-                        MarkdownBody::Document
-                    };
-                    Some(doc.push_nested(parse_markdown_with_mode(
+            let nested = if local_skip {
+                None
+            } else {
+                match language.as_deref() {
+                    Some("yaml" | "yml") => Some(doc.push_nested(parse_nested_yaml_fence(
                         source,
                         content,
                         nested_options,
                         &nested_config,
                         mode,
-                        nested_body,
-                    )?))
+                    )?)),
+                    Some("markdown" | "md") => {
+                        // Promoted options are emitted with the opener on the
+                        // first pass and appear in the body on later passes.
+                        let promoted = normalized_opening.as_deref().is_some_and(|opening| {
+                            crate::core::lines::text_lines(opening).nth(1).is_some()
+                        });
+                        Some(doc.push_nested(parse_markdown_blocks(
+                            source,
+                            content,
+                            nested_options,
+                            &nested_config,
+                            mode,
+                            options_end.filter(|&line| line > i + 1 || promoted),
+                        )?))
+                    }
+                    _ => None,
                 }
-                _ => None,
             };
             let formatter_body = if code_fence_is_code_cell(text) {
                 code_cell_formatter_body(source, i + 1, closing).unwrap_or(content)
             } else {
                 content
             };
-            let emit = if nested.is_none() && language_has_formatter {
+            let emit = if local_skip {
+                EmitPlan::Preserve
+            } else if nested.is_none() && language_has_formatter {
                 EmitPlan::ExternalPlugin {
                     name: language.unwrap().into_boxed_str(),
                     body: formatter_body,
@@ -853,31 +809,7 @@ fn parse_markdown_with_mode(
             continue;
         }
 
-        let start = i;
-        i += 1;
-        while i < end_line
-            && !paragraph_should_end_before(
-                source,
-                i,
-                &config.markdown_standalone_template_delimiters,
-            )
-        {
-            i += 1;
-        }
-        let span = Span::new(
-            source.lines[start].full.start(),
-            source.lines[i - 1].full.end(),
-        );
-        let state = engine.state_for_node(&mut doc, true);
-        push_markdown_format_node(
-            source,
-            &mut doc,
-            state,
-            MarkdownNodeKind::Paragraph,
-            span,
-            MarkdownBlockFormatKind::Paragraph,
-            options,
-        )?;
+        i = parse_paragraph(source, &mut doc, &mut engine, config, i..end_line, None)?;
     }
 
     if let Some(message) = engine.pending_target_error() {
@@ -889,6 +821,65 @@ fn parse_markdown_with_mode(
     }
 
     Ok(doc)
+}
+
+fn parse_paragraph(
+    source: &SourceBuffer,
+    doc: &mut Document,
+    engine: &mut DirectiveEngine,
+    config: &Config,
+    lines: std::ops::Range<usize>,
+    first_after_options: Option<usize>,
+) -> Result<usize> {
+    let mut end = first_after_options.unwrap_or(lines.start + 1);
+    let mut has_marker = false;
+    while end < lines.end {
+        if first_after_options.is_some() && markdown_indented_code_at(source.line_text(end)) {
+            break;
+        }
+        match paragraph_continuation(source, end, &config.markdown_standalone_template_delimiters) {
+            ParagraphContinuation::Prose => {}
+            ParagraphContinuation::Marker => has_marker = true,
+            ParagraphContinuation::Boundary => break,
+        }
+        end += 1;
+    }
+
+    // Keep the option lines verbatim. Wrap only an ordinary prose suffix:
+    // joining a rule or Setext underline to adjacent text changes its meaning.
+    let mut start = lines.start;
+    if let Some(first) = first_after_options {
+        start = if has_marker { end } else { first };
+        if start > lines.start {
+            let state = engine.state_for_node(doc, false);
+            doc.push_node(Node {
+                kind: NodeKind::Markdown(MarkdownNodeKind::Raw),
+                span: Span::new(
+                    source.lines[lines.start].full.start(),
+                    source.lines[start - 1].full.end(),
+                ),
+                state,
+                emit: EmitPlan::Preserve,
+            });
+        }
+    }
+    if start < end {
+        let span = Span::new(
+            source.lines[start].full.start(),
+            source.lines[end - 1].full.end(),
+        );
+        let state = engine.state_for_node(doc, true);
+        push_markdown_format_node(
+            source,
+            doc,
+            state,
+            MarkdownNodeKind::Paragraph,
+            span,
+            MarkdownBlockFormatKind::Paragraph,
+            doc.options,
+        )?;
+    }
+    Ok(end)
 }
 
 fn parse_nested_yaml_fence(
@@ -1355,14 +1346,20 @@ fn markdown_disabled_region_end(source: &SourceBuffer, mut i: usize, end: usize)
     i
 }
 
-fn paragraph_should_end_before(
+enum ParagraphContinuation {
+    Prose,
+    Marker,
+    Boundary,
+}
+
+fn paragraph_continuation(
     source: &SourceBuffer,
     line: usize,
     standalone_template_delimiters: &[TemplateDelimiter],
-) -> bool {
+) -> ParagraphContinuation {
     let text = line_without_bom(source, line);
     if !line_may_start_markdown_block(source, line, text) {
-        return false;
+        return ParagraphContinuation::Prose;
     }
     // Pandoc setext headings have one text line at the start of a block.
     // Text/underline pairs, rules, lists, and pipe lines need a block boundary.
@@ -1374,9 +1371,9 @@ fn paragraph_should_end_before(
         || list_item_at(text)
         || text.trim_start_matches([' ', '\t']).starts_with('|')
     {
-        return false;
+        return ParagraphContinuation::Marker;
     }
-    text.trim().is_empty()
+    if text.trim().is_empty()
         || parse_markdown_html_directive(text).is_some()
         || pandoc_table_at(source, line, source.lines.len())
         || definition_list_at(source, line, source.lines.len())
@@ -1389,6 +1386,11 @@ fn paragraph_should_end_before(
         || raw_sensitive_at(text)
         || standalone_template_line_at(text, standalone_template_delimiters)
         || code_fence_at(text).is_some()
+    {
+        ParagraphContinuation::Boundary
+    } else {
+        ParagraphContinuation::Prose
+    }
 }
 
 fn standalone_template_line_at(text: &str, delimiters: &[TemplateDelimiter]) -> bool {

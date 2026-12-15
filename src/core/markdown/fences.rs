@@ -502,13 +502,9 @@ fn local_skip_directive_ends(tokens: &[&str], start: usize) -> bool {
 /// First line after the initial Quarto options, or None for a local skip.
 pub(super) fn first_line_after_options(
     source: &SourceBuffer,
-    opening: usize,
+    mut line: usize,
     closing: usize,
 ) -> Option<usize> {
-    if code_fence_local_skip(source.line_text(opening)) {
-        return None;
-    }
-    let mut line = opening + 1;
     while line < closing {
         let trimmed = source.line_text(line).trim_start();
         if !trimmed.starts_with("#|") {

@@ -1,5 +1,5 @@
 -- args
-format --stdin-file-path post.qmd --wrap sentence:32
+format --stdin-file-path post.qmd --verify --wrap sentence:32
 -- stdin
 ```{markdown, echo=FALSE, warning=FALSE}
 #| fig-cap: |
@@ -15,6 +15,14 @@ Text: "hello"
 ---
 ```
 
+```{md, echo=FALSE, warning=FALSE, eval=FALSE}
+    ---
+    title: Example
+    ---
+
+First sentence. Second sentence.
+```
+
 ```{md}
 #| label: demo
 First sentence.
@@ -24,6 +32,15 @@ First sentence.
 #| label: skipped
 #| fmt: skip
 Keep   this.  
+```
+
+```{md}
+#| label: code
+Title
+===
+~~~yaml
+a:    1
+~~~
 ```
 -- stdout
 ```{markdown}
@@ -47,6 +64,18 @@ Text: "hello"
 ```
 
 ```{md}
+#| echo: false
+#| warning: false
+#| eval: false
+    ---
+    title: Example
+    ---
+
+First sentence.
+Second sentence.
+```
+
+```{md}
 #| label: demo
 First sentence.
 ```
@@ -55,6 +84,15 @@ First sentence.
 #| label: skipped
 #| fmt: skip
 Keep   this.  
+```
+
+```{md}
+#| label: code
+Title
+===
+~~~yaml
+a: 1
+~~~
 ```
 -- stderr
 -- status

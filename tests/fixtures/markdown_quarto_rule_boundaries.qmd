@@ -24,28 +24,13 @@ Speech: "Quoted words"
 ```
 
 ```{md}
-#| label: rule
-***
-Text: "hello"
-
----
-```
-
-```{md}
-#| label: list
+#| label: heading
 Title
+===
+Subtitle
 ===
 -
   > Item
-```
-
-```{md}
-#| label: metadata
-Title
-===
-***
-title: Demo
-...
 ```
 
 ```{md}
