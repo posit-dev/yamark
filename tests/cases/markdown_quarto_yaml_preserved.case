@@ -2,8 +2,8 @@
 format --stdin-file-path post.qmd --verify --skip-embedded-formatters --wrap sentence --prose-width 27
 -- stdin
 ---
-execute:
-  engine: &runner jupyter
+opts: &opts {engine: jupyter}
+execute: *opts
 ---
 
 ```{r}
@@ -29,8 +29,8 @@ Keep   this.
 ```
 -- stdout
 ---
-execute:
-  engine: &runner jupyter
+opts: &opts {engine: jupyter}
+execute: *opts
 ---
 
 ```{r}

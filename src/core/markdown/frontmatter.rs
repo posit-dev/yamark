@@ -46,11 +46,22 @@ pub(super) fn permits_knitr(source: &SourceBuffer, document: &Document) -> bool 
     let Some(ast) = document.yaml.as_ref() else {
         return false;
     };
-    let Some(root) = ast.roots.iter().find_map(|root| root.node) else {
-        return true;
+    let [root] = ast.roots.as_slice() else {
+        return false;
     };
-    // An alias, anchor or block scalar can hide a Jupyter engine. Only infer
-    // knitr when the engine is absent or explicitly names knitr.
+    let Some(root) = root.node else { return true };
+    // Only use a single, directly readable metadata mapping. Resolving YAML
+    // aliases and opaque constructs is the renderer's responsibility.
+    if !matches!(
+        ast.node(root).kind,
+        YamlAstKind::Mapping(_) | YamlAstKind::FlowMapping(_)
+    ) || ast
+        .nodes
+        .iter()
+        .any(|node| matches!(node.kind, YamlAstKind::Alias(_) | YamlAstKind::Opaque(_)))
+    {
+        return false;
+    }
     let permits_knitr = |path: &[&str]| {
         yaml_mapping_value_at_path(source, ast, root, path)
             .is_none_or(|id| yaml_node_scalar_text(source, ast, id).as_deref() == Some("knitr"))

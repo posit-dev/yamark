@@ -171,21 +171,23 @@ fn parse_markdown_blocks(
     let start_line = first_line_index(source, range);
     let mut i = start_line;
     let end_line = end_line_index(source, range);
-    let mut infer_knitr = matches!(scope, MarkdownScope::Document);
+    let document = matches!(scope, MarkdownScope::Document);
+    let starts_with_metadata = i < end_line && front_matter_opening(source.line_text(i));
+    // An unrecognized closing marker may still end metadata for Quarto.
+    let mut infer_knitr = document && !starts_with_metadata;
     let options_end = match scope {
         MarkdownScope::Document => None,
         MarkdownScope::Fragment { options_end } => options_end,
     };
 
-    if i < end_line
-        && front_matter_opening(source.line_text(i))
+    if starts_with_metadata
         && let Some(closing) = find_front_matter_closing(source, i + 1, end_line)
     {
         let opening = source.lines[i].full;
         let closing_span = source.lines[closing].full;
         let content = Span::new(opening.end(), source.lines[closing].full.start());
         let nested_document = parse_nested_yaml(source, content, options, config, mode)?;
-        infer_knitr &= frontmatter::permits_knitr(source, &nested_document);
+        infer_knitr = document && frontmatter::permits_knitr(source, &nested_document);
         if nested_document.skip_file {
             doc.skip_file = true;
             return Ok(doc);
@@ -821,6 +823,7 @@ fn parse_markdown_blocks(
                         span,
                         knitr: infer_knitr && option_language == "r",
                         rendered: None,
+                        promoted: None,
                     },
                 );
             }

@@ -23,7 +23,7 @@ plot(x)
 x
 ```
 
-```{r,echo=FALSE,warning=FALSE,fig.cap=NULL}
+```{r,echo=FALSE,warning=FALSE,eval=FALSE}
 #| fig-cap: Average daily temperatures in June
 plot(x)
 ```
@@ -35,14 +35,28 @@ plot(x)
 
 ```{r}
 #| fig.cap: NULL
-#| fig-cap: >-
-#|   Average daily temperatures
-#|   in June
 plot(x)
 ```
 
 ```{r}
 #| fig-cap: "A lengthy caption with a line\u2028break"
+plot(x)
+```
+
+```{julia, echo=FALSE, warning=FALSE}
+#| # Notebook tags
+#| tags: [a,b]
+x
+```
+
+```{python, echo=FALSE, warning=FALSE}
+#| # Notebook tags
+#| tags: [a,b]
+x=1
+```
+
+```{r}
+#| fig-cap: A line  with extra text here.
 plot(x)
 ```
 
@@ -77,7 +91,7 @@ x
 ```{r}
 #| echo: false
 #| warning: false
-#| fig.cap: NULL
+#| eval: false
 #| fig-cap: >-
 #|   Average daily temperatures
 #|   in June
@@ -91,14 +105,30 @@ plot(x)
 
 ```{r}
 #| fig.cap: NULL
-#| fig-cap: >-
-#|   Average daily temperatures
-#|   in June
 plot(x)
 ```
 
 ```{r}
 #| fig-cap: "A lengthy caption with a line\u2028break"
+plot(x)
+```
+
+```{julia}
+#| echo: false
+#| warning: false
+#| # Notebook tags
+#| tags: [a, b]
+x
+```
+
+```{python, echo=FALSE, warning=FALSE}
+#| # Notebook tags
+#| tags: [a,b]
+x=1
+```
+
+```{r}
+#| fig-cap: A line  with extra text here.
 plot(x)
 ```
 

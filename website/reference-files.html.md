@@ -110,14 +110,17 @@ A backtick opener accepts a bare language and an optional attribute block, or an
 In a Quarto chunk such as `{r}`, `{python}`, `{julia}`, or `{md}`, Yamark formats
 consecutive `#|` lines at the start of the chunk as YAML. Each line must use the
 same indentation and a space after `#|`. The first line must start with a YAML
-key such as `#| fig-cap:`. For example, `#| fig-width: [3,4]` becomes
+key such as `#| fig-cap:`. Keys promoted from a long fence opening count
+as the first options. For example, `#| fig-width: [3,4]` becomes
 `#| fig-width: [3, 4]`. Yamark counts the prefix toward `--line-width` and
 keeps the options in block form even with `--compact`.
 
 Yamark uses `--prose-width` to fold long, unquoted captions in top-level R
-chunks. It assumes knitr when front matter omits `jupyter` and the `engine`
-and `execute.engine` settings are absent or name knitr explicitly. Yamark
-does not read project settings. In other chunks, it avoids folding captions
+chunks. It assumes knitr if there is no front matter, or if a single YAML
+mapping omits `jupyter` and the `engine` and `execute.engine` settings are
+absent or name knitr explicitly. Yamark skips folding when it cannot read
+the metadata directly, including when the mapping uses aliases. It does
+not read project settings. In other chunks, it avoids folding captions
 because conversion to a notebook can insert newlines into the value.
 
 Apart from folding plain prose, Yamark preserves scalar spelling. It keeps

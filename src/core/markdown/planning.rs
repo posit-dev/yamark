@@ -29,6 +29,7 @@ pub(crate) struct QuartoOptions {
     pub(crate) span: Span,
     pub(super) knitr: bool,
     pub(crate) rendered: Option<String>,
+    pub(crate) promoted: Option<String>,
 }
 
 impl MarkdownPlans {
@@ -372,12 +373,31 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
         if let Some(chunk) = doc.markdown.quarto_options.get_mut(&index)
             && !matches!(node.emit, EmitPlan::MarkdownCodeFence { nested: Some(id), .. } if doc.nested[id].skip_file)
         {
-            chunk.rendered = super::fences::format_quarto_options(
-                source.slice(chunk.span),
-                chunk,
-                options,
-                state,
-            );
+            let authored = source.slice(chunk.span);
+            let opening = match &node.emit {
+                EmitPlan::MarkdownCodeFence {
+                    normalized_opening, ..
+                }
+                | EmitPlan::ExternalPlugin {
+                    normalized_opening, ..
+                } => normalized_opening.as_deref(),
+                _ => None,
+            };
+            // A promoted header and authored options form one YAML mapping.
+            // Only a successful code formatter uses that header for a plugin.
+            if let Some(opening) = opening
+                && let Some(first) = crate::core::lines::text_lines(opening).next()
+                && first.full.len() < opening.len()
+            {
+                let combined = format!("{}{authored}", &opening[first.full.len()..]);
+                let body = super::fences::format_quarto_options(&combined, chunk, options, state)
+                    .unwrap_or(combined);
+                chunk.promoted = Some(format!("{}{body}", first.full));
+            }
+            if chunk.promoted.is_none() || matches!(node.emit, EmitPlan::ExternalPlugin { .. }) {
+                chunk.rendered =
+                    super::fences::format_quarto_options(authored, chunk, options, state);
+            }
         }
         if let Some(kind) = markdown_block_kind(&node.emit) {
             let effective = state.markdown_options(options);

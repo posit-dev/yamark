@@ -715,6 +715,12 @@ fn emit_opening(
     quarto: Option<&QuartoOptions>,
 ) -> usize {
     if let Some(normalized_opening) = normalized_opening {
+        if let Some(chunk) = quarto
+            && let Some(promoted) = &chunk.promoted
+        {
+            out.push_verbatim(promoted, false);
+            return chunk.span.end;
+        }
         out.push_str(normalized_opening);
     } else {
         out.push_str(source.slice(opening));

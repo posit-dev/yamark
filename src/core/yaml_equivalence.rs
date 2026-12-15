@@ -636,7 +636,9 @@ fn scalars_equivalent(
             if before_scalar.style != YamlScalarStyle::Plain
                 || before_scalar.semantic != YamlScalarSemantic::String
                 || before_scalar.tag.is_some()
-                || before_source_scalar_text(before, before_scalar).contains(['\r', '\n'])
+                // YAML 1.1 readers also recognize NEL, LS and PS as line breaks.
+                || before_source_scalar_text(before, before_scalar)
+                    .contains(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'])
                 || after_scalar.style != YamlScalarStyle::FoldedBlock
                 || after_scalar
                     .block_header
