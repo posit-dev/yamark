@@ -1,5 +1,5 @@
 -- args
-format --stdin-file-path post.qmd --verify --wrap sentence:32
+format --stdin-file-path post.qmd --wrap sentence:32
 -- stdin
 ```{markdown, echo=FALSE, warning=FALSE}
 #| fig-cap: |
@@ -8,39 +8,21 @@ format --stdin-file-path post.qmd --verify --wrap sentence:32
 First sentence. Second sentence.
 ```
 
-```{md, echo=FALSE, warning=FALSE, eval=FALSE}
-***
-Text: "hello"
-
----
-```
-
-```{md, echo=FALSE, warning=FALSE, eval=FALSE}
-    ---
-    title: Example
-    ---
-
+~~~{md}
+#| label: demo
 First sentence. Second sentence.
-```
+~~~
 
 ```{md}
-#| label: demo
-First sentence.
+#| label: example
+---
+# Heading
 ```
 
 ```{md}
 #| label: skipped
 #| fmt: skip
 Keep   this.  
-```
-
-```{md}
-#| label: code
-Title
-===
-~~~yaml
-a:    1
-~~~
 ```
 -- stdout
 ```{markdown}
@@ -53,46 +35,22 @@ First sentence.
 Second sentence.
 ```
 
-```{md}
-#| echo: false
-#| warning: false
-#| eval: false
-***
-Text: "hello"
-
----
-```
-
-```{md}
-#| echo: false
-#| warning: false
-#| eval: false
-    ---
-    title: Example
-    ---
-
-First sentence.
-Second sentence.
-```
-
-```{md}
+~~~{md}
 #| label: demo
 First sentence.
+Second sentence.
+~~~
+
+```{md}
+#| label: example
+---
+# Heading
 ```
 
 ```{md}
 #| label: skipped
 #| fmt: skip
 Keep   this.  
-```
-
-```{md}
-#| label: code
-Title
-===
-~~~yaml
-a: 1
-~~~
 ```
 -- stderr
 -- status

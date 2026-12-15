@@ -2,7 +2,6 @@ use crate::core::document::{
     CodeFenceSafety, Document, DocumentEmitMode, DocumentKind, EmitPlan, FormatOptions,
     MarkdownNodeKind, Node, NodeKind, PreparedDocument, PreparedTree,
 };
-use crate::core::markdown::HorizontalRulePolicy;
 use crate::core::source::{SourceBuffer, Span};
 use crate::diagnostic::{Result, YamarkError};
 use crate::plugins::PluginRegistry;
@@ -226,8 +225,8 @@ fn emit_document_inner(
         match &node.emit {
             EmitPlan::Copy | EmitPlan::Preserve => out.push_str(source.slice(node.span)),
             EmitPlan::MarkdownThematicBreak => {
-                let mut separated = false;
-                if let Some(previous) = document.nodes[..index].last() {
+                if index > 0 {
+                    let previous = &document.nodes[index - 1];
                     if previous.span.end == node.span.start
                         && matches!(
                             previous.kind,
@@ -239,25 +238,13 @@ fn emit_document_inner(
                         // A normalized --- must not become the preceding
                         // heading's setext underline in Pandoc.
                         out.push_str(line_ending_for_span(source, previous.span));
-                        separated = true;
-                    } else {
-                        separated =
-                            matches!(previous.kind, NodeKind::Markdown(MarkdownNodeKind::Blank));
                     }
                 }
-                let options = state.markdown_options(options);
-                let preserve = match document.markdown.rule_policy {
-                    HorizontalRulePolicy::Configured => false,
-                    HorizontalRulePolicy::AvoidSetext => !separated,
-                    HorizontalRulePolicy::AvoidFrontMatter => true,
-                };
-                if preserve && options.markdown_horizontal_rule == "---" {
-                    out.push_str(source.slice(node.span));
-                } else {
-                    out.push_str(&crate::core::markdown::render_markdown_thematic_break(
-                        source, node.span, options,
-                    ));
-                }
+                out.push_str(&crate::core::markdown::render_markdown_thematic_break(
+                    source,
+                    node.span,
+                    state.markdown_options(options),
+                ))
             }
             EmitPlan::MarkdownHeading { .. }
             | EmitPlan::MarkdownSetextHeading { .. }

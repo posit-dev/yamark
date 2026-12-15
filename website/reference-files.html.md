@@ -91,7 +91,7 @@ projection.
 | Pandoc citations | Formats around | Protects citation spans such as `[@key]` and `[-@key]` while wrapping. |
 | Quarto divs | Formats when supported | Formats supported fenced div bodies recursively. |
 | YAML fences | Formats | Formats fenced `yaml` and `yml` blocks as YAML unless locally skipped. |
-| Markdown fences | Formats | Preserves leading Quarto `#|` option lines and formats the remaining `markdown` or `md` body recursively. |
+| Markdown fences | Formats | Formats fenced `markdown` and `md` blocks recursively. Preserves leading Quarto `#|` option lines as written. |
 | Source fences | Delegates | Can run embedded formatters for Python, R, JSON, GraphQL, CSS, HTML, JavaScript, TypeScript, and related aliases. |
 | Long Quarto fence openings | Formats when safe | Promotes simple comma-separated options such as `echo=FALSE` to `#| echo: false` lines for a supported fence when wrapping is not `none` and the opening exceeds the configured column, or 72 in `paragraph` and `sentence` modes. For a delegated language, the embedded formatter must succeed; a missing, failed, or disabled formatter preserves the original opening. |
 | Quarto source fences with `#| fmt: skip` | Preserves | Leaves the fenced chunk unchanged when the directive appears anywhere in the initial consecutive `#|` option block. |
@@ -106,9 +106,7 @@ projection.
 
 A backtick opener accepts a bare language and an optional attribute block, or an attribute block alone. Yamark preserves the opener and body when additional text follows, because Pandoc reads that form as inline code. Existing MyST `{code-cell} language` fences retain their executable-fence behavior.
 
-In a `markdown` or `md` fence, Yamark can wrap prose immediately after the leading `#|` lines. If that paragraph contains a marker such as a horizontal rule or a heading underline, Yamark leaves it unchanged. In later blocks, Yamark keeps a rule's original spelling when changing it to `---` could create a heading or a YAML delimiter. The same rules apply when Yamark moves options from the opening line to `#|` lines.
-
-Yamark keeps options on the opening line when moving them could change how the first block is parsed. Examples include Markdown bodies that start with YAML front matter, an HTML block or a Quarto div. If you put `#|` lines before a YAML opening `---`, Yamark reads the body as Markdown and may join YAML fields after a blank line into one paragraph.
+In a `markdown` or `md` fence, Yamark wraps plain prose separately from any leading `#|` lines already in the source. If a heading underline or list marker shares that paragraph with the options, Yamark preserves the paragraph as written.
 
 Yamark removes trailing ASCII spaces and tabs from YAML fences before formatting the body. The [template opener rule](reference-config.qmd#template) applies only to standalone YAML files. A line starting with a template opener inside a fence still allows Yamark to format surrounding YAML. Standalone YAML preserves trailing spaces that belong to scalar values. Markdown `fmt: skip` and `fmt: off` controls retain the original fenced bytes.
 
