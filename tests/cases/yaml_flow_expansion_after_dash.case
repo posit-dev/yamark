@@ -2,8 +2,16 @@
 format --stdin-file-path input.yaml --verify --line-width 17 --indent-width 1
 -- stdin
 - options: [title: legend, height: 400]
+- {k: [a:
+   x]}
+- {k: [aaaaaaa, bbbbbbb]}
 -- stdout
 - options: [title: legend, height: 400]
+- {k: [a:
+   x]}
+- k:
+  - aaaaaaa
+  - bbbbbbb
 -- stderr
 -- status
 0

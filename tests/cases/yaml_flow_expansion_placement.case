@@ -1,8 +1,9 @@
 -- args
 format --stdin-file-path input.yaml --line-width 16 --indent-width 4 --verify
 -- stdin
-p: # heading
-    - {a: 1, b: 2}
+raw: # chart
+ options: [a:
+  xyz]
 outer: # chart
  options: [title: xy,
    x: 1]
@@ -16,9 +17,9 @@ b:
     # note
     [alpha, beta]
 -- stdout
-p: # heading
-    - a: 1
-      b: 2
+raw: # chart
+ options: [a:
+  xyz]
 outer: # chart
     options: [title: xy, x: 1]
     foo: bar

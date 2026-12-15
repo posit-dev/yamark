@@ -517,19 +517,14 @@ fn emit_yaml_node(
                             value_node.emit,
                             YamlEmitPlan::Rendered(YamlRenderedKind::BlockFlowCollection)
                         ) {
-                            let (child_indent, prefix) =
-                                if matches!(value_node.kind, YamlAstKind::FlowMapping(_)) {
-                                    // Align later keys with the first key after "- ".
-                                    (indent + 2, Some(" "))
-                                } else {
-                                    (indent + options.indent_width, None)
-                                };
+                            let prefix = matches!(value_node.kind, YamlAstKind::FlowMapping(_))
+                                .then_some(" ");
                             emit_nested_yaml_flow_block(
                                 out,
                                 context,
                                 value,
                                 item.line,
-                                child_indent,
+                                indent + options.indent_width,
                                 prefix,
                             );
                         } else {

@@ -64,6 +64,14 @@ pub(super) fn parse_flow_collection(
         return None;
     };
 
+    // Unbraced pairs are copied verbatim, even inside a nested collection.
+    // Keep their continuation lines at the original parent indentation.
+    if collection_nodes.iter().any(|&child| {
+        matches!(&ast.node(child).kind, YamlAstKind::FlowMapping(mapping)
+            if !mapping.braced && source.slice(mapping.value).trim_ascii().contains(['\n', '\r']))
+    }) {
+        ast.node_mut(id).require_parent_entry_preservation();
+    }
     let node = ast.node_mut(id);
     node.span = SourceSpan::new(line_span);
     match &mut node.kind {
