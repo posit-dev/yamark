@@ -836,6 +836,9 @@ fn parse_markdown_blocks(
 // can follow options directly, but a preceding rule can put the list marker
 // inside the options paragraph.
 fn prepare_markdown_option_promotion(body: &mut Document, first_line: &str) -> bool {
+    if body.skip_file {
+        return false;
+    }
     for (index, node) in body.nodes.iter_mut().enumerate() {
         match node.kind {
             NodeKind::Markdown(MarkdownNodeKind::Blank | MarkdownNodeKind::Paragraph) => {
@@ -869,9 +872,13 @@ fn parse_paragraph(
     while end < lines.end {
         if let Some(first) = first_after_options {
             let text = source.line_text(end);
-            // An opening list owns its continuation even across blank lines.
+            // Keep literal blocks and opening lists intact. A div after
+            // a separator starts a new block. Without the separator, keep
+            // the usual grouping of a div opener with a following rule.
             if markdown_indented_code_at(text)
+                || paired_html_block_start(text).is_some()
                 || (end == first && list_item_at(text) && !thematic_break_at(text))
+                || (has_marker && quarto_div_opening(text).is_some())
             {
                 break;
             }

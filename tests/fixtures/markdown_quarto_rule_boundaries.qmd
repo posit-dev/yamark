@@ -85,3 +85,35 @@ date: today
 
   Second.
 ```
+
+```{md, echo=FALSE, warning=FALSE, eval=FALSE}
+---
+# fmt: skip file
+title:   Example
+---
+Keep   this.
+```
+
+```{md}
+#| label: literal
+---
+<pre>
+---
+#    Keep this alignment
+<!-- fmt: markdown -->
+</pre>
+```
+
+```{md}
+#| label: sample
+---
+::: {.note}
+---
+title: Demo
+
+author: Jane
+date: today
+
+---
+:::
+```
