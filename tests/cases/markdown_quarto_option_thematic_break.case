@@ -30,6 +30,15 @@ Title
 ===
 ---
 ```
+
+```{md}
+#| label: code
+Title
+===
+~~~yaml
+a:    1
+~~~
+```
 -- stdout
 ```{md}
 #| label: list
@@ -59,6 +68,14 @@ Speech: "Quoted words"
 # Title
 
 ---
+```
+
+```{md}
+#| label: code
+# Title
+~~~yaml
+a: 1
+~~~
 ```
 -- stderr
 -- status

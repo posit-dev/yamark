@@ -2,6 +2,13 @@
 title: Example
 ---
 ```{md}
+#| label: prose
+---
+"Quoted words"
+...
+```
+
+```{md}
 #| label: rule
 ***
 Text: "hello"

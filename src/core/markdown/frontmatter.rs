@@ -34,6 +34,19 @@ fn front_matter_marker_line(text: &str) -> bool {
     text.trim_end_matches([' ', '\t']) == "---"
 }
 
+pub(super) fn has_mapping_root(document: &Document) -> bool {
+    let Some(ast) = &document.yaml else {
+        return false;
+    };
+    let Some(root) = ast.roots.iter().find_map(|root| root.node) else {
+        return false;
+    };
+    matches!(
+        ast.node(root).kind,
+        YamlAstKind::Mapping(_) | YamlAstKind::FlowMapping(_)
+    )
+}
+
 pub(super) fn front_matter_markdown_delta(
     source: &SourceBuffer,
     document: &Document,
