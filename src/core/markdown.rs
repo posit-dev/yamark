@@ -31,6 +31,7 @@ use fences::{
     code_fence_raw_format, fence_body_after_options, find_code_fence_closing,
     normalized_code_fence_opening,
 };
+pub(crate) use frontmatter::protect_fenced_thematic_break;
 use frontmatter::{find_front_matter_closing, front_matter_markdown_delta, front_matter_opening};
 pub(crate) use list::{
     ListBlockKind, ListItem, ListStructure, leading_spaces as leading_list_spaces,

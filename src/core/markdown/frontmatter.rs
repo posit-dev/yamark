@@ -1,7 +1,7 @@
 //! Front-matter boundaries and supported Markdown options read from its YAML AST.
 
 use crate::core::directives::DirectiveDelta;
-use crate::core::document::{Document, MarkdownTableWidths, MarkdownWrap};
+use crate::core::document::{Document, EmitPlan, MarkdownTableWidths, MarkdownWrap};
 use crate::core::source::SourceBuffer;
 use crate::core::yaml_model::{YamlAstKind, YamlDocumentAst, YamlNodeId, YamlScalar};
 
@@ -26,6 +26,21 @@ pub(super) fn find_front_matter_closing(
 
 fn front_matter_marker_line(text: &str) -> bool {
     text.trim_end_matches([' ', '\t']) == "---"
+}
+
+/// A fence body starts a new document after any Quarto options. If a
+/// normalized rule would open front matter on the next pass, use the other
+/// three-byte marker so verbatim ranges remain valid.
+pub(crate) fn protect_fenced_thematic_break(document: &Document, output: &mut String) {
+    if let Some(first) = document.nodes.first()
+        && matches!(first.emit, EmitPlan::MarkdownThematicBreak)
+        && output.starts_with("---")
+        && crate::core::lines::text_lines(output)
+            .skip(1)
+            .any(|line| front_matter_marker_line(line.body))
+    {
+        output.replace_range(..3, "***");
+    }
 }
 
 pub(super) fn front_matter_markdown_delta(

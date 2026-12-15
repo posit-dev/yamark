@@ -1,0 +1,29 @@
+-- args
+format --stdin-file-path sample.qmd --verify --wrap none
+-- stdin
+---
+title: Example
+---
+```{markdown}
+#| label: example
+***
+
+Text: "hello"
+
+---
+```
+-- stdout
+---
+title: Example
+---
+```{markdown}
+#| label: example
+***
+
+Text: "hello"
+
+---
+```
+-- stderr
+-- status
+0

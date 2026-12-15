@@ -322,6 +322,10 @@ fn emit_document_inner(
                         context,
                         false,
                     )?;
+                    crate::core::markdown::protect_fenced_thematic_break(
+                        nested,
+                        &mut nested_output.text,
+                    );
                     if !nested_output.text.is_empty()
                         && !nested_output.text.ends_with('\n')
                         && !nested_output.text.ends_with('\r')
