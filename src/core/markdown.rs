@@ -185,7 +185,7 @@ fn parse_markdown_blocks(
         let closing_span = source.lines[closing].full;
         let content = Span::new(opening.end(), source.lines[closing].full.start());
         let nested_document = parse_nested_yaml(source, content, options, config, mode)?;
-        infer_knitr &= !frontmatter::uses_jupyter(source, &nested_document);
+        infer_knitr &= frontmatter::permits_knitr(source, &nested_document);
         if nested_document.skip_file {
             doc.skip_file = true;
             return Ok(doc);

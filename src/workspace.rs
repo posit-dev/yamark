@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use crate::config::{Config, discover_config_path, discover_format_config_path};
 use crate::core::document::{FileKind, FormatOptions, MarkdownTableWidths, MarkdownWrap};
 use crate::core::parser::format_source_report_with_policy;
+use crate::core::yaml_equivalence::ScalarValidation;
 use crate::diagnostic::{Diagnostic, Result, YamarkError};
 use crate::json_to_yaml::{JsonSourceKind, json_to_yaml_source};
 use crate::plugins::PluginRegistry;
@@ -218,7 +219,9 @@ fn format_source_with_config_as(
         config,
         &plugins,
         execution.collect_trace,
-        execution.verify_output,
+        execution
+            .verify_output
+            .then_some(ScalarValidation::Equivalent),
     )
     .map_err(|err| err.with_path(path))?;
     #[cfg(feature = "format-trace")]

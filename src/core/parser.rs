@@ -4,6 +4,7 @@ use crate::core::document::{
 };
 use crate::core::emit::emit_prepared_tree;
 use crate::core::source::{MAX_SOURCE_SPAN_OFFSET, SourceBuffer, Span};
+use crate::core::yaml_equivalence::ScalarValidation;
 use crate::diagnostic::{Result, YamarkError};
 use crate::plugins::PluginRegistry;
 
@@ -191,7 +192,7 @@ pub fn format_source_report(
     config: &Config,
     plugins: &PluginRegistry,
 ) -> Result<FormattedDocument> {
-    format_source_report_with_policy(path_kind, input, options, config, plugins, false, false)
+    format_source_report_with_policy(path_kind, input, options, config, plugins, false, None)
 }
 
 pub fn format_source_report_with_trace(
@@ -201,7 +202,7 @@ pub fn format_source_report_with_trace(
     config: &Config,
     plugins: &PluginRegistry,
 ) -> Result<FormattedDocument> {
-    format_source_report_with_policy(path_kind, input, options, config, plugins, true, false)
+    format_source_report_with_policy(path_kind, input, options, config, plugins, true, None)
 }
 
 pub(crate) fn format_source_report_with_policy(
@@ -211,7 +212,7 @@ pub(crate) fn format_source_report_with_policy(
     config: &Config,
     plugins: &PluginRegistry,
     collect_trace: bool,
-    verify_output: bool,
+    verification: Option<ScalarValidation>,
 ) -> Result<FormattedDocument> {
     let Some(kind) = DocumentKind::from_file_kind(path_kind) else {
         return Err(YamarkError::new("unsupported file type"));
@@ -242,7 +243,7 @@ pub(crate) fn format_source_report_with_policy(
         emit_prepared_tree(prepared.source(), prepared.tree(), plugins)?;
     let changed = output != prepared.source().as_str();
     let mut output_parse_passes = 0;
-    if verify_output
+    if let Some(validation) = verification
         && changed
         && output_requires_yaml_validation(kind, prepared.tree().document(), &output)
     {
@@ -250,6 +251,7 @@ pub(crate) fn format_source_report_with_policy(
         let before = crate::core::yaml_equivalence::capture_yaml_validation_snapshot(
             source.into_string(),
             document,
+            validation,
         );
         let yaml_node_capacity_hint = before.node_capacity_hint_for_root_yaml().unwrap_or(0);
         let output_source = SourceBuffer::new(output);

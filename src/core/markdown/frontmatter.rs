@@ -42,21 +42,22 @@ pub(super) fn front_matter_markdown_delta(
     directive_delta_has_markdown_options(&delta).then_some(delta)
 }
 
-pub(super) fn uses_jupyter(source: &SourceBuffer, document: &Document) -> bool {
+pub(super) fn permits_knitr(source: &SourceBuffer, document: &Document) -> bool {
     let Some(ast) = document.yaml.as_ref() else {
         return false;
     };
     let Some(root) = ast.roots.iter().find_map(|root| root.node) else {
-        return false;
+        return true;
     };
-    let jupyter_engine = |path: &[&str]| {
+    // An alias, anchor or block scalar can hide a Jupyter engine. Only infer
+    // knitr when the engine is absent or explicitly names knitr.
+    let permits_knitr = |path: &[&str]| {
         yaml_mapping_value_at_path(source, ast, root, path)
-            .and_then(|id| yaml_node_scalar_text(source, ast, id))
-            .is_some_and(|name| name == "jupyter")
+            .is_none_or(|id| yaml_node_scalar_text(source, ast, id).as_deref() == Some("knitr"))
     };
-    yaml_mapping_value_for_key(source, ast, root, "jupyter").is_some()
-        || jupyter_engine(&["engine"])
-        || jupyter_engine(&["execute", "engine"])
+    yaml_mapping_value_for_key(source, ast, root, "jupyter").is_none()
+        && permits_knitr(&["engine"])
+        && permits_knitr(&["execute", "engine"])
 }
 
 fn front_matter_markdown_delta_at_path(

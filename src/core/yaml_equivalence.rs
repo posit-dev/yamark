@@ -14,6 +14,13 @@ use crate::diagnostic::{Result, YamarkError};
 const INVALID_OUTPUT: &str = "formatter produced invalid YAML";
 const CHANGED_VALUE: &str = "formatter changed the YAML value";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScalarValidation {
+    Equivalent,
+    PreserveSpelling,
+    FoldPlainProse,
+}
+
 pub(crate) struct YamlValidationSnapshot {
     sources: Vec<String>,
     documents: Vec<BeforeYamlDocument>,
@@ -22,17 +29,10 @@ pub(crate) struct YamlValidationSnapshot {
     children: Vec<Option<YamlNodeId>>,
     pairs: Vec<BeforeYamlPair>,
     root_yaml_node_capacity: Option<usize>,
-    preserve_explicit_strings: bool,
+    scalar_validation: ScalarValidation,
 }
 
 impl YamlValidationSnapshot {
-    /// Readers can assign a different type to a plain scalar, e.g. knitr
-    /// interprets an unquoted `1,000` as an integer and returns NA.
-    pub(crate) fn preserve_explicit_strings(mut self) -> Self {
-        self.preserve_explicit_strings = true;
-        self
-    }
-
     pub(crate) fn node_capacity_hint_for_root_yaml(&self) -> Option<usize> {
         self.root_yaml_node_capacity
     }
@@ -97,13 +97,14 @@ struct BeforeYamlPair {
 pub(crate) fn capture_yaml_validation_snapshot(
     root_source: String,
     root_document: Document,
+    scalar_validation: ScalarValidation,
 ) -> YamlValidationSnapshot {
     let root_yaml_node_capacity = (root_document.kind == DocumentKind::Yaml)
         .then(|| root_document.yaml.as_ref().map(|ast| ast.nodes.len()))
         .flatten();
     let mut builder = YamlValidationSnapshotBuilder::new(root_source);
     builder.capture_document(root_document, 0);
-    builder.finish(root_yaml_node_capacity)
+    builder.finish(root_yaml_node_capacity, scalar_validation)
 }
 
 struct YamlValidationSnapshotBuilder {
@@ -294,7 +295,11 @@ impl YamlValidationSnapshotBuilder {
         roots_start..roots_end
     }
 
-    fn finish(self, root_yaml_node_capacity: Option<usize>) -> YamlValidationSnapshot {
+    fn finish(
+        self,
+        root_yaml_node_capacity: Option<usize>,
+        scalar_validation: ScalarValidation,
+    ) -> YamlValidationSnapshot {
         YamlValidationSnapshot {
             sources: self.sources,
             documents: self.documents,
@@ -303,7 +308,7 @@ impl YamlValidationSnapshotBuilder {
             children: self.children,
             pairs: self.pairs,
             root_yaml_node_capacity,
-            preserve_explicit_strings: false,
+            scalar_validation,
         }
     }
 }
@@ -464,8 +469,12 @@ fn optional_nodes_equivalent(
             after_id,
             after_parent_indent,
         ),
-        (None, Some(after_id)) => Ok(after_node_is_unadorned_null(after, after_id)),
-        (Some(before_id), None) => Ok(before_node_is_unadorned_null(before, before_id)),
+        (None, Some(after_id)) => Ok(before.snapshot.scalar_validation
+            == ScalarValidation::Equivalent
+            && after_node_is_unadorned_null(after, after_id)),
+        (Some(before_id), None) => Ok(before.snapshot.scalar_validation
+            == ScalarValidation::Equivalent
+            && before_node_is_unadorned_null(before, before_id)),
         (None, None) => Ok(true),
     }
 }
@@ -481,18 +490,21 @@ fn nodes_equivalent(
     let before_node = &before.snapshot.nodes[before_id.index()];
     let after_node = after.ast.node(after_id);
 
-    if before_node_is_unadorned_null(before, before_id)
+    if before.snapshot.scalar_validation == ScalarValidation::Equivalent
+        && before_node_is_unadorned_null(before, before_id)
         && after_node_is_unadorned_null(after, after_id)
     {
         return Ok(true);
     }
-    if matches!(
-        &before_node.kind,
-        BeforeYamlKind::Scalar(BeforeYamlScalar {
-            emit_rule: ScalarEmitRule::EmptyMarkdown,
-            ..
-        })
-    ) {
+    if before.snapshot.scalar_validation == ScalarValidation::Equivalent
+        && matches!(
+            &before_node.kind,
+            BeforeYamlKind::Scalar(BeforeYamlScalar {
+                emit_rule: ScalarEmitRule::EmptyMarkdown,
+                ..
+            })
+        )
+    {
         let (BeforeYamlKind::Scalar(before_scalar), YamlAstKind::Scalar(after_scalar)) =
             (&before_node.kind, &after_node.kind)
         else {
@@ -586,12 +598,6 @@ fn scalars_equivalent(
     after_scalar: &YamlScalar,
     after_parent_indent: usize,
 ) -> Result<bool> {
-    if before.snapshot.preserve_explicit_strings
-        && before_scalar.style != YamlScalarStyle::Plain
-        && after_scalar.style == YamlScalarStyle::Plain
-    {
-        return Ok(false);
-    }
     if !optional_span_text_equal_cross_source(
         before.source,
         before_scalar.tag,
@@ -619,6 +625,26 @@ fn scalars_equivalent(
         && (before_scalar.body.is_none() || before_parent_indent == after_parent_indent);
     if raw_equal {
         return Ok(true);
+    }
+
+    // Chunk readers disagree about scalar resolution and line breaks. Only
+    // knitr can safely fold plain, single-line prose without a final newline.
+    match before.snapshot.scalar_validation {
+        ScalarValidation::Equivalent => {}
+        ScalarValidation::PreserveSpelling => return Ok(false),
+        ScalarValidation::FoldPlainProse => {
+            if before_scalar.style != YamlScalarStyle::Plain
+                || before_scalar.semantic != YamlScalarSemantic::String
+                || before_scalar.tag.is_some()
+                || before_source_scalar_text(before, before_scalar).contains(['\r', '\n'])
+                || after_scalar.style != YamlScalarStyle::FoldedBlock
+                || after_scalar
+                    .block_header
+                    .is_none_or(|h| h.chomp != YamlBlockChomp::Strip)
+            {
+                return Ok(false);
+            }
+        }
     }
 
     let after_value = comparable_after_scalar_value(after, after_scalar, after_parent_indent)

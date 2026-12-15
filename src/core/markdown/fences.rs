@@ -5,6 +5,7 @@ use crate::core::directives::{DirectiveState, parse_yaml_hash_directive};
 use crate::core::document::{CodeFenceSafety, FileKind, FormatOptions, MarkdownWrap};
 use crate::core::lines::text_lines;
 use crate::core::source::{SourceBuffer, Span};
+use crate::core::yaml_equivalence::ScalarValidation;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Fence {
@@ -360,11 +361,14 @@ pub(super) fn format_quarto_options(
     // The option mapping can follow keys promoted from the opening fence.
     // A compact root mapping cannot be appended to those block entries.
     options.yaml_compact = false;
-    if !chunk.knitr {
+    let validation = if chunk.knitr {
+        ScalarValidation::FoldPlainProse
+    } else {
         // Jupyter joins newline-terminated lines with extra newlines, so
         // folding a caption can introduce line breaks into its value.
         options.prose_width = usize::MAX;
-    }
+        ScalarValidation::PreserveSpelling
+    };
     let config = Config {
         template_delimiters: state.template_delimiters.clone(),
         ..Default::default()
@@ -373,22 +377,16 @@ pub(super) fn format_quarto_options(
     // if the YAML formatter can verify it independently of the enclosing file.
     let formatted = crate::core::parser::format_source_report_with_policy(
         FileKind::Yaml,
-        yaml.clone(),
+        yaml,
         options,
         &config,
         &crate::plugins::PluginRegistry::default(),
         false,
-        true,
+        Some(validation),
     )
     .ok()?;
     if !formatted.changed {
         return None;
-    }
-    // knitr joins the option lines without a final newline. Quarto's Jupyter
-    // conversion additionally retains the newline on each original line.
-    check_option_values(&yaml, &formatted.output, "\n", options, &config)?;
-    if !chunk.knitr {
-        check_option_values(&yaml, &formatted.output, "\n\n", options, &config)?;
     }
     let mut output = String::new();
     for line in text_lines(&formatted.output) {
@@ -396,35 +394,6 @@ pub(super) fn format_quarto_options(
         output.push_str(line.full);
     }
     Some(output)
-}
-
-fn check_option_values(
-    before: &str,
-    after: &str,
-    separator: &str,
-    options: FormatOptions,
-    config: &Config,
-) -> Option<()> {
-    use crate::core::yaml_equivalence::{
-        capture_yaml_validation_snapshot, validate_yaml_documents_equivalent,
-    };
-    let parse = |yaml: &str| {
-        let input = text_lines(yaml)
-            .map(|line| line.body)
-            .collect::<Vec<_>>()
-            .join(separator);
-        let range = Span::new(0, input.len());
-        let source = SourceBuffer::new(input);
-        let document =
-            crate::core::yaml::parse_yaml_for_validation(&source, range, options, config, 0)
-                .ok()?;
-        Some((source, document))
-    };
-    let (source, doc) = parse(before)?;
-    let snapshot =
-        capture_yaml_validation_snapshot(source.into_string(), doc).preserve_explicit_strings();
-    let (source, doc) = parse(after)?;
-    validate_yaml_documents_equivalent(&snapshot, &source, &doc).ok()
 }
 
 fn normalize_code_fence_info(
