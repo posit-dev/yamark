@@ -21,7 +21,7 @@ fn external_formatter_keeps_fences_and_yaml_scalars_line_delimited() {
         for (source, path) in [
             ("```python\nx=1\nx\n```\n\nAfter.\n", "input.md"),
             (
-                "```{python}\n#| label: example\nx=1\nx\n```\n\nAfter.\n",
+                "```{python}\n#| fig-width: [3,4]\nx=1\nx\n```\n\nAfter.\n",
                 "input.qmd",
             ),
             (
@@ -30,7 +30,7 @@ fn external_formatter_keeps_fences_and_yaml_scalars_line_delimited() {
             ),
         ] {
             let source = source.replace('\n', newline);
-            let expected = source.replace("x=1", "x = 1");
+            let expected = source.replace("x=1", "x = 1").replace("[3,4]", "[3, 4]");
             assert_format(&source, &expected, path);
         }
     }

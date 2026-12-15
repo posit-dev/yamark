@@ -18,9 +18,16 @@ use crate::diagnostic::Result;
 #[derive(Debug, Clone, Default)]
 pub(crate) struct MarkdownPlans {
     by_node: Vec<Option<std::num::NonZeroUsize>>,
+    pub(crate) quarto_options: std::collections::BTreeMap<usize, QuartoOptions>,
     // Both vectors share each slot through finalization; emission reads only plans.
     plans: Vec<RetainedMarkdown>,
     planning: Vec<MarkdownPlanning>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct QuartoOptions {
+    pub(crate) span: Span,
+    pub(crate) rendered: Option<String>,
 }
 
 impl MarkdownPlans {
@@ -360,6 +367,13 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                 planning.template_spans = None;
             }
             continue;
+        }
+        if let Some(chunk) = doc.markdown.quarto_options.get_mut(&index) {
+            chunk.rendered = super::fences::format_quarto_options(
+                source.slice(chunk.span),
+                state.yaml_options(options),
+                state,
+            );
         }
         if let Some(kind) = markdown_block_kind(&node.emit) {
             let effective = state.markdown_options(options);

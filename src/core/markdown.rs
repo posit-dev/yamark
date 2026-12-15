@@ -35,7 +35,7 @@ use frontmatter::{find_front_matter_closing, front_matter_markdown_delta, front_
 pub(crate) use list::{
     ListBlockKind, ListItem, ListStructure, leading_spaces as leading_list_spaces,
 };
-pub(crate) use planning::MarkdownPlans;
+pub(crate) use planning::{MarkdownPlans, QuartoOptions};
 pub(crate) use planning::{document_emit_options, finalize_document, release_planning};
 use planning::{
     push_markdown_format_node, push_markdown_list_node, push_structural_markdown_format_node,
@@ -756,12 +756,33 @@ fn parse_markdown_blocks(
                     _ => None,
                 }
             };
+            // A YAML fence owns all its comments, and a skipped nested document
+            // owns its full source, including the options.
+            let has_quarto_options = prefix_end != Some(i + 1)
+                && fences::is_quarto_chunk(text)
+                && !matches!(language.as_deref(), Some("yaml" | "yml"));
+            if has_quarto_options
+                && !local_skip
+                && let Some(end) = prefix_end
+                && !nested.is_some_and(|id| doc.nested[id].skip_file)
+            {
+                let span = Span::new(content.start, source.lines[end].full.start());
+                doc.markdown.quarto_options.insert(
+                    doc.nodes.len(),
+                    QuartoOptions {
+                        span,
+                        rendered: None,
+                    },
+                );
+            }
             let formatter_body = if code_fence_is_code_cell(text) {
                 code_cell_formatter_body(source, i + 1, closing).unwrap_or(content)
             } else {
                 content
             };
-            let emit = if local_skip && matches!(language.as_deref(), Some("markdown" | "md")) {
+            let emit = if local_skip
+                && (matches!(language.as_deref(), Some("markdown" | "md")) || has_quarto_options)
+            {
                 EmitPlan::Preserve
             } else if nested.is_none() && !local_skip && language_has_formatter {
                 EmitPlan::ExternalPlugin {

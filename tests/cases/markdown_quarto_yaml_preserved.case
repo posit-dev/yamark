@@ -1,0 +1,39 @@
+-- args
+format --stdin-file-path post.qmd --verify --skip-embedded-formatters --wrap sentence
+-- stdin
+```{md}
+#| fig-width: [3,4]
+<!-- fmt: skip file -->
+Keep   this.
+```
+
+```{r}
+#| echo = TRUE, fig.cap = "Example: [a,b]"
+1
+```
+
+```{r}
+#| values: [a,b
+#| another: [a,b]
+1
+```
+-- stdout
+```{md}
+#| fig-width: [3,4]
+<!-- fmt: skip file -->
+Keep   this.
+```
+
+```{r}
+#| echo = TRUE, fig.cap = "Example: [a,b]"
+1
+```
+
+```{r}
+#| values: [a,b
+#| another: [a,b]
+1
+```
+-- stderr
+-- status
+0
