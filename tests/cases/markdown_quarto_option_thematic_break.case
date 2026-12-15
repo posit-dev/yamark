@@ -7,9 +7,24 @@ title: Example
 ```{markdown}
 #| label: example
 ***
-
 Text: "hello"
 
+---
+```
+
+```{md}
+#| label: list
+---
+
+* Example
+
+---
+```
+
+```{md}
+#| label: metadata
+---
+title:    Demo
 ---
 ```
 
@@ -36,9 +51,24 @@ title: Example
 ```{markdown}
 #| label: example
 ***
-
 Text: "hello"
 
+---
+```
+
+```{md}
+#| label: list
+***
+
+- Example
+
+---
+```
+
+```{md}
+#| label: metadata
+---
+title: Demo
 ---
 ```
 

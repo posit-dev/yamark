@@ -131,8 +131,11 @@ fn parse_markdown_with_mode(
     let mut i = start_line;
     let end_line = end_line_index(source, range);
 
-    if i < end_line
+    // In a fence or div, Pandoc treats --- followed by a blank line as a
+    // rule. Keep accepting the more permissive standalone document wrapper.
+    if i + 1 < end_line
         && front_matter_opening(source.line_text(i))
+        && (start_line == 0 || !line_is_blank(source, i + 1))
         && let Some(closing) = find_front_matter_closing(source, i + 1, end_line)
     {
         let opening = source.lines[i].full;
