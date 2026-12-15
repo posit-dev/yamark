@@ -117,7 +117,8 @@ becomes `#| fig-width: [3, 4]`.
 Yamark keeps the original options if it cannot parse and verify the YAML.
 It leaves knitr expressions such as `#| echo = FALSE` alone. Other comment
 prefixes such as `--|` and ordinary code examples such as a bare `python`
-fence do not use this rule.
+fence do not use this rule. In `{yaml}` and `{yml}` fences, the entire body
+is YAML and `#|` lines are comments.
 
 In a `markdown` or `md` fence, Yamark wraps plain prose separately from any
 leading `#|` lines. If a heading underline or list marker shares that paragraph
