@@ -119,11 +119,15 @@ Values may be scalars or flat lists of scalars. For example,
 `#| fig-width: [3,4]` becomes `#| fig-width: [3, 4]`. If a list would
 expand onto multiple lines at `--line-width`, including the prefix, Yamark
 keeps the entire option block as written. The same applies to nested
-mappings, tags, anchors, and values written below their keys.
+mappings, tags, anchors, values written below their keys, and `fmt` keys
+whose spacing could turn them into directives.
 
 Yamark keeps the options in block form even with `--compact`. It preserves
 the line breaks in Jupyter and Markdown chunks because moving a value can
 change how Quarto reads the options or how Markdown reads the next line.
+Inside lists, block quotes, and footnotes, Yamark preserves the option
+lines as written. It formats the content of these containers separately
+from the prefixes that count toward their final width.
 
 Yamark uses `--prose-width` to fold long, unquoted captions in top-level R
 chunks. It assumes knitr when there is no front matter. If present, the

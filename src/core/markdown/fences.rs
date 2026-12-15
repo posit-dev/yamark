@@ -364,9 +364,12 @@ pub(crate) fn simple_quarto_options(source: &SourceBuffer, document: &Document) 
                 .contains(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'])
     };
     mapping.pairs.iter().all(|pair| {
+        let key = source.slice(pair.key).trim();
         !pair.explicit
             && pair.source == pair.line
-            && simple_quarto_name(source.slice(pair.key).trim())
+            // Normalizing the spacing of a fmt key can activate a skip.
+            && key != "fmt"
+            && simple_quarto_name(key)
             && pair.value.is_some_and(|id| match &ast.node(id).kind {
                 YamlAstKind::FlowSequence(list) => {
                     list.tag.is_none()

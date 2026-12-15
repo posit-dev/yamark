@@ -27,9 +27,17 @@ pub(crate) struct MarkdownPlans {
 #[derive(Debug, Clone)]
 pub(crate) struct QuartoOptions {
     pub(crate) span: Span,
+    pub(super) layout: QuartoLayout,
     pub(super) knitr: bool,
     pub(crate) rendered: Option<String>,
     pub(crate) promoted: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum QuartoLayout {
+    Preserve,
+    PromotedOnly,
+    Authored,
 }
 
 impl MarkdownPlans {
@@ -371,6 +379,7 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
             continue;
         }
         if let Some(chunk) = doc.markdown.quarto_options.get_mut(&index)
+            && chunk.layout != QuartoLayout::Preserve
             && !matches!(node.emit, EmitPlan::MarkdownCodeFence { nested: Some(id), .. } if doc.nested[id].skip_file)
         {
             let authored = source.slice(chunk.span);
@@ -394,7 +403,10 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                     .unwrap_or(combined);
                 chunk.promoted = Some(format!("{}{body}", first.full));
             }
-            if chunk.promoted.is_none() || matches!(node.emit, EmitPlan::ExternalPlugin { .. }) {
+            if chunk.layout == QuartoLayout::Authored
+                && (chunk.promoted.is_none()
+                    || matches!(node.emit, EmitPlan::ExternalPlugin { .. }))
+            {
                 chunk.rendered =
                     super::fences::format_quarto_options(authored, chunk, options, state);
             }

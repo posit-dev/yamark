@@ -1,0 +1,75 @@
+-- args
+format --stdin-file-path example.qmd --wrap sentence:16 --line-width 16 --verify --skip-embedded-formatters
+-- stdin
+```{md}
+#| fmt:  skip
+One. Two.
+```
+
+```{.julia, echo=TRUE}
+#| tags: [a,b]
+x
+```
+
+```{.julia}
+#| tags: [a,b]
+x
+```
+
+```{.python, echo=TRUE}
+#| tags: [a,b]
+x
+```
+
+- Item.
+
+  ```{python}
+  #| tags: [a,b]
+  x
+  ```
+
+> ```{python}
+> #| x: [a,b]
+> #| 
+> #| echo: true
+> x
+> ```
+-- stdout
+```{md}
+#| fmt:  skip
+One.
+Two.
+```
+
+```{julia}
+#| echo: true
+#| tags: [a, b]
+x
+```
+
+```{.julia}
+#| tags: [a,b]
+x
+```
+
+```{.python, echo=TRUE}
+#| tags: [a,b]
+x
+```
+
+- Item.
+
+  ```{python}
+  #| tags: [a,b]
+  x
+  ```
+
+> ```{python}
+> #| x: [a,b]
+> #| 
+> #| echo: true
+> x
+> ```
+-- stderr
+-- status
+0

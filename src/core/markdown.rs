@@ -37,11 +37,11 @@ pub(crate) use list::{
     ListBlockKind, ListItem, ListStructure, leading_spaces as leading_list_spaces,
 };
 pub(crate) use planning::{MarkdownPlans, QuartoOptions};
-pub(crate) use planning::{document_emit_options, finalize_document, release_planning};
 use planning::{
-    push_markdown_format_node, push_markdown_list_node, push_structural_markdown_format_node,
-    validate_markdown_format_target,
+    QuartoLayout, push_markdown_format_node, push_markdown_list_node,
+    push_structural_markdown_format_node, validate_markdown_format_target,
 };
+pub(crate) use planning::{document_emit_options, finalize_document, release_planning};
 
 pub(crate) fn parse_markdown(
     source: &SourceBuffer,
@@ -142,13 +142,19 @@ pub(crate) fn parse_markdown_fragment(
         options,
         config,
         MarkdownParseMode::Concrete,
-        MarkdownScope::Fragment { options_end: None },
+        MarkdownScope::Fragment {
+            options_end: None,
+            in_container: true,
+        },
     )
 }
 
 enum MarkdownScope {
     Document,
-    Fragment { options_end: Option<usize> },
+    Fragment {
+        options_end: Option<usize>,
+        in_container: bool,
+    },
 }
 
 fn parse_markdown_blocks(
@@ -180,9 +186,12 @@ fn parse_markdown_blocks(
             .slice(range)
             .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
             .starts_with("---");
-    let options_end = match scope {
-        MarkdownScope::Document => None,
-        MarkdownScope::Fragment { options_end } => options_end,
+    let (options_end, in_container) = match scope {
+        MarkdownScope::Document => (None, false),
+        MarkdownScope::Fragment {
+            options_end,
+            in_container,
+        } => (options_end, in_container),
     };
 
     if i < end_line
@@ -363,7 +372,10 @@ fn parse_markdown_blocks(
                 nested_options,
                 &nested_config,
                 mode,
-                MarkdownScope::Fragment { options_end: None },
+                MarkdownScope::Fragment {
+                    options_end: None,
+                    in_container,
+                },
             )?);
             let span = Span::new(opening.start(), closing_span.end());
             validate_markdown_format_target(source, &doc, state, span, true)?;
@@ -742,13 +754,11 @@ fn parse_markdown_blocks(
             let code_cell_without_language = code_fence_code_cell_without_language(text);
             let prefix_end = quarto_options_end(source, i + 1, closing);
             // A YAML fence owns its comments, including leading `#|` lines.
-            let option_language = if prefix_end == Some(i + 1)
-                || matches!(language.as_deref(), Some("yaml" | "yml"))
-            {
-                None
-            } else {
-                fences::quarto_option_language(text)
-            };
+            let has_options =
+                prefix_end != Some(i + 1) && !matches!(language.as_deref(), Some("yaml" | "yml"));
+            let option_language = has_options
+                .then(|| fences::quarto_option_language(text))
+                .flatten();
             let local_skip = code_fence_local_skip(text) || prefix_end.is_none();
             let language_has_formatter = language.as_deref().is_some_and(|language| {
                 crate::plugins::PluginRegistry::is_known_formatter(config, language)
@@ -813,21 +823,38 @@ fn parse_markdown_blocks(
                         mode,
                         MarkdownScope::Fragment {
                             options_end: prefix_end.filter(|&end| end > i + 1),
+                            in_container,
                         },
                     )?)),
                     _ => None,
                 }
             };
-            if let Some(option_language) = option_language
+            let authored_chunk = option_language.is_some();
+            if has_options
                 && !local_skip
                 && let Some(end) = prefix_end
+                && let Some(name) = option_language.or_else(|| {
+                    let opening = normalized_opening.as_deref()?;
+                    let first = crate::core::lines::text_lines(opening).next()?;
+                    fences::quarto_option_language(first.body)
+                })
             {
                 let span = Span::new(content.start, source.lines[end].full.start());
+                let layout = if in_container {
+                    // The restored list, quote or footnote prefix is outside this buffer.
+                    QuartoLayout::Preserve
+                } else if authored_chunk {
+                    QuartoLayout::Authored
+                } else {
+                    // A class such as .julia becomes a chunk only after promotion.
+                    QuartoLayout::PromotedOnly
+                };
                 doc.markdown.quarto_options.insert(
                     doc.nodes.len(),
                     QuartoOptions {
                         span,
-                        knitr: infer_knitr && option_language == "r",
+                        layout,
+                        knitr: infer_knitr && name == "r",
                         rendered: None,
                         promoted: None,
                     },
