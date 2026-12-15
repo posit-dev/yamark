@@ -1,11 +1,13 @@
+mod patterns;
+mod selection;
+
+pub use patterns::{ExcludePatterns, IncludePatterns};
+pub(crate) use selection::{discover_format_config_path, should_descend};
+
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-
-mod exclude;
-
-pub use exclude::ExcludePatterns;
 
 use crate::core::directives::TemplateDelimiter;
 use crate::core::document::{AbbreviationOverrides, MarkdownTableWidths, MarkdownWrap};
@@ -40,6 +42,7 @@ pub struct FormatConfig {
     pub markdown_table_widths: Option<MarkdownTableWidths>,
     pub markdown_horizontal_rule: Option<&'static str>,
     pub abbreviations: AbbreviationOverrides,
+    pub include: Option<IncludePatterns>,
     pub exclude: Option<ExcludePatterns>,
 }
 
@@ -68,6 +71,10 @@ impl Default for Config {
 }
 
 impl Config {
+    pub(crate) fn from_optional_path(path: Option<&Path>) -> Result<Option<Self>> {
+        path.map(Self::from_path).transpose()
+    }
+
     pub fn from_path(path: &Path) -> Result<Self> {
         let input = fs::read_to_string(path).map_err(|err| {
             YamarkError::from(
@@ -75,8 +82,7 @@ impl Config {
             )
         })?;
         let mut config = Self::from_toml_str(&input).map_err(|err| err.with_path(path))?;
-        let absolute = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        config.config_dir = absolute.parent().map(Path::to_path_buf);
+        config.config_dir = path.parent().map(absolute_normalized_path);
         Ok(config)
     }
 
@@ -158,18 +164,6 @@ impl Config {
         config
     }
 
-    /// Whether `[format] exclude` matches `path`. Patterns are relative to the
-    /// config directory, so they never match a path outside it.
-    pub fn excludes(&self, path: &Path) -> bool {
-        let Some(exclude) = &self.format.exclude else {
-            return false;
-        };
-        let Some(relative) = self.written_path_below_config_dir(path) else {
-            return false;
-        };
-        exclude.excludes(&relative)
-    }
-
     /// Returns the path below the config directory, or `None` outside it.
     ///
     /// As in Git, exclusions select names: names below the config directory are
@@ -177,29 +171,16 @@ impl Config {
     /// target's. The config directory is identified by its canonical path,
     /// allowing symlinks above it and nonexistent virtual stdin paths.
     /// `[paths]` keys instead match the resolved location of a file.
-    fn written_path_below_config_dir(&self, path: &Path) -> Option<PathBuf> {
-        let cwd = || fs::canonicalize(".").unwrap_or_else(|_| PathBuf::from("."));
-        let base = self.config_dir.clone().unwrap_or_else(cwd);
-        let path = if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            cwd().join(path)
+    fn written_path_below_config_dir<'a>(&self, path: &'a Path) -> Option<&'a Path> {
+        let cwd;
+        let base = match self.config_dir.as_deref() {
+            Some(base) => base,
+            None => {
+                cwd = fs::canonicalize(".").ok()?;
+                &cwd
+            }
         };
-        let path = resolve_parent_components(&path);
-        if let Ok(relative) = path.strip_prefix(&base) {
-            return Some(relative.to_path_buf());
-        }
-        // Use the outermost matching ancestor, consistent with the prefix match.
-        let ancestors = path.ancestors().skip(1).collect::<Vec<_>>();
-        ancestors
-            .into_iter()
-            .rev()
-            .find(|ancestor| fs::canonicalize(ancestor).is_ok_and(|dir| dir == base))
-            .map(|ancestor| {
-                path.strip_prefix(ancestor)
-                    .expect("an ancestor is a prefix of its path")
-                    .to_path_buf()
-            })
+        written_path_below(path, base)
     }
 
     fn relative_formatted_path(&self, path: &Path) -> PathBuf {
@@ -210,24 +191,50 @@ impl Config {
     }
 }
 
-/// Resolves an absolute `path` through its last `..` component using the
-/// filesystem when possible, keeping later names as written.
-///
-/// The filesystem resolves `..` after following symlinks, so collapsing it
-/// lexically could name a different file.
-fn resolve_parent_components(path: &Path) -> PathBuf {
-    let components = path.components().collect::<Vec<_>>();
-    let Some(last_parent) = components
-        .iter()
-        .rposition(|component| *component == Component::ParentDir)
-    else {
-        return push_normalized(PathBuf::new(), path);
-    };
-    let (resolved, written) = components.split_at(last_parent + 1);
-    push_normalized(
-        absolute_normalized_path(&resolved.iter().collect::<PathBuf>()),
-        &written.iter().collect::<PathBuf>(),
-    )
+/// Recognize aliases of the base while preserving written names below it.
+/// Use the outermost matching ancestor, consistent with the prefix match.
+pub(crate) fn written_path_below<'a>(path: &'a Path, base: &Path) -> Option<&'a Path> {
+    if let Ok(relative) = path.strip_prefix(base) {
+        return Some(relative);
+    }
+    let base = fs::canonicalize(base).ok()?;
+    // A walk root can itself be an alias of the base.
+    let ancestors = path.ancestors().collect::<Vec<_>>();
+    let ancestor = ancestors
+        .into_iter()
+        .rev()
+        .find(|ancestor| fs::canonicalize(ancestor).is_ok_and(|dir| dir == base))?;
+    path.strip_prefix(ancestor).ok()
+}
+
+/// Preserve written symlink names while resolving each `..` to its filesystem
+/// parent. A missing directory in a virtual stdin path has only a lexical parent.
+pub(crate) fn written_absolute_path(path: &Path) -> PathBuf {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    if !absolute.components().any(|c| c == Component::ParentDir) {
+        return absolute;
+    }
+    let mut written = PathBuf::new();
+    for component in absolute.components() {
+        if component != Component::ParentDir {
+            written.push(component.as_os_str());
+            continue;
+        }
+        let parent = fs::canonicalize(written.join(".."));
+        written.pop();
+        if let Ok(parent) = parent {
+            // A symlink followed by `..` can land elsewhere. Keep the deepest
+            // written prefix that still leads to this parent.
+            written = written
+                .ancestors()
+                .find_map(|prefix| {
+                    let resolved = fs::canonicalize(prefix).ok()?;
+                    Some(prefix.join(parent.strip_prefix(resolved).ok()?))
+                })
+                .unwrap_or(parent);
+        }
+    }
+    written
 }
 
 fn absolute_normalized_path(path: &Path) -> PathBuf {
@@ -289,18 +296,17 @@ fn default_template_delimiters() -> Vec<TemplateDelimiter> {
 }
 
 pub fn discover_config_path(path: &Path) -> Option<PathBuf> {
-    // Resolve relative paths before walking parents, including virtual stdin
-    // paths that do not exist. Otherwise discovery stops at the working directory.
-    let path = std::path::absolute(path).ok()?;
-    let mut dir = path.parent().unwrap_or_else(|| Path::new("."));
-    loop {
-        let candidate = dir.join("yamark.toml");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-        let parent = dir.parent()?;
-        dir = parent;
-    }
+    // Resolve .. before walking parents, including for virtual stdin paths.
+    // A directory left via .. is not an ancestor of the selected file.
+    find_config_above(&written_absolute_path(path))
+}
+
+fn find_config_above(absolute: &Path) -> Option<PathBuf> {
+    absolute
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.join("yamark.toml"))
+        .find(|candidate| candidate.is_file())
 }
 
 fn apply_template_layer(
@@ -339,6 +345,7 @@ fn apply_format_layer(value: &toml::Value, format: &mut FormatConfig) -> Result<
                 | "table_widths"
                 | "markdown_horizontal_rule"
                 | "abbreviations"
+                | "include"
                 | "exclude"
         ) {
             return Err(YamarkError::new(format!(
@@ -386,6 +393,9 @@ fn apply_format_layer(value: &toml::Value, format: &mut FormatConfig) -> Result<
     }
     if let Some(value) = table.get("abbreviations") {
         format.abbreviations = parse_abbreviations(value)?;
+    }
+    if let Some(value) = table.get("include") {
+        format.include = Some(IncludePatterns::parse(value)?);
     }
     if let Some(value) = table.get("exclude") {
         format.exclude = Some(ExcludePatterns::parse(value)?);

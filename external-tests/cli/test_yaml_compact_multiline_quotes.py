@@ -78,7 +78,7 @@ def test_cli_compacts_multiline_quotes_without_changing_values(
         ("- ", "lorem\n  ipsum", " # dolor\n", "# dolor"),
         ("- &lorem ", "lorem\n  ipsum", "\n- *lorem\n", "&lorem"),
         ("- !!str &lorem ", "lorem\n  ipsum", "\n- *lorem\n", "!!str &lorem"),
-        ("- ", "lorem\n  {{ ipsum }}", "\n", "lorem\n  {{ ipsum }}"),
+        ("- ", "lorem\n  ipsum {{ dolor }}", "\n", "lorem\n  ipsum {{ dolor }}"),
         (
             '# fmt: template.delimiters "<<" ">>" scope=file\n- ',
             "lorem\n  << ipsum >>",

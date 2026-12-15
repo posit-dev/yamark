@@ -72,14 +72,28 @@ Use `yamark format --check .` to check those files or `yamark format --diff .`
 to preview changes.
 With `--check` or `--diff`, omitting the path selects the current directory
 (`.`). Format path mode counts unsupported extensions as skipped without
-failing. An unsupported `--stdin-file-path` is an error (exit `1`) unless the
-path is excluded. For an excluded path, Yamark copies stdin to stdout byte for
-byte and exits `0`.
+failing. An unsupported `--stdin-file-path` is an error (exit `1`) unless the path is excluded by `--glob` or the [file selection rules](reference-config.qmd#excluded-files). For an excluded path, Yamark copies stdin to stdout byte for byte and exits `0`.
 
 Format stdin mode rejects additional paths and cannot be combined with
 `--check` or `--diff`. `yamark to-yaml` always reads stdin, requires a `.json`,
 `.jsonc`, `.json5`, `.jsonl`, or `.ndjson` path hint, and never reads or writes
 that path.
+
+## File globs
+
+Use `-g` or `--glob` to narrow the set of files for one run. Quote each glob so the shell passes it to Yamark unchanged. Escape a leading `#` as in `-g '\#notes.md'`.
+
+```sh
+yamark format -g '*.md' .
+yamark format -g '*.{md,qmd}' -g '!template/' .
+yamark format --check --glob '!*.generated.md' docs/
+```
+
+Globs use ripgrep syntax and are case-sensitive. A pattern without a slash matches names at any depth. Paths are relative to the working directory. For example, `!template/` skips every directory named `template`, while `!/template/` skips only the one in the working directory.
+
+Repeat `-g` to combine patterns. If any positive patterns are present, a file must match one. A leading `!` excludes matches. The last matching glob wins, but Yamark never descends into an excluded directory. To keep one file in a directory, filter its contents instead, as in `-g '*.md' -g '!template/*.md' -g 'template/README.md'`.
+
+Globs apply to explicit paths and to directory walks. They cannot select unsupported files or override ignore files during traversal or [exclusions](reference-config.qmd#excluded-files) in `yamark.toml`. With `--stdin-file-path`, Yamark returns the input unchanged when the path falls outside the selection.
 
 ## Generated help
 
@@ -105,12 +119,4 @@ yamark_help("format")
 #| label: help-yamark-to-yaml
 #| results: asis
 yamark_help("to-yaml")
-```
-
-### `yamark git-filter`
-
-```{r}
-#| label: help-yamark-git-filter
-#| results: asis
-yamark_help("git-filter")
 ```

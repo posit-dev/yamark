@@ -1,0 +1,26 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "[format]\ninclude = ['{a,b}.md', '{site}/_site/[[:digit:]].qmd']\n",
+    "{a,b}.md": "#   Literal\n",
+    "a.md": "#   Alternative\n",
+    "{site}/_site/1.qmd": "#   Number\n",
+    "{site}/_site/a.qmd": "#   Letter\n"
+  }
+}
+-- args
+format -g *.{md,qmd} {a,b}.md a.md {site}/_site
+-- stdin
+-- stdout
+4 files scanned, 2 formatted, 0 unchanged, 2 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "{a,b}.md": "# Literal\n",
+  "a.md": "#   Alternative\n",
+  "{site}/_site/1.qmd": "# Number\n",
+  "{site}/_site/a.qmd": "#   Letter\n"
+}
+-- status
+0

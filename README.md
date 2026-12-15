@@ -4,7 +4,7 @@ Yamark is a fast formatter for YAML and Markdown. It formats whole files and emb
 
 For supported embedded code, Yamark can also call Ruff, Air, Prettier, or another configured formatter.
 
-See the [documentation](https://t-kalinowski.github.io/yamark/) for examples, configuration, editor integrations, and the full syntax reference.
+See the [documentation](https://posit-dev.github.io/yamark/) for examples, configuration, editor integrations, and the full syntax reference.
 
 ## Install
 
@@ -62,7 +62,7 @@ yamark to-yaml --stdin-file-path data.json5 < data.json5
 
 The path is not read or written. Its suffix selects the exact JSON dialect. This is a conversion, not source formatting.
 
-Directory traversal skips hidden paths and respects `.gitignore`, `.ignore`, and global Git ignore files by default. Pass a hidden path explicitly to format it. To have Yamark skip a file even when it is passed explicitly or from an editor, list it under `exclude` in the `[format]` table of `yamark.toml`.
+Directory traversal includes hidden paths such as `.agents/skills` and respects `.gitignore`, `.ignore`, and global Git ignore files. Yamark skips common dependency directories and generated Quarto and pkgdown output by default. Choose files for the project with [`include` and `exclude`](https://posit-dev.github.io/yamark/reference-config.html#excluded-files) in `[format]` in `yamark.toml`. To narrow one run, use `yamark format -g '*.md' -g '!template/' .`.
 
 While formatting is enabled, standalone `{{< ... >}}` and `{{% ... %}}` shortcode tokens are preserved, including multiline tokens and quoted arguments. Directive-looking text inside a recognized token is data. Yamark does not match shortcode names or interpret their bodies: Markdown between tokens formats normally. An unterminated token or quote preserves the rest of the enclosing Markdown document or fragment. This does not guarantee rendering equivalence for arbitrary Hugo or Jinja templates.
 
@@ -70,9 +70,9 @@ To disable body formatting, surround the region with `<!-- fmt: off -->` and `<!
 
 Explicitly skipped Markdown retains its bytes, including trailing spaces and line endings: `<!-- fmt: skip -->` preserves the next selected node, `<!-- fmt: off -->` preserves the disabled region, and `<!-- fmt: skip file -->` preserves the enclosing Markdown document or fragment. This protection survives supported nesting in Markdown fences and divs; surrounding Markdown still formats.
 
-## Editor integrations
+## Integrations
 
-The VS Code and Positron formatter extension lives in `editors/vscode/`. See the [editor guide][editor-docs] for installation and configuration.
+In VS Code or Positron, [install the Yamark extension](https://posit-dev.github.io/yamark/editors.html#install) and enable [format on save][editor-docs]. To format staged files when you commit, install the [`yamark-format` pre-commit hook](https://posit-dev.github.io/yamark/usage.html#pre-commit). In CI, run `yamark format --check .` from the repository root.
 
 ## Development
 
@@ -123,4 +123,4 @@ Use the pages linked from `website/reference.qmd` and the public CLI tests as be
 
 See the [release guide](https://github.com/t-kalinowski/yamark/blob/main/RELEASE.md) for the stable-version bump, checks, release notes, tag, publication verification, and post-release `+dev` bump.
 
-[editor-docs]: https://t-kalinowski.github.io/yamark/editors.html
+[editor-docs]: https://posit-dev.github.io/yamark/editors.html#format-on-save

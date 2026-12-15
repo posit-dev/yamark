@@ -1,0 +1,32 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    ".gitignore": "!/.agents/\n!/.agents/**\n/.agents/ignored.md\n",
+    ".ignore": "/.ignore\n/.gitignore\n/.agents/local.md\n",
+    ".agents/skills/review/SKILL.md": "#   Review\n",
+    ".agents/ignored.md": "#   Ignored\n",
+    ".agents/local.md": "#   Local\n",
+    ".config.yaml": "x:    1\n",
+    ".git/private.md": "#   Private\n",
+    ".venv/lib/dependency.md": "#   Dependency\n",
+    "node_modules/pkg/index.md": "#   Package\n",
+    "renv/activate.R": "#| x:    1\n"
+  }
+}
+-- args
+format .
+-- stdin
+-- stdout
+2 files scanned, 2 formatted, 0 unchanged, 0 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  ".agents/skills/review/SKILL.md": "# Review\n",
+  ".agents/ignored.md": "#   Ignored\n",
+  ".agents/local.md": "#   Local\n",
+  ".config.yaml": "x: 1\n",
+  ".git/private.md": "#   Private\n"
+}
+-- status
+0

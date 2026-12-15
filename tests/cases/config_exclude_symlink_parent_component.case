@@ -1,0 +1,27 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {
+    "project/yamark.toml": "[format]\nexclude = [\"/slides/\"]\n",
+    "assets/sub/.keep": "",
+    "assets/deck.md": "#   Slides\n",
+    "assets/handout.md": "#   Handout\n",
+    "assets/talk/handout.md": "#   Handout\n",
+    "assets/talk/notes/.keep": ""
+  },
+  "symlinks": {"project/slides": "assets", "assets/notes": "assets/talk/notes"}
+}
+-- args
+format project/slides/sub/../deck.md project/slides/notes/../handout.md
+-- stdin
+-- stdout
+2 files scanned, 0 formatted, 0 unchanged, 2 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "assets/deck.md": "#   Slides\n",
+  "assets/handout.md": "#   Handout\n",
+  "assets/talk/handout.md": "#   Handout\n"
+}
+-- status
+0

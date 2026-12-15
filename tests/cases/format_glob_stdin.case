@@ -1,0 +1,9 @@
+-- args
+format -g *.{md,qmd} --stdin-file-path report.Rmd
+-- stdin
+#   Report
+-- stdout
+#   Report
+-- stderr
+-- status
+0

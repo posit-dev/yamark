@@ -1,0 +1,19 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "[format]\ninclude = [\"*/\"]\n",
+    "README.md": "#   Root\n",
+    "docs/page.md": "#   Page\n"
+  }
+}
+-- args
+format README.md docs/page.md
+-- stdin
+-- stdout
+2 files scanned, 1 formatted, 0 unchanged, 1 skipped, 0 failed
+-- stderr
+-- git-worktree
+{"README.md": "#   Root\n", "docs/page.md": "# Page\n"}
+-- status
+0

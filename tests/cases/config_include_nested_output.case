@@ -1,0 +1,23 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "[format]\ninclude = [\"_site/README.md\"]\n",
+    "_site/yamark.toml": "[format]\ninclude = [\"**/*\"]\n",
+    "_site/README.md": "#   Readme\n",
+    "_site/index.md": "#   Generated\n"
+  }
+}
+-- args
+format _site/index.md _site
+-- stdin
+-- stdout
+3 files scanned, 1 formatted, 0 unchanged, 2 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "_site/README.md": "# Readme\n",
+  "_site/index.md": "#   Generated\n"
+}
+-- status
+0

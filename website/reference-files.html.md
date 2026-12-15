@@ -21,17 +21,9 @@ the output.
 | YAML scalars following `# fmt: markdown` | The scalar value as Markdown. | Explicit directive. |
 | YAML literal scalars following `# fmt: <name>` or `# fmt: embedded <name>` | The scalar value through a built-in or configured embedded formatter. | Explicit directive. |
 
-Extension matching is ASCII case-insensitive. In path mode, unsupported
-extensions are counted as skipped and do not make the run fail.
-With `--stdin-file-path`, Yamark exits `1` for an unsupported extension unless
-the path is excluded. For an excluded path, it copies stdin to stdout byte for
-byte and exits `0`.
+Extension matching is ASCII case-insensitive. Use [`--glob`](cli-help.qmd#file-globs) to narrow the selection with case-sensitive patterns for one run. In path mode, unsupported extensions are counted as skipped and do not make the run fail. With `--stdin-file-path`, Yamark exits `1` for an unsupported extension unless the path is excluded. For an excluded path, it copies stdin to stdout byte for byte and exits `0`.
 
-Directory traversal skips hidden paths and respects `.gitignore`, `.ignore`,
-and global Git ignore files. Passing a hidden path explicitly selects it. To
-have Yamark skip a file even when it is passed explicitly or through
-`--stdin-file-path`, list it under
-[`exclude`](reference-config.qmd#excluded-files) in `yamark.toml`.
+Directory walks include hidden paths and respect `.gitignore`, `.ignore`, and global Git ignore files. The [file selection rules](reference-config.qmd#excluded-files) in `yamark.toml` and the default exclusions also apply to explicit paths and `--stdin-file-path`.
 
 ## JSON-to-YAML projection
 
@@ -104,7 +96,7 @@ projection.
 | Long Quarto fence openings | Formats when safe | Promotes simple comma-separated options such as `echo=FALSE` to `#| echo: false` lines for a supported fence when wrapping is not `none` and the opening exceeds the configured column, or 72 in `paragraph` and `sentence` modes. For a delegated language, the embedded formatter must succeed; a missing, failed, or disabled formatter preserves the original opening. |
 | Quarto source fences with `#| fmt: skip` | Preserves | Leaves the fenced chunk unchanged when the directive appears anywhere in the initial consecutive `#|` option block. |
 | Document Markdown options | Reads | Applies `editor_options.markdown.{wrap,canonical,footnotes,table-widths}` to the body and nested Markdown that follows. |
-| GFM pipe tables | Formats | Fits supported tables by display width while retaining alignment. `table-widths=preserve` retains separator lengths and source row widths. Git clean/smudge filters otherwise use compact pipe-table output. |
+| GFM pipe tables | Formats | Aligns columns by display width. Sentence wrapping uses [compact tables](reference-options.qmd#table-widths). `table-widths=preserve` retains separator lengths and source row widths in either layout. |
 | Pandoc tables | Formats when supported | Fits supported simple, grid, and multiline tables to their contents while preserving column alignment and multiline cell breaks. `table-widths=preserve` retains source widths. |
 | Definition lists | Formats when supported | Normalizes marker spacing and wraps definitions. |
 | Display math | Preserves | Keeps own-line `$$` display math blocks byte-for-byte. |
@@ -114,7 +106,7 @@ projection.
 
 A backtick opener accepts a bare language and an optional attribute block, or an attribute block alone. Yamark preserves the opener and body when additional text follows, because Pandoc reads that form as inline code. Existing MyST `{code-cell} language` fences retain their executable-fence behavior.
 
-YAML fences follow Markdown's code-body cleanup: trailing ASCII spaces and tabs are removed before the YAML formatter chooses a layout. Formatting that cleaned body as standalone YAML produces the same result. Standalone YAML preserves trailing spaces that belong to scalar values; it does not apply Markdown's code cleanup. Markdown `fmt: skip` and `fmt: off` controls retain the original fenced bytes.
+Yamark removes trailing ASCII spaces and tabs from YAML fences before formatting the body. The [template opener rule](reference-config.qmd#template) applies only to standalone YAML files. A line starting with a template opener inside a fence still allows Yamark to format surrounding YAML. Standalone YAML preserves trailing spaces that belong to scalar values. Markdown `fmt: skip` and `fmt: off` controls retain the original fenced bytes.
 
 For Quarto header promotion, a supported fence is a YAML or Markdown fence, a
 language with a built-in or configured formatter, or one of the opaque
@@ -126,6 +118,7 @@ languages Yamark preserves safely: `bash`, `sh`, `shell`, `zsh`, `ojs`, `text`,
 
 | Construct | Result | Details |
 | --- | --- | --- |
+| Line starting with a [template opener](reference-config.qmd#template) after optional whitespace | Preserves the whole file | Applies to `.yaml` and `.yml` files, including multi-document streams. |
 | Block mappings and sequences | Formats | Normalizes indentation and spacing. Does not reorder keys. |
 | Flow mappings and sequences | Formats | Normalizes spacing. Expands multiline or over-width collections to block style when safe. |
 | Compact collections | Formats when enabled | Collapses eligible block collections to flow style with `--compact`, `[format].compact`, or `fmt: compact`. |
@@ -134,6 +127,7 @@ languages Yamark preserves safely: `bash`, `sh`, `shell`, `zsh`, `ojs`, `text`,
 | Quoted scalars with hard newlines | Formats when safe | Can emit literal block style when the YAML value stays unchanged. |
 | Scalars below a mapping key or sequence marker | Formats when safe | Retains the complete entry when preserving a value. Ordinary scalar entries with parent tags, anchors, or comments retain their layout; editable siblings still format. |
 | Unsafe plain scalars | Quotes | Quotes scalars whose meaning would change in block or flow context. |
+| Quoted strings resembling booleans | Keeps quotes | Preserves quotes around YAML 1.1 boolean spellings such as `"yes"`, `'OFF'`, and `"n"`. Plain `yes` stays plain. |
 | Core booleans and nulls | Formats | Normalizes plain values to YAML 1.2 spellings such as `true`, `false`, and `null`. Normalizes explicit core tags when safe. |
 | Tags and anchors | Preserves | Preserves custom tags, anchors, aliases, and tag/anchor order. May remove a redundant core collection tag when syntax already implies the type. |
 | Comments and directives | Preserves and reads | Preserves comments around supported nodes. Reads `fmt:` comments as local controls. |

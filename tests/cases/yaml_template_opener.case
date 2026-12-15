@@ -1,0 +1,23 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+tags: [one,two]
+---
+spec:
+  containers:
+  - name: runner
+    {{- $tag := version }}
+    image: "example:{{ $tag }}"
+ports: [80,443]
+-- stdout
+tags: [one,two]
+---
+spec:
+  containers:
+  - name: runner
+    {{- $tag := version }}
+    image: "example:{{ $tag }}"
+ports: [80,443]
+-- stderr
+-- status
+0

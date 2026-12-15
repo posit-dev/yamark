@@ -6,8 +6,11 @@ description: Discovery and the complete yamark.toml schema.
 Yamark discovers `yamark.toml` from each formatted file's directory upward. It
 uses only the nearest file; it does not merge ancestor configs.
 
-Pass `--config path/to/yamark.toml` to use one explicit file for every selected
-path instead. Unknown keys and invalid values are errors.
+For files inside a [directory excluded by default](#default-exclusions), `yamark format` starts its search above that directory. This keeps a config copied into generated output from changing which files the project formats.
+
+With `--glob`, Yamark reports errors in a discovered config only when a supported file matches the globs and uses that config. Pass `--config path/to/yamark.toml` to use one explicit file for every selected path. Yamark validates that file even when no files match.
+
+If the config file is a symbolic link, Yamark resolves `include`, `exclude` and `[paths]` relative to the directory containing the link. For example, if `project/yamark.toml` points to shared settings, `/NEWS.md` in `exclude` skips `project/NEWS.md`.
 
 The top-level tables are `[format]`, `[template]`, `[embedded]`, and `[paths]`.
 
@@ -23,52 +26,79 @@ markdown_horizontal_rule = "***"
 | Key | Type and values | Effect when present |
 | --- | --- | --- |
 | `wrap` | String: `none`, `paragraph`, `sentence`, `sentence:<n>`, or a positive integer. | Sets Markdown wrapping. An explicit `--wrap` value overrides it. |
-| `table_widths` | String: `"fit"` or `"preserve"`. | Sizes Markdown table columns from their contents by default, or retains source widths. An explicit `--table-widths` overrides it; document settings and scoped directives override that base setting. |
+| `table_widths` | String: `"fit"` or `"preserve"`. | Fits Markdown tables to their contents by default, or retains source widths. With sentence wrapping, `"fit"` uses [compact pipe tables](reference-options.qmd#table-widths). An explicit `--table-widths` overrides the config. Document settings and scoped directives take precedence over both. |
 | `compact` | Boolean. | Enables or disables eligible YAML block-to-flow compaction. `--compact` still enables compact mode when this is `false`. |
 | `markdown_horizontal_rule` | String: `"---"` or `"***"`. | Chooses the marker Yamark emits for normalized Markdown horizontal rules. |
-| `exclude` | Array of strings: gitignore-style patterns. | Leaves matching files unformatted. See [Excluded files](#excluded-files). |
+| `include` | Array of positive globs. | Selects only matching files. See [File selection](#excluded-files). |
+| `exclude` | Array of gitignore-style patterns. | Leaves matching files unformatted, even when included. |
 
 See [Formatting settings](reference-options.qmd) for built-in defaults and the
 other surfaces that expose these behaviors.
 
-### Excluded files
+### File selection {#excluded-files}
+
+Use `include` to select files and `exclude` to remove files from that selection. **`exclude` always wins.** The order of the two keys in TOML makes no difference.
 
 ```toml
 [format]
-exclude = ["slides/", "*.generated.md", "/NEWS.md"]
+include = ["*.md", "*.qmd"]
+exclude = ["template/", "*.generated.md", "/NEWS.md"]
 ```
 
-`exclude` lists files that `yamark format` leaves unchanged. Patterns use
-[gitignore syntax](https://git-scm.com/docs/gitignore#_pattern_format) and are
-relative to the directory containing `yamark.toml` or the file passed with
-`--config`. Names below that directory are matched as written, so a symbolic
-link matches by its own name, not its target's. A pattern without a slash
-matches at any depth. A leading slash anchors the pattern to the config
-directory, and a trailing slash matches a directory and everything below it. A
-later `!` pattern re-includes a file matched by a file-level pattern. As in
-Git, a `!` pattern cannot re-include a file below an excluded directory,
-regardless of pattern order. Patterns never match a file outside the config
-directory.
+Omitting `include` selects all [supported files](reference-files.qmd#files-and-regions) subject to the defaults below. An empty list selects nothing. To narrow a single run further, pass [`-g` or `--glob`](cli-help.qmd#file-globs). A CLI glob cannot restore a file excluded by the project.
 
-Braces are literal. For example, `{id}.md` matches a file named `{id}.md`.
-Character classes match one byte within a path component. The pattern
-`[[:digit:]]*.md` matches `1-report.md`, and `[a\-c].md` matches `a.md`,
-`-.md`, and `c.md`. A negated class such as `[!0-9]` cannot match a path
-separator. Yamark reports malformed classes when loading the config.
+#### Default exclusions
 
-Ignore files such as `.gitignore` and `.ignore` affect only directory traversal.
-`exclude` also applies to explicit paths and stdin:
+Yamark visits hidden paths such as `.agents/skills` and `.github/workflows`. It skips the following paths by default. Yamark ignores ASCII case when matching the directory names and the `.html.md` suffix in this table.
+
+| Source | Paths skipped |
+| --- | --- |
+| Quarto | `.quarto/`, `_freeze/`, `_site/`, `_book/`, `site_libs/`, and `name.html.md` next to `name.qmd` |
+| pkgdown | A directory containing both `pkgdown.yml` and `index.html`. An ordinary `docs/` directory stays eligible. |
+| R | `renv/`, `revdep/`, `.Rproj.user/` |
+| Python | `.venv/`, `venv/`, `site-packages/`, `.tox/`, `.nox/` |
+| JavaScript | `node_modules/` |
+
+To add one file to the defaults, name it alongside `**/*`.
+
+```toml
+[format]
+include = ["**/*", "_site/README.md"]
+```
+
+This selects the usual files plus `_site/README.md`. Other files in `_site/` stay excluded. To select **only** that file, use `include = ["_site/README.md"]`.
+
+An inclusion must spell out the path through the skipped directory before the first wildcard. For example, `_site/**/*.md` selects Markdown files in that directory, while `*.md` leaves it alone. Name a Quarto intermediate such as `guide.html.md` in full to select it. Use `exclude` for custom output directories.
+
+Yamark always skips version control metadata under `.git/`, `.hg/`, `.svn/`, `.jj/`, and `.sl/`, regardless of ASCII case.
+
+#### Pattern rules
+
+Both lists use case-sensitive [gitignore patterns](https://git-scm.com/docs/gitignore#_pattern_format) relative to the directory containing `yamark.toml` or the file passed with `--config`. Patterns match the written name of a symbolic link. They never match paths outside the config directory. A name without a slash matches at any depth. A leading slash anchors the pattern to the config directory. A trailing slash selects a directory and its contents.
+
+Use positive patterns in `include`. Within `exclude`, a later `!` pattern can undo an earlier file match, as in `exclude = ["drafts/*.md", "!drafts/README.md"]`. As in Git, a `!` pattern cannot restore a file below an excluded directory.
+
+Braces are literal in both lists. For example, `{draft,final}.md` matches a file named `{draft,final}.md`. To select `draft.md` and `final.md`, use two patterns or pass [`--glob '{draft,final}.md'`](cli-help.qmd#file-globs) for one run.
+
+Character classes match one byte within a path component. The pattern `[[:digit:]]*.md` matches `1-report.md`, and `[a\-c].md` matches `a.md`, `-.md`, and `c.md`. A negated class such as `[!0-9]` cannot match a path separator. Yamark reports malformed classes when loading the config.
+
+#### Ignore files and explicit paths
+
+Yamark checks `.gitignore`, `.ignore`, and global Git ignore files for entries below the directory where a walk starts. An `include` pattern cannot restore an ignored entry.
+
+Passing a directory explicitly starts a walk there even if the directory itself is ignored. For example, if `.gitignore` contains `/generated/`, `yamark format .` skips that directory, but `yamark format generated/` can rewrite files inside it. Ignore rules for individual entries still apply.
+
+Passing a file explicitly or using `--stdin-file-path` bypasses ignore files. Yamark's default exclusions, `include`, `exclude`, and `--glob` still apply to all of these commands.
 
 | Selection | Result for an excluded file |
 | --- | --- |
-| Directory traversal or an explicit path | Counted as skipped. Yamark does not read or write the file. |
+| Directory traversal or an explicit path | Yamark counts the file as skipped without reading or writing it. Files inside directories skipped during traversal do not enter the count. |
 | `--stdin-file-path` | Yamark writes stdin to stdout byte for byte without decoding it and exits with status 0. The input need not be UTF-8. |
-| Git clean and smudge filters | The content passes through byte for byte without decoding, so it need not be UTF-8. |
 
 [Editors](editors.qmd#excluded-files) format through `--stdin-file-path`, so
 Yamark leaves an excluded file unchanged during Format Document and
 format-on-save. A configured next formatter still runs.
-`yamark to-yaml` does not read `exclude`.
+`yamark to-yaml` ignores both selection lists.
 
 ### `[format.abbreviations]`
 
@@ -120,6 +150,12 @@ replace_delimiters = [
 ```
 
 Every entry must contain non-empty `open` and `close` strings.
+
+Yamark leaves a `.yaml` or `.yml` file unchanged if any line starts with a
+configured opener after optional whitespace. Even an unmatched opener inside a
+multiline string counts. An inline expression such as `name: {{ value }}` lets
+Yamark format the rest of the file. This check uses the file's effective
+`yamark.toml` settings and runs before Yamark reads `fmt:` directives.
 
 In Markdown paragraphs and supported prose containers, including lists and
 blockquotes, a complete single-line expression is one opaque word. Yamark
