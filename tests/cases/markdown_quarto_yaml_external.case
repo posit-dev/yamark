@@ -12,11 +12,11 @@ x=1
 x=1
 ```
 
-```{python}
-#| values: [a,b]
-#| fmt: skip
-x=1
-```
+> ```{python}
+> #| values: [a,b]
+> #| fmt: skip
+> x=1  
+> ```
 -- stdout
 ```{python}
 #| label: x=1
@@ -29,11 +29,11 @@ x = 1
 x = 1
 ```
 
-```{python}
-#| values: [a,b]
-#| fmt: skip
-x=1
-```
+> ```{python}
+> #| values: [a,b]
+> #| fmt: skip
+> x=1  
+> ```
 -- stderr
 -- status
 0

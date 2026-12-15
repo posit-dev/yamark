@@ -696,6 +696,10 @@ fn parse_markdown_blocks(
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
             let prefix_end = quarto_options_end(source, i + 1, closing);
+            // A YAML fence owns its comments, including leading `#|` lines.
+            let has_quarto_options = prefix_end != Some(i + 1)
+                && fences::is_quarto_chunk(text)
+                && !matches!(language.as_deref(), Some("yaml" | "yml"));
             let local_skip = code_fence_local_skip(text) || prefix_end.is_none();
             let language_has_formatter = language.as_deref().is_some_and(|language| {
                 crate::plugins::PluginRegistry::is_known_formatter(config, language)
@@ -712,6 +716,12 @@ fn parse_markdown_blocks(
                 || supported_opaque_language
                 || raw_format
                 || code_cell_without_language;
+            if local_skip
+                && (matches!(language.as_deref(), Some("markdown" | "md")) || has_quarto_options)
+            {
+                // Keep the fence plan so enclosing fragments retain verbatim spans.
+                engine.apply_directive(&mut doc, Directive::Skip);
+            }
             let state = engine.state_for_node(&mut doc, true);
             let state_value = doc.state(state).clone();
             let nested_options = state_value.markdown_options(options);
@@ -756,11 +766,7 @@ fn parse_markdown_blocks(
                     _ => None,
                 }
             };
-            // A YAML fence owns all its comments, and a skipped nested document
-            // owns its full source, including the options.
-            let has_quarto_options = prefix_end != Some(i + 1)
-                && fences::is_quarto_chunk(text)
-                && !matches!(language.as_deref(), Some("yaml" | "yml"));
+            // A skipped nested document owns its full source, including the options.
             if has_quarto_options
                 && !local_skip
                 && let Some(end) = prefix_end
@@ -780,11 +786,7 @@ fn parse_markdown_blocks(
             } else {
                 content
             };
-            let emit = if local_skip
-                && (matches!(language.as_deref(), Some("markdown" | "md")) || has_quarto_options)
-            {
-                EmitPlan::Preserve
-            } else if nested.is_none() && !local_skip && language_has_formatter {
+            let emit = if nested.is_none() && !local_skip && language_has_formatter {
                 EmitPlan::ExternalPlugin {
                     name: language.unwrap().into_boxed_str(),
                     body: formatter_body,
