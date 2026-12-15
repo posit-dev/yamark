@@ -1,9 +1,14 @@
 //! Front-matter boundaries and supported Markdown options read from its YAML AST.
 
+use std::borrow::Cow;
+
 use crate::core::directives::DirectiveDelta;
 use crate::core::document::{Document, MarkdownTableWidths, MarkdownWrap};
 use crate::core::source::SourceBuffer;
-use crate::core::yaml_model::{YamlAstKind, YamlDocumentAst, YamlNodeId, YamlScalar};
+use crate::core::yaml_model::{
+    YamlAstKind, YamlDocumentAst, YamlNodeId, YamlScalar, YamlScalarStyle,
+};
+use crate::core::yaml_scalar::{DecodePolicy, decode_quoted};
 
 pub(super) fn front_matter_opening(text: &str) -> bool {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -50,25 +55,38 @@ pub(super) fn permits_knitr(source: &SourceBuffer, document: &Document) -> bool 
         return false;
     };
     let Some(root) = root.node else { return true };
-    // Only use a single, directly readable metadata mapping. Resolving YAML
-    // aliases and opaque constructs is the renderer's responsibility.
-    if !matches!(
+    // Only infer the reader from direct names. Check every mapping so that
+    // nested settings (including execute.engine) follow the same rule.
+    let name = |id| {
+        let YamlAstKind::Scalar(s) = &ast.node(id).kind else {
+            return None;
+        };
+        let raw = source.slice(s.value).trim();
+        match s.style {
+            YamlScalarStyle::Plain => Some(Cow::Borrowed(raw)),
+            YamlScalarStyle::SingleQuoted | YamlScalarStyle::DoubleQuoted => {
+                decode_quoted(raw, DecodePolicy::Validation).map(Cow::Owned)
+            }
+            _ => None,
+        }
+    };
+    let permits = |key, value: Option<YamlNodeId>| match name(key).as_deref() {
+        None | Some("jupyter") => false,
+        Some("engine") => value.and_then(name).as_deref() == Some("knitr"),
+        Some(key) => super::fences::simple_quarto_name(key),
+    };
+    matches!(
         ast.node(root).kind,
         YamlAstKind::Mapping(_) | YamlAstKind::FlowMapping(_)
-    ) || ast
-        .nodes
-        .iter()
-        .any(|node| matches!(node.kind, YamlAstKind::Alias(_) | YamlAstKind::Opaque(_)))
-    {
-        return false;
-    }
-    let permits_knitr = |path: &[&str]| {
-        yaml_mapping_value_at_path(source, ast, root, path)
-            .is_none_or(|id| yaml_node_scalar_text(source, ast, id).as_deref() == Some("knitr"))
-    };
-    yaml_mapping_value_for_key(source, ast, root, "jupyter").is_none()
-        && permits_knitr(&["engine"])
-        && permits_knitr(&["execute", "engine"])
+    ) && ast.nodes.iter().all(|node| match &node.kind {
+        YamlAstKind::Mapping(m) => m
+            .pairs
+            .iter()
+            .all(|pair| pair.key_node.is_some_and(|key| permits(key, pair.value))),
+        YamlAstKind::FlowMapping(m) => m.pairs.iter().all(|pair| permits(pair.key, pair.value)),
+        YamlAstKind::Alias(_) | YamlAstKind::Opaque(_) => false,
+        _ => true,
+    })
 }
 
 fn front_matter_markdown_delta_at_path(

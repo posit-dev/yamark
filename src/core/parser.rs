@@ -4,7 +4,7 @@ use crate::core::document::{
 };
 use crate::core::emit::emit_prepared_tree;
 use crate::core::source::{MAX_SOURCE_SPAN_OFFSET, SourceBuffer, Span};
-use crate::core::yaml_equivalence::ScalarValidation;
+use crate::core::yaml_equivalence::YamlValidation;
 use crate::diagnostic::{Result, YamarkError};
 use crate::plugins::PluginRegistry;
 
@@ -212,7 +212,7 @@ pub(crate) fn format_source_report_with_policy(
     config: &Config,
     plugins: &PluginRegistry,
     collect_trace: bool,
-    verification: Option<ScalarValidation>,
+    verification: Option<YamlValidation>,
 ) -> Result<FormattedDocument> {
     let Some(kind) = DocumentKind::from_file_kind(path_kind) else {
         return Err(YamarkError::new("unsupported file type"));
@@ -222,6 +222,11 @@ pub(crate) fn format_source_report_with_policy(
     let range = Span::new(0, source.as_str().len());
     let document =
         parse_source_for_formatting(&source, range, kind, options, config, collect_trace)?;
+    if let Some(YamlValidation::Quarto | YamlValidation::QuartoKnitr) = verification
+        && !crate::core::markdown::simple_quarto_options(&source, &document)
+    {
+        return Err(YamarkError::new("unsupported Quarto option mapping"));
+    }
     let input_trace = document.trace;
     let source_lines = source.lines.len();
     let mode = match kind {

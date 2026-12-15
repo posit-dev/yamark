@@ -27,6 +27,11 @@ Keep   this.
 #| another: [a,b]
 1
 ```
+
+```{r}
+#| options: [title: , height: 400]
+x
+```
 -- stdout
 ---
 opts: &opts {engine: jupyter}
@@ -53,6 +58,11 @@ Keep   this.
 #| values: [a,b
 #| another: [a,b]
 1
+```
+
+```{r}
+#| options: [title: , height: 400]
+x
 ```
 -- stderr
 -- status

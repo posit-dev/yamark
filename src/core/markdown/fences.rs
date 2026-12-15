@@ -2,10 +2,11 @@
 
 use crate::config::Config;
 use crate::core::directives::{DirectiveState, parse_yaml_hash_directive};
-use crate::core::document::{CodeFenceSafety, FileKind, FormatOptions, MarkdownWrap};
+use crate::core::document::{CodeFenceSafety, Document, FileKind, FormatOptions, MarkdownWrap};
 use crate::core::lines::text_lines;
 use crate::core::source::{SourceBuffer, Span};
-use crate::core::yaml_equivalence::ScalarValidation;
+use crate::core::yaml_equivalence::YamlValidation;
+use crate::core::yaml_model::{YamlAstKind, YamlScalarStyle};
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Fence {
@@ -325,6 +326,62 @@ pub(super) fn quarto_option_language(text: &str) -> Option<String> {
     code_fence_language_token(first).filter(|name| !matches!(name.as_str(), "yaml" | "yml"))
 }
 
+pub(super) fn simple_quarto_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+// Check the shape before rendering. In particular, knitr and YAML 1.2
+// disagree about implicit pairs inside flow sequences.
+pub(crate) fn simple_quarto_options(source: &SourceBuffer, document: &Document) -> bool {
+    let Some(ast) = document.yaml.as_ref() else {
+        return false;
+    };
+    let [root] = ast.roots.as_slice() else {
+        return false;
+    };
+    let Some(id) = root.node else { return false };
+    let YamlAstKind::Mapping(mapping) = &ast.node(id).kind else {
+        return false;
+    };
+    // YAML 1.1 readers also recognize NEL, LS and PS as line breaks.
+    let scalar = |id| {
+        let YamlAstKind::Scalar(value) = &ast.node(id).kind else {
+            return false;
+        };
+        value.tag.is_none()
+            && value.anchor.is_none()
+            && matches!(
+                value.style,
+                YamlScalarStyle::Plain
+                    | YamlScalarStyle::SingleQuoted
+                    | YamlScalarStyle::DoubleQuoted
+            )
+            && !source
+                .slice(value.value)
+                .contains(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'])
+    };
+    mapping.pairs.iter().all(|pair| {
+        !pair.explicit
+            && simple_quarto_name(source.slice(pair.key).trim())
+            && pair.value.is_some_and(|id| match &ast.node(id).kind {
+                YamlAstKind::FlowSequence(list) => {
+                    list.tag.is_none()
+                        && list.anchor.is_none()
+                        && list.entries.iter().copied().all(scalar)
+                }
+                YamlAstKind::Sequence(list) => {
+                    list.tag.is_none()
+                        && list.anchor.is_none()
+                        && list.items.iter().all(|item| item.value.is_some_and(scalar))
+                }
+                _ => scalar(id),
+            })
+    })
+}
+
 /// Keep the option region separate from the code or Markdown that follows.
 /// A strict knitr reader needs the space after `#|` even on empty YAML lines.
 pub(super) fn format_quarto_options(
@@ -341,11 +398,7 @@ pub(super) fn format_quarto_options(
         .body
         .strip_prefix(&prefix)?
         .split_once(':')?;
-    if key.is_empty()
-        || key.contains(char::is_whitespace)
-        || key.contains('=')
-        || !(value.is_empty() || value.starts_with(char::is_whitespace))
-    {
+    if !simple_quarto_name(key) || !(value.is_empty() || value.starts_with(char::is_whitespace)) {
         return None;
     }
     let mut yaml = String::new();
@@ -362,12 +415,12 @@ pub(super) fn format_quarto_options(
     // A compact root mapping cannot be appended to those block entries.
     options.yaml_compact = false;
     let validation = if chunk.knitr {
-        ScalarValidation::FoldPlainProse
+        YamlValidation::QuartoKnitr
     } else {
         // Jupyter joins newline-terminated lines with extra newlines, so
         // folding a caption can introduce line breaks into its value.
         options.prose_width = usize::MAX;
-        ScalarValidation::PreserveSpelling
+        YamlValidation::Quarto
     };
     let config = Config {
         template_delimiters: state.template_delimiters.clone(),

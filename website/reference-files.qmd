@@ -111,17 +111,22 @@ In a Quarto chunk such as `{r}`, `{python}`, `{julia}`, or `{md}`, Yamark format
 consecutive `#|` lines at the start of the chunk as YAML. Each line must use the
 same indentation and a space after `#|`. The first line must start with a YAML
 key such as `#| fig-cap:`. Keys promoted from a long fence opening count
-as the first options. For example, `#| fig-width: [3,4]` becomes
-`#| fig-width: [3, 4]`. Yamark counts the prefix toward `--line-width` and
-keeps the options in block form even with `--compact`.
+as the first options.
+
+Yamark formats a single block mapping with simple keys (ASCII letters,
+digits, `-`, `_`, and `.`). Values can be single-line scalars or flat lists
+of those scalars. For example, `#| fig-width: [3,4]` becomes
+`#| fig-width: [3, 4]`. A nested mapping, tag, anchor, or multiline scalar
+keeps the entire option block as written. Yamark counts the prefix toward
+`--line-width` and keeps the mapping in block form even with `--compact`.
 
 Yamark uses `--prose-width` to fold long, unquoted captions in top-level R
-chunks. It assumes knitr if there is no front matter, or if a single YAML
-mapping omits `jupyter` and the `engine` and `execute.engine` settings are
-absent or name knitr explicitly. Yamark skips folding when it cannot read
-the metadata directly, including when the mapping uses aliases. It does
-not read project settings. In other chunks, it avoids folding captions
-because conversion to a notebook can insert newlines into the value.
+chunks. It assumes knitr when there is no front matter. If present, the
+front matter must be a single mapping with simple, readable keys and no
+aliases. A `jupyter` key or any `engine` setting other than `knitr`, even in
+a nested mapping, disables folding. Yamark does not read project settings.
+In other chunks, it avoids folding captions because conversion to a
+notebook can insert newlines into the value.
 
 Apart from folding plain prose, Yamark preserves scalar spelling. It keeps
 the original options if a rewrite would change a token such as `"1,000"`

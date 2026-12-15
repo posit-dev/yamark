@@ -24,6 +24,7 @@ use containers::{
     definition_list_supported, footnote_block_end, footnote_definition_at, list_block_end,
     list_block_supported, list_item_at,
 };
+pub(crate) use fences::simple_quarto_options;
 use fences::{
     backtick_fence_has_trailing_info, code_cell_formatter_body, code_fence_at,
     code_fence_code_cell_without_language, code_fence_info, code_fence_is_code_cell,

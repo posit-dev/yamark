@@ -15,10 +15,10 @@ const INVALID_OUTPUT: &str = "formatter produced invalid YAML";
 const CHANGED_VALUE: &str = "formatter changed the YAML value";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ScalarValidation {
+pub(crate) enum YamlValidation {
     Equivalent,
-    PreserveSpelling,
-    FoldPlainProse,
+    Quarto,
+    QuartoKnitr,
 }
 
 pub(crate) struct YamlValidationSnapshot {
@@ -29,7 +29,7 @@ pub(crate) struct YamlValidationSnapshot {
     children: Vec<Option<YamlNodeId>>,
     pairs: Vec<BeforeYamlPair>,
     root_yaml_node_capacity: Option<usize>,
-    scalar_validation: ScalarValidation,
+    validation: YamlValidation,
 }
 
 impl YamlValidationSnapshot {
@@ -97,14 +97,14 @@ struct BeforeYamlPair {
 pub(crate) fn capture_yaml_validation_snapshot(
     root_source: String,
     root_document: Document,
-    scalar_validation: ScalarValidation,
+    validation: YamlValidation,
 ) -> YamlValidationSnapshot {
     let root_yaml_node_capacity = (root_document.kind == DocumentKind::Yaml)
         .then(|| root_document.yaml.as_ref().map(|ast| ast.nodes.len()))
         .flatten();
     let mut builder = YamlValidationSnapshotBuilder::new(root_source);
     builder.capture_document(root_document, 0);
-    builder.finish(root_yaml_node_capacity, scalar_validation)
+    builder.finish(root_yaml_node_capacity, validation)
 }
 
 struct YamlValidationSnapshotBuilder {
@@ -298,7 +298,7 @@ impl YamlValidationSnapshotBuilder {
     fn finish(
         self,
         root_yaml_node_capacity: Option<usize>,
-        scalar_validation: ScalarValidation,
+        validation: YamlValidation,
     ) -> YamlValidationSnapshot {
         YamlValidationSnapshot {
             sources: self.sources,
@@ -308,7 +308,7 @@ impl YamlValidationSnapshotBuilder {
             children: self.children,
             pairs: self.pairs,
             root_yaml_node_capacity,
-            scalar_validation,
+            validation,
         }
     }
 }
@@ -469,11 +469,9 @@ fn optional_nodes_equivalent(
             after_id,
             after_parent_indent,
         ),
-        (None, Some(after_id)) => Ok(before.snapshot.scalar_validation
-            == ScalarValidation::Equivalent
+        (None, Some(after_id)) => Ok(before.snapshot.validation == YamlValidation::Equivalent
             && after_node_is_unadorned_null(after, after_id)),
-        (Some(before_id), None) => Ok(before.snapshot.scalar_validation
-            == ScalarValidation::Equivalent
+        (Some(before_id), None) => Ok(before.snapshot.validation == YamlValidation::Equivalent
             && before_node_is_unadorned_null(before, before_id)),
         (None, None) => Ok(true),
     }
@@ -490,13 +488,13 @@ fn nodes_equivalent(
     let before_node = &before.snapshot.nodes[before_id.index()];
     let after_node = after.ast.node(after_id);
 
-    if before.snapshot.scalar_validation == ScalarValidation::Equivalent
+    if before.snapshot.validation == YamlValidation::Equivalent
         && before_node_is_unadorned_null(before, before_id)
         && after_node_is_unadorned_null(after, after_id)
     {
         return Ok(true);
     }
-    if before.snapshot.scalar_validation == ScalarValidation::Equivalent
+    if before.snapshot.validation == YamlValidation::Equivalent
         && matches!(
             &before_node.kind,
             BeforeYamlKind::Scalar(BeforeYamlScalar {
@@ -629,16 +627,12 @@ fn scalars_equivalent(
 
     // Chunk readers disagree about scalar resolution and line breaks. Only
     // knitr can safely fold plain, single-line prose without a final newline.
-    match before.snapshot.scalar_validation {
-        ScalarValidation::Equivalent => {}
-        ScalarValidation::PreserveSpelling => return Ok(false),
-        ScalarValidation::FoldPlainProse => {
+    match before.snapshot.validation {
+        YamlValidation::Equivalent => {}
+        YamlValidation::Quarto => return Ok(false),
+        YamlValidation::QuartoKnitr => {
             if before_scalar.style != YamlScalarStyle::Plain
                 || before_scalar.semantic != YamlScalarSemantic::String
-                || before_scalar.tag.is_some()
-                // YAML 1.1 readers also recognize NEL, LS and PS as line breaks.
-                || before_source_scalar_text(before, before_scalar)
-                    .contains(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'])
                 || after_scalar.style != YamlScalarStyle::FoldedBlock
                 || after_scalar
                     .block_header
