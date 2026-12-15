@@ -67,3 +67,5 @@ The `external_formatter_*.case` transcripts cover formatters that remove only th
 `external_formatter_early_stdin_close.case` covers a successful formatter that closes stdin before reading it. The public CLI specifications repeat this with input larger than a pipe buffer and check that nonzero status, stderr, invalid UTF-8, and unsafe fence output still fail.
 
 Use `-- git-fixture` to run a command in a temporary Git repository. Supply a JSON object with `config` and `files` mappings and an optional `cwd` relative to the repository root. Use `-- git-worktree` with a JSON mapping of paths to expected contents to check file bytes after the command.
+
+A `-- git-fixture` can include a `symlinks` object mapping link names to targets. Both paths are relative to the temporary repository root. On Windows, creating a link requires Developer Mode or symlink privileges.

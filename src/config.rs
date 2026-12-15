@@ -74,8 +74,7 @@ impl Config {
             )
         })?;
         let mut config = Self::from_toml_str(&input).map_err(|err| err.with_path(path))?;
-        let absolute = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        config.config_dir = absolute.parent().map(Path::to_path_buf);
+        config.config_dir = path.parent().map(absolute_normalized_path);
         Ok(config)
     }
 
@@ -200,20 +199,34 @@ pub(crate) fn written_path_below<'a>(path: &'a Path, base: &Path) -> Option<&'a 
     path.strip_prefix(ancestor).ok()
 }
 
-/// Resolves an absolute `path` through its last `..` component using the
-/// filesystem when possible, keeping later names as written.
-///
-/// The filesystem resolves `..` after following symlinks, so collapsing it
-/// lexically could name a different file.
+/// Preserve written symlink names while resolving each `..` to its filesystem
+/// parent. A missing directory in a virtual stdin path has only a lexical parent.
 pub(crate) fn written_absolute_path(path: &Path) -> PathBuf {
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let Some(parent) = absolute
-        .ancestors()
-        .find(|p| p.components().next_back() == Some(Component::ParentDir))
-    else {
+    if !absolute.components().any(|c| c == Component::ParentDir) {
         return absolute;
-    };
-    absolute_normalized_path(parent).join(absolute.strip_prefix(parent).unwrap())
+    }
+    let mut written = PathBuf::new();
+    for component in absolute.components() {
+        if component != Component::ParentDir {
+            written.push(component.as_os_str());
+            continue;
+        }
+        let parent = fs::canonicalize(written.join(".."));
+        written.pop();
+        if let Ok(parent) = parent {
+            // A symlink followed by `..` can land elsewhere. Keep the deepest
+            // written prefix that still leads to this parent.
+            written = written
+                .ancestors()
+                .find_map(|prefix| {
+                    let resolved = fs::canonicalize(prefix).ok()?;
+                    Some(prefix.join(parent.strip_prefix(resolved).ok()?))
+                })
+                .unwrap_or(parent);
+        }
+    }
+    written
 }
 
 fn absolute_normalized_path(path: &Path) -> PathBuf {

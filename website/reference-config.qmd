@@ -10,6 +10,8 @@ For files inside a [directory excluded by default](#default-exclusions), `yamark
 
 With `--glob`, Yamark reports errors in a discovered config only when a supported file matches the globs and uses that config. Pass `--config path/to/yamark.toml` to use one explicit file for every selected path. Yamark validates that file even when no files match.
 
+If the config file is a symbolic link, Yamark resolves `include`, `exclude` and `[paths]` relative to the directory containing the link. For example, if `project/yamark.toml` points to shared settings, `/NEWS.md` in `exclude` skips `project/NEWS.md`.
+
 The top-level tables are `[format]`, `[template]`, `[embedded]`, and `[paths]`.
 
 ## `[format]`

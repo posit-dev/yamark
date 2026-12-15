@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 
+#[path = "support/symlink.rs"]
+mod symlink;
+
 #[derive(Default)]
 struct Case {
     args: String,
@@ -38,10 +41,16 @@ fn cli_cases() {
         let case = parse_case(&fs::read_to_string(&path).unwrap());
         let repo = case.git_fixture.as_ref().map(create_git_fixture);
         let mut command = Command::cargo_bin("yamark").unwrap();
-        if let Some(repo) = &repo {
-            let cwd = case.git_fixture.as_ref().unwrap()["cwd"]
-                .as_str()
-                .unwrap_or(".");
+        if let (Some(repo), Some(fixture)) = (&repo, &case.git_fixture) {
+            if let Some(links) = fixture.get("symlinks")
+                && !links.as_object().unwrap().iter().all(|(name, target)| {
+                    let target = repo.path().join(target.as_str().unwrap());
+                    symlink::make_symlink(&target, &repo.path().join(name))
+                })
+            {
+                continue;
+            }
+            let cwd = fixture["cwd"].as_str().unwrap_or(".");
             command.current_dir(repo.path().join(cwd));
         }
         command.args(split_args(&case.args));
