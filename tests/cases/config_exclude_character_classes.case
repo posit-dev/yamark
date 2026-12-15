@@ -1,34 +1,30 @@
 -- git-fixture
 {
-  "config": {"core.autocrlf": "false"},
+  "config": {},
   "files": {
-    "yamark.toml": "[format]\nexclude = ['[a\\-c].md', '/docs[!0-9]*.md', 'sub/[-0].md']\n",
-    "-.md": "#   dash\n",
-    "a.md": "#   a\n",
-    "b.md": "#   b\n",
-    "c.md": "#   c\n",
-    "docs-a.md": "#   dash\n",
-    "docs1.md": "#   digit\n",
-    "docs/notes.md": "#   nested\n",
-    "sub/0.md": "#   zero\n"
+    "yamark.toml": "[format]\nexclude = ['[-ac].md', '/docs[!0-9]*.md', 'sub/[[:digit:]].md']\n",
+    "-.md": "#   Dash\n",
+    "b.md": "#   B\n",
+    "docs-a.md": "#   Page\n",
+    "docs1.md": "#   Digit\n",
+    "docs/notes.md": "#   Nested\n",
+    "sub/0.md": "#   Zero\n"
   }
 }
 -- args
-format -- -.md a.md b.md c.md docs-a.md docs1.md docs/notes.md sub/0.md
+format -- -.md b.md docs-a.md docs1.md docs/notes.md sub/0.md
 -- stdin
 -- stdout
-8 files scanned, 3 formatted, 0 unchanged, 5 skipped, 0 failed
+6 files scanned, 3 formatted, 0 unchanged, 3 skipped, 0 failed
 -- stderr
 -- git-worktree
 {
-  "-.md": "#   dash\n",
-  "a.md": "#   a\n",
-  "b.md": "# b\n",
-  "c.md": "#   c\n",
-  "docs-a.md": "#   dash\n",
-  "docs1.md": "# digit\n",
-  "docs/notes.md": "# nested\n",
-  "sub/0.md": "#   zero\n"
+  "-.md": "#   Dash\n",
+  "b.md": "# B\n",
+  "docs-a.md": "#   Page\n",
+  "docs1.md": "# Digit\n",
+  "docs/notes.md": "# Nested\n",
+  "sub/0.md": "#   Zero\n"
 }
 -- status
 0

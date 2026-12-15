@@ -1280,8 +1280,7 @@ fn website_documents_user_facing_references() {
         "A multi-file write run is not transactional",
         "Extension matching is ASCII case-insensitive",
         "unsupported extensions are counted as skipped and do not make the run fail",
-        "Yamark exits `1` for an unsupported extension unless the path is excluded",
-        "copies stdin to stdout byte for byte and exits `0`",
+        "unsupported `--stdin-file-path` is an error",
         "writes are direct rather than atomic",
         "does not promise rollback",
     ] {
@@ -1388,8 +1387,6 @@ fn website_documents_command_line_reference() {
             "Formatted YAML only",
             "exits `1`",
             "exits `2`",
-            "(exit `1`) unless the path is excluded",
-            "copies stdin to stdout byte for byte and exits `0`",
         ] {
             assert!(
                 prose.contains(contract),

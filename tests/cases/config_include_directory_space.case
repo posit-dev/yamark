@@ -2,15 +2,18 @@
 {
   "config": {},
   "files": {
-    "yamark.toml": "[format]\ninclude = [\"_site/ \"]\n"
+    "yamark.toml": "[format]\ninclude = [\"_site/ \", \"_book/\\t\"]\n",
+    "_site/README.md": "#   Site\n",
+    "_book/README.md": "#   Book\n"
   }
 }
 -- args
-format --stdin-file-path _site/README.md
+format _site/README.md _book/README.md
 -- stdin
-#   Title
 -- stdout
-# Title
+2 files scanned, 1 formatted, 0 unchanged, 1 skipped, 0 failed
 -- stderr
+-- git-worktree
+{"_site/README.md": "# Site\n", "_book/README.md": "#   Book\n"}
 -- status
 0

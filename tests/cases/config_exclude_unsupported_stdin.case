@@ -1,10 +1,10 @@
 -- git-fixture
 {
-  "config": {"core.autocrlf": "false"},
-  "files": {"yamark.toml": "[format]\nexclude = [\"*.txt\"]\n"}
+  "config": {},
+  "files": {"yamark.toml": "[format]\nexclude = ['\\#notes.{md,txt}']\n"}
 }
 -- args
-format --stdin-file-path notes.txt
+format --stdin-file-path #notes.txt
 -- stdin
 #   Notes
 -- stdout

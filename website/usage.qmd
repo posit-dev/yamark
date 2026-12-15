@@ -51,6 +51,14 @@ yamark format -g '*.md' .
 yamark format -g '*.{md,qmd}' -g '!template/' .
 ```
 
+To use the second command’s globs across the project, set [`include` and `exclude`](reference-config.qmd#excluded-files) in `yamark.toml`.
+
+```toml
+[format]
+include = ["*.{md,qmd}"]
+exclude = ["template/"]
+```
+
 By default, Markdown prose wraps at column 72 without forcing sentence
 boundaries. Override this behavior with `--wrap`, for example:
 
@@ -59,14 +67,6 @@ yamark format --wrap sentence:88 docs/
 ```
 
 Directory walks include hidden paths such as `.agents/skills` and respect `.gitignore`, `.ignore`, and global Git ignore files. Yamark skips common dependency directories and generated Quarto and pkgdown output by default.
-
-To share the selection across the project, set [`include` and `exclude`](reference-config.qmd#excluded-files) in `yamark.toml`.
-
-```toml
-[format]
-include = ["*.md", "*.qmd"]
-exclude = ["template/"]
-```
 
 ## Automate formatting {#automation}
 

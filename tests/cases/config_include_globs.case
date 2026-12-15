@@ -3,8 +3,9 @@
   "config": {},
   "cwd": "docs",
   "files": {
-    "yamark.toml": "[format]\nexclude = [\"docs/_book/skip.md\"]\ninclude = [\"*.md\", \"docs/_book/*.md\", \"docs/manual/\"]\n",
+    "yamark.toml": "[format]\nexclude = ['docs/_book/skip.{md,qmd}']\ninclude = ['*.md', 'docs/_book/*.{md,qmd}', 'docs/manual/']\n",
     "docs/_book/keep.md": "#   Keep\n",
+    "docs/_book/keep.qmd": "#   Quarto\n",
     "docs/_book/skip.md": "#   Skip\n",
     "docs/_book/sub/page.md": "#   Nested\n",
     "docs/skip.md": "#   CLI\n",
@@ -17,11 +18,12 @@
 format -g *.{md,qmd} -g !/skip.md .
 -- stdin
 -- stdout
-7 files scanned, 2 formatted, 0 unchanged, 5 skipped, 0 failed
+8 files scanned, 3 formatted, 0 unchanged, 5 skipped, 0 failed
 -- stderr
 -- git-worktree
 {
   "docs/_book/keep.md": "# Keep\n",
+  "docs/_book/keep.qmd": "# Quarto\n",
   "docs/_book/skip.md": "#   Skip\n",
   "docs/_book/sub/page.md": "#   Nested\n",
   "docs/skip.md": "#   CLI\n",

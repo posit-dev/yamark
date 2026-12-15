@@ -2,7 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Config, find_config_above, written_absolute_path};
+use ignore::overrides::Override;
+
+use super::{
+    Config, ExcludePatterns, IncludePatterns, build_globs, find_config_above, written_absolute_path,
+};
+use crate::diagnostic::{Result, YamarkError};
 
 // Case variants can name the same output or metadata on disk. Apply the
 // same built-in exclusions to virtual editor paths and on every platform.
@@ -87,12 +92,16 @@ pub(crate) fn should_descend(dir: &Path, explicit: Option<&Config>) -> bool {
             &discovered
         }
     };
-    let Some(patterns) = &config.format.include else {
+    let Some(IncludePatterns(patterns)) = &config.format.include else {
         return false;
     };
     config
         .protected_prefix(&written_absolute_path(dir))
-        .is_some_and(|relative| patterns.names_directory(relative))
+        .is_some_and(|relative| {
+            patterns
+                .iter()
+                .any(|pattern| pattern.prefix.starts_with(relative))
+        })
 }
 
 fn quarto_intermediate(path: &Path) -> bool {
@@ -106,6 +115,79 @@ fn quarto_intermediate(path: &Path) -> bool {
     html.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
         && html.with_extension("qmd").is_file()
+}
+
+// The empty parent of a top-level file is the config root itself. A
+// directory pattern such as */ must match a directory below that root.
+fn matches_parent(patterns: &Override, relative: &Path) -> bool {
+    relative
+        .ancestors()
+        .skip(1)
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .any(|dir| patterns.matched(dir, true).is_whitelist())
+}
+
+/// A single pattern must both name the excluded directory and match the file.
+/// Combining all patterns into one matcher would let a broad glob like **/*
+/// select every sibling of an explicitly included file.
+#[derive(Debug)]
+pub(super) struct Include {
+    prefix: PathBuf,
+    matcher: Override,
+    directory: bool,
+}
+
+// Backslash escapes the next character, including glob metacharacters.
+fn literal_component(part: &str) -> Option<String> {
+    let mut chars = part.chars();
+    let mut literal = String::new();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => literal.push(chars.next()?),
+            '*' | '?' | '[' | '{' => return None,
+            _ => literal.push(ch),
+        }
+    }
+    Some(literal)
+}
+
+impl Include {
+    pub(super) fn parse(pattern: &str) -> Result<Self> {
+        if pattern.starts_with('!') {
+            return Err(YamarkError::new(
+                "format.include accepts positive globs only. Use format.exclude to exclude files",
+            ));
+        }
+        let matcher = build_globs(Path::new(""), [pattern])
+            .map_err(|err| YamarkError::new(format!("format.include: {err}")))?;
+        // Match the parser's treatment of trailing spaces for the literal
+        // prefix and directory flag. A backslash can protect the first space.
+        let mut pattern = pattern;
+        while let Some(prefix) = pattern.strip_suffix(' ') {
+            if prefix.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1 {
+                break;
+            }
+            pattern = prefix;
+        }
+        let prefix = pattern
+            .trim_start_matches('/')
+            .split('/')
+            .map_while(literal_component)
+            .collect();
+        Ok(Self {
+            prefix,
+            matcher,
+            directory: pattern.ends_with('/'),
+        })
+    }
+
+    fn matches(&self, relative: &Path) -> bool {
+        if self.directory {
+            matches_parent(&self.matcher, relative)
+        } else {
+            self.matcher.matched(relative, false).is_whitelist()
+        }
+    }
 }
 
 impl Config {
@@ -143,7 +225,7 @@ impl Config {
         let Some(relative) = self.written_path_below_config_dir(&absolute) else {
             return protected.is_some() || self.format.include.is_some();
         };
-        if let Some(patterns) = &self.format.include {
+        if let Some(IncludePatterns(patterns)) = &self.format.include {
             let prefix = match protected {
                 Some(dir) => {
                     let Some(prefix) = self.protected_prefix(dir) else {
@@ -153,15 +235,22 @@ impl Config {
                 }
                 None => Path::new(""),
             };
-            if !patterns.includes(relative, prefix) {
+            if !patterns
+                .iter()
+                .any(|pattern| pattern.prefix.starts_with(prefix) && pattern.matches(relative))
+            {
                 return true;
             }
         } else if protected.is_some() {
             return true;
         }
+        // A positive match in the exclude list skips a file. A ! exception
+        // can undo a file match but cannot reopen an excluded directory.
         self.format
             .exclude
             .as_ref()
-            .is_some_and(|patterns| patterns.excludes(relative))
+            .is_some_and(|ExcludePatterns(exclude)| {
+                exclude.matched(relative, false).is_whitelist() || matches_parent(exclude, relative)
+            })
     }
 }

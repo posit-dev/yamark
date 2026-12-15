@@ -2,7 +2,7 @@
 {
   "config": {"core.autocrlf": "false"},
   "files": {
-    "yamark.toml": "[format]\nexclude = [\"[z-a].md\"]\n"
+    "yamark.toml": "[format]\nexclude = [\"{deck.qmd\"]\n"
   }
 }
 -- args
@@ -11,6 +11,6 @@ format --config yamark.toml --stdin-file-path input.md
 #   Title
 -- stdout
 -- stderr
-yamark.toml:1:1: error: format.exclude: error parsing glob '[z-a].md': invalid range; 'z' > 'a'
+yamark.toml:1:1: error: format.exclude: error parsing glob '{deck.qmd': unclosed alternate group; missing '}' (maybe escape '{' with '[{]'?)
 -- status
 1
