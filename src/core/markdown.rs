@@ -24,6 +24,7 @@ use containers::{
     definition_list_supported, footnote_block_end, footnote_definition_at, list_block_end,
     list_block_supported, list_item_at,
 };
+pub(crate) use fences::simple_quarto_options;
 use fences::{
     backtick_fence_has_trailing_info, code_cell_formatter_body, code_fence_at,
     code_fence_code_cell_without_language, code_fence_info, code_fence_is_code_cell,
@@ -35,12 +36,12 @@ use frontmatter::{find_front_matter_closing, front_matter_markdown_delta, front_
 pub(crate) use list::{
     ListBlockKind, ListItem, ListStructure, leading_spaces as leading_list_spaces,
 };
-pub(crate) use planning::MarkdownPlans;
-pub(crate) use planning::{document_emit_options, finalize_document, release_planning};
+pub(crate) use planning::{MarkdownPlans, QuartoOptions};
 use planning::{
-    push_markdown_format_node, push_markdown_list_node, push_structural_markdown_format_node,
-    validate_markdown_format_target,
+    QuartoLayout, push_markdown_format_node, push_markdown_list_node,
+    push_structural_markdown_format_node, validate_markdown_format_target,
 };
+pub(crate) use planning::{document_emit_options, finalize_document, release_planning};
 
 pub(crate) fn parse_markdown(
     source: &SourceBuffer,
@@ -117,7 +118,43 @@ fn parse_markdown_with_mode(
     config: &Config,
     mode: MarkdownParseMode,
 ) -> Result<Document> {
-    parse_markdown_blocks(source, range, options, config, mode, None)
+    parse_markdown_blocks(
+        source,
+        range,
+        options,
+        config,
+        mode,
+        MarkdownScope::Document,
+    )
+}
+
+// A prose container has a fresh buffer and cannot infer the document's
+// execution engine from its own contents.
+pub(crate) fn parse_markdown_fragment(
+    source: &SourceBuffer,
+    range: Span,
+    options: FormatOptions,
+    config: &Config,
+) -> Result<Document> {
+    parse_markdown_blocks(
+        source,
+        range,
+        options,
+        config,
+        MarkdownParseMode::Concrete,
+        MarkdownScope::Fragment {
+            options_end: None,
+            in_container: true,
+        },
+    )
+}
+
+enum MarkdownScope {
+    Document,
+    Fragment {
+        options_end: Option<usize>,
+        in_container: bool,
+    },
 }
 
 fn parse_markdown_blocks(
@@ -126,7 +163,7 @@ fn parse_markdown_blocks(
     options: FormatOptions,
     config: &Config,
     mode: MarkdownParseMode,
-    options_end: Option<usize>,
+    scope: MarkdownScope,
 ) -> Result<Document> {
     let mut options = options;
     if !matches!(
@@ -141,6 +178,21 @@ fn parse_markdown_blocks(
     let start_line = first_line_index(source, range);
     let mut i = start_line;
     let end_line = end_line_index(source, range);
+    let document = matches!(scope, MarkdownScope::Document);
+    // Quarto can read metadata after leading whitespace or a BOM, even
+    // when the Markdown parser below does not recognize the delimiters.
+    let mut infer_knitr = document
+        && !source
+            .slice(range)
+            .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+            .starts_with("---");
+    let (options_end, in_container) = match scope {
+        MarkdownScope::Document => (None, false),
+        MarkdownScope::Fragment {
+            options_end,
+            in_container,
+        } => (options_end, in_container),
+    };
 
     if i < end_line
         && front_matter_opening(source.line_text(i))
@@ -150,6 +202,7 @@ fn parse_markdown_blocks(
         let closing_span = source.lines[closing].full;
         let content = Span::new(opening.end(), source.lines[closing].full.start());
         let nested_document = parse_nested_yaml(source, content, options, config, mode)?;
+        infer_knitr = document && frontmatter::permits_knitr(source, &nested_document);
         if nested_document.skip_file {
             doc.skip_file = true;
             return Ok(doc);
@@ -313,12 +366,16 @@ fn parse_markdown_blocks(
             let state_value = doc.state(state).clone();
             let nested_options = state_value.markdown_options(options);
             let nested_config = config_for_directive_state(config, &state_value);
-            let nested = doc.push_nested(parse_markdown_with_mode(
+            let nested = doc.push_nested(parse_markdown_blocks(
                 source,
                 content,
                 nested_options,
                 &nested_config,
                 mode,
+                MarkdownScope::Fragment {
+                    options_end: None,
+                    in_container,
+                },
             )?);
             let span = Span::new(opening.start(), closing_span.end());
             validate_markdown_format_target(source, &doc, state, span, true)?;
@@ -696,6 +753,12 @@ fn parse_markdown_blocks(
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
             let prefix_end = quarto_options_end(source, i + 1, closing);
+            // A YAML fence owns its comments, including leading `#|` lines.
+            let has_options =
+                prefix_end != Some(i + 1) && !matches!(language.as_deref(), Some("yaml" | "yml"));
+            let option_language = has_options
+                .then(|| fences::quarto_option_language(text))
+                .flatten();
             let local_skip = code_fence_local_skip(text) || prefix_end.is_none();
             let language_has_formatter = language.as_deref().is_some_and(|language| {
                 crate::plugins::PluginRegistry::is_known_formatter(config, language)
@@ -712,7 +775,10 @@ fn parse_markdown_blocks(
                 || supported_opaque_language
                 || raw_format
                 || code_cell_without_language;
-            if local_skip && matches!(language.as_deref(), Some("markdown" | "md")) {
+            if local_skip
+                && (matches!(language.as_deref(), Some("markdown" | "md"))
+                    || option_language.is_some())
+            {
                 // Keep the fence plan so enclosing fragments retain verbatim spans.
                 engine.apply_directive(&mut doc, Directive::Skip);
             }
@@ -738,10 +804,21 @@ fn parse_markdown_blocks(
                 local_skip || supported_language_behavior,
             )?;
             let nested_config = config_for_directive_state(config, &state_value);
+            // When the body parser cannot identify a compact header, keep
+            // its options untouched unless promotion supplies a new opening.
+            let authored_chunk = option_language.is_some() && option_language == language;
+            let promoted_language = if has_options && !authored_chunk {
+                normalized_opening
+                    .as_deref()
+                    .and_then(fences::promoted_quarto_opening)
+                    .and_then(|(header, _)| fences::quarto_option_language(header))
+            } else {
+                None
+            };
             let nested = if local_skip {
                 None
             } else {
-                match language.as_deref() {
+                match language.as_deref().or(promoted_language.as_deref()) {
                     Some("yaml" | "yml") => Some(doc.push_nested(parse_nested_yaml_fence(
                         source,
                         content,
@@ -755,11 +832,42 @@ fn parse_markdown_blocks(
                         nested_options,
                         &nested_config,
                         mode,
-                        prefix_end.filter(|&end| end > i + 1),
+                        MarkdownScope::Fragment {
+                            options_end: prefix_end.filter(|&end| end > i + 1),
+                            in_container,
+                        },
                     )?)),
                     _ => None,
                 }
             };
+            if has_options
+                && !local_skip
+                && let Some(end) = prefix_end
+                && let Some(name) = promoted_language.or(option_language)
+            {
+                let span = Span::new(content.start, source.lines[end].full.start());
+                // knitr removes the opening fence's indentation. Any extra spaces
+                // leave a code comment. Containers restore prefixes outside this buffer.
+                let layout = if in_container
+                    || list::leading_spaces(text) != list::leading_spaces(source.line_text(i + 1))
+                {
+                    QuartoLayout::Preserve
+                } else if authored_chunk {
+                    QuartoLayout::Authored
+                } else {
+                    QuartoLayout::PromotedOnly
+                };
+                doc.markdown.quarto_options.insert(
+                    doc.nodes.len(),
+                    QuartoOptions {
+                        span,
+                        layout,
+                        knitr: infer_knitr && name == "r",
+                        rendered: None,
+                        promoted: None,
+                    },
+                );
+            }
             let formatter_body = if code_fence_is_code_cell(text) {
                 code_cell_formatter_body(source, i + 1, closing).unwrap_or(content)
             } else {

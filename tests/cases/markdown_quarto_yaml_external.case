@@ -1,0 +1,43 @@
+-- args
+format --stdin-file-path post.qmd --verify --wrap 32 --config tests/fixtures/external_formatter_line_endings.toml
+-- stdin
+```{python, echo=FALSE, warning=FALSE}
+#| # Notebook tags
+#| label: x=1
+#| fig-width: [3,4]
+x=1
+```
+
+```python
+#| values: [a,b]
+x=1
+```
+
+> ```{python}
+> #| values: [a,b]
+> #| fmt: skip
+> x=1  
+> ```
+-- stdout
+```{python}
+#| echo: false
+#| warning: false
+#| # Notebook tags
+#| label: x=1
+#| fig-width: [3, 4]
+x = 1
+```
+
+```python
+#| values: [a,b]
+x = 1
+```
+
+> ```{python}
+> #| values: [a,b]
+> #| fmt: skip
+> x=1  
+> ```
+-- stderr
+-- status
+0

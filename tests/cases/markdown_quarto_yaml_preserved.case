@@ -1,0 +1,81 @@
+-- args
+format --stdin-file-path post.qmd --verify --skip-embedded-formatters --wrap sentence --prose-width 27
+-- stdin
+---
+opts: &opts {engine: jupyter}
+execute: *opts
+---
+
+```{r}
+#| description: Average daily temperatures in June
+plot(x)
+```
+
+```{md}
+#| fig-width: [3,4]
+<!-- fmt: skip file -->
+Keep   this.
+```
+
+```{md,echo=FALSE}
+#| classes: [a,b]
+<!-- fmt: skip file -->
+Keep   this.
+```
+
+```{r}
+#| echo = TRUE, fig.cap = "Example: [a,b]"
+1
+```
+
+```{r}
+#| values: [a,b
+#| another: [a,b]
+1
+```
+
+```{r}
+#| options: [title: , height: 400]
+x
+```
+-- stdout
+---
+opts: &opts {engine: jupyter}
+execute: *opts
+---
+
+```{r}
+#| description: Average daily temperatures in June
+plot(x)
+```
+
+```{md}
+#| fig-width: [3,4]
+<!-- fmt: skip file -->
+Keep   this.
+```
+
+```{md,echo=FALSE}
+#| classes: [a,b]
+<!-- fmt: skip file -->
+Keep   this.
+```
+
+```{r}
+#| echo = TRUE, fig.cap = "Example: [a,b]"
+1
+```
+
+```{r}
+#| values: [a,b
+#| another: [a,b]
+1
+```
+
+```{r}
+#| options: [title: , height: 400]
+x
+```
+-- stderr
+-- status
+0

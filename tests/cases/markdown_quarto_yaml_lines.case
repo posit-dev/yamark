@@ -1,0 +1,65 @@
+-- args
+format --stdin-file-path example.qmd --verify --skip-embedded-formatters --line-width 24
+-- stdin
+```{python}
+#| fig-cap:
+#|   y = ax + b
+#| # y = mx + b
+plot(x)
+```
+
+```{md}
+#| label:
+#|   demo
+---
+Header
+---
+```
+
+```{md}
+#| classes: [annual,monthly,weekly]
+Text.
+```
+
+```{python}
+#| tags: [annual,monthly,weekly]
+x
+```
+
+```{r}
+#| fig-width: [1,2,3,4,5]
+x
+```
+-- stdout
+```{python}
+#| fig-cap:
+#|   y = ax + b
+#| # y = mx + b
+plot(x)
+```
+
+```{md}
+#| label:
+#|   demo
+---
+Header
+---
+```
+
+```{md}
+#| classes: [annual,monthly,weekly]
+Text.
+```
+
+```{python}
+#| tags: [annual,monthly,weekly]
+x
+```
+
+```{r}
+#| fig-width: [1,2,3,4,5]
+x
+```
+-- stderr
+-- status
+0

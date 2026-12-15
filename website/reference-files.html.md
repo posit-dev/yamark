@@ -91,7 +91,8 @@ projection.
 | Pandoc citations | Formats around | Protects citation spans such as `[@key]` and `[-@key]` while wrapping. |
 | Quarto divs | Formats when supported | Formats supported fenced div bodies recursively. |
 | YAML fences | Formats | Formats fenced `yaml` and `yml` blocks as YAML unless locally skipped. |
-| Markdown fences | Formats | Formats fenced `markdown` and `md` blocks recursively. Preserves leading Quarto `#|` option lines as written. |
+| Markdown fences | Formats | Formats fenced `markdown` and `md` blocks recursively. |
+| Quarto chunk options | Formats when safe | Formats leading `#|` YAML options separately from the chunk body, even with `--skip-embedded-formatters`. |
 | Source fences | Delegates | Can run embedded formatters for Python, R, JSON, GraphQL, CSS, HTML, JavaScript, TypeScript, and related aliases. |
 | Long Quarto fence openings | Formats when safe | Promotes simple comma-separated options such as `echo=FALSE` to `#| echo: false` lines for a supported fence when wrapping is not `none` and the opening exceeds the configured column, or 72 in `paragraph` and `sentence` modes. For a delegated language, the embedded formatter must succeed; a missing, failed, or disabled formatter preserves the original opening. |
 | Quarto source fences with `#| fmt: skip` | Preserves | Leaves the fenced chunk unchanged when the directive appears anywhere in the initial consecutive `#|` option block. |
@@ -106,7 +107,49 @@ projection.
 
 A backtick opener accepts a bare language and an optional attribute block, or an attribute block alone. Yamark preserves the opener and body when additional text follows, because Pandoc reads that form as inline code. Existing MyST `{code-cell} language` fences retain their executable-fence behavior.
 
-In a `markdown` or `md` fence, Yamark wraps plain prose separately from any leading `#|` lines already in the source. If a heading underline or list marker shares that paragraph with the options, Yamark preserves the paragraph as written.
+In a Quarto chunk such as `{r}`, `{python}`, `{julia}`, or `{md}`, Yamark formats
+consecutive `#|` lines at the start of the chunk as YAML. Each line must match
+the opening fence's indentation and include a space after `#|`. The first line
+must start with a YAML key such as `#| fig-cap:`. Keys promoted from a long
+fence opening count as the first options. If Yamark cannot identify the
+chunk language from the opening it emits, it leaves the options alone.
+
+Yamark formats a single block mapping with simple keys (ASCII letters,
+digits, `-`, `_`, and `.`). Each key and its value must share one line.
+Values may be scalars or flat lists of scalars. For example,
+`#| fig-width: [3,4]` becomes `#| fig-width: [3, 4]`. If a list would
+expand onto multiple lines at `--line-width`, including the prefix, Yamark
+keeps the entire option block as written. The same applies to nested
+mappings, tags, anchors, and values written below their keys. Yamark
+also rejects a rewrite that would create a `#| fmt: skip` directive,
+including when folding a caption.
+
+Yamark keeps the options in block form even with `--compact`. It preserves
+the line breaks in Jupyter and Markdown chunks because moving a value can
+change how Quarto reads the options or how Markdown reads the next line.
+Inside lists, block quotes, and footnotes, Yamark preserves the option
+lines as written. It formats the content of these containers separately
+from the prefixes that count toward their final width.
+
+Yamark uses `--prose-width` to fold long, unquoted captions in top-level R
+chunks. It assumes knitr when there is no front matter. If present, the
+front matter must be a single mapping with simple, readable keys and no
+aliases. A `jupyter` key or any `engine` setting other than `knitr`, even in
+a nested mapping, disables folding. Yamark does not read project settings.
+In other chunks, it avoids folding captions because conversion to a
+notebook can insert newlines into the value.
+
+Apart from folding plain prose, Yamark preserves scalar spelling. It keeps
+the original options if a rewrite would change a token such as `"1,000"`
+or `NULL`, or if it cannot verify the YAML.
+It leaves knitr expressions such as `#| echo = FALSE` alone. Other comment
+prefixes such as `--|` and ordinary code examples such as a bare `python`
+fence do not use this rule. In `{yaml}` and `{yml}` fences, the entire body
+is YAML and `#|` lines are comments.
+
+In a `markdown` or `md` fence, Yamark wraps plain prose separately from any
+leading `#|` lines. If a heading underline or list marker shares that paragraph
+with the options, Yamark preserves the body of the paragraph.
 
 Yamark removes trailing ASCII spaces and tabs from YAML fences before formatting the body. The [template opener rule](reference-config.qmd#template) applies only to standalone YAML files. A line starting with a template opener inside a fence still allows Yamark to format surrounding YAML. Standalone YAML preserves trailing spaces that belong to scalar values. Markdown `fmt: skip` and `fmt: off` controls retain the original fenced bytes.
 
