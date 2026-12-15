@@ -1,7 +1,7 @@
 //! Flow collection layout, inline widths, properties, and preservation decisions.
 
 use super::block_scalar::{line_ending_or_default, yaml_scalar_is_markdown_target};
-use super::emit::{IntoOptionalSpan, YamlEmitContext};
+use super::emit::IntoOptionalSpan;
 use super::scalar::{
     emit_yaml_scalar_inline_into, following_comment_indent, render_folded_prose_scalar_with_layout,
     render_quoted_literal_scalar_with_layout, render_yaml_scalar_inline_width,
@@ -489,62 +489,8 @@ pub(super) fn yaml_flow_collection_block_renderable(
     Some(())
 }
 
-pub(super) fn emit_nested_yaml_flow_block(
-    out: &mut String,
-    context: YamlEmitContext<'_>,
-    id: YamlNodeId,
-    parent_line: SourceSpan,
-    parent_comment: Option<SourceSpan>,
-    indent: usize,
-    first_line_prefix: Option<&str>,
-) -> Option<()> {
-    let YamlEmitContext {
-        source,
-        document,
-        ast,
-        options,
-        ..
-    } = context;
-    let start = out.len();
-    let newline = line_ending_or_default(source, parent_line, options);
-    if first_line_prefix.is_none() {
-        out.push_str(newline);
-    }
-    if emit_yaml_flow_collection_block_into(
-        out,
-        source,
-        document,
-        ast,
-        id,
-        indent,
-        newline,
-        options,
-        first_line_prefix,
-    )
-    .is_some()
-    {
-        return Some(());
-    }
-
-    // The final indentation can force a nested value into a block form it
-    // doesn't support. Only move the collection inline if it fits on one
-    // physical line without losing anything between the header and value.
-    out.truncate(start);
-    let node = ast.node(id);
-    if parent_comment.is_some() || !node.leading_trivia.is_empty() {
-        return None;
-    }
-    out.push(' ');
-    emit_yaml_inline_node_into(out, source, document, ast, id)?;
-    if out[start..].contains(['\n', '\r']) {
-        return None;
-    }
-    out.push_str(line_ending_for_span(source, node.span));
-    Some(())
-}
-
 #[allow(clippy::too_many_arguments)]
-fn emit_yaml_flow_collection_block_into(
+pub(super) fn emit_yaml_flow_collection_block_into(
     out: &mut String,
     source: &SourceBuffer,
     document: &Document,

@@ -1,46 +1,33 @@
 -- args
-format --stdin-file-path input.yaml --verify --line-width 16 --indent-width 4
+format --stdin-file-path input.yaml --line-width 15 --verify
 -- stdin
-outer: # chart
- options: [title: xy,
-   x: 1]
- foo: bar
+before: [a,b]
 ---
 # chart metadata
-keep: [a,b]
-raw: # chart
- options: [a:
-  xyz]
+key: &k some-key
+options: [title: legend, {*k : 1}]
+keep: [c,d]
 ---
-a: # parent
- [title: legend,height: 400]
+- [a,title: legend]
 ---
-a:
- # note
- [title: legend,height: 400]
+options: [title: legend,height: 400]
 ---
-? foo
-: [title: legend,height: 400]
+short: [title: zoom,height: 400]
 -- stdout
-outer: # chart
-    options: [title: xy, x: 1]
-    foo: bar
+before: [a, b]
 ---
 # chart metadata
-keep: [a,b]
-raw: # chart
- options: [a:
-  xyz]
+key: &k some-key
+options: [title: legend, {*k : 1}]
+keep: [c,d]
 ---
-a: # parent
- [title: legend,height: 400]
+- [a,title: legend]
 ---
-a:
- # note
- [title: legend,height: 400]
+options: [title: legend,height: 400]
 ---
-? foo
-: [title: legend, height: 400]
+short:
+  - title: zoom
+  - height: 400
 -- stderr
 -- status
 0

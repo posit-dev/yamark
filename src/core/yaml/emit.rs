@@ -7,8 +7,9 @@ use super::block_scalar::{
     yaml_scalar_keeps_parent_header,
 };
 use super::flow_emit::{
-    emit_inline_comment, emit_nested_yaml_flow_block, emit_spaces, emit_yaml_flow_collection,
-    emit_yaml_node_properties, mapping_pair_child_indent, yaml_output_is_at_line_start,
+    emit_inline_comment, emit_spaces, emit_yaml_flow_collection,
+    emit_yaml_flow_collection_block_into, emit_yaml_node_properties, mapping_pair_child_indent,
+    yaml_output_is_at_line_start,
 };
 use super::scalar::{YamlScalarEmitPosition, emit_yaml_rendered_scalar_plan, emit_yaml_scalar};
 use super::simple::strip_newline;
@@ -23,7 +24,7 @@ use crate::core::yaml_model::{
     YamlAstKind, YamlAstNode, YamlDocumentAst, YamlEmitPlan, YamlMapping, YamlMappingPair,
     YamlNodeId, YamlRenderedKind, YamlSequenceItem, YamlTrivia,
 };
-use crate::diagnostic::{Result, YamarkError};
+use crate::diagnostic::Result;
 use crate::plugins::PluginRegistry;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -31,18 +32,11 @@ pub struct YamlEmissionStats {
     pub emitted_nodes: usize,
 }
 
-enum EmitError {
-    PreserveRoot,
-    Format(YamarkError),
+#[derive(Default)]
+struct RootEmission {
+    emitted_nodes: usize,
+    preserve_source: bool,
 }
-
-impl From<YamarkError> for EmitError {
-    fn from(error: YamarkError) -> Self {
-        Self::Format(error)
-    }
-}
-
-type EmitResult = std::result::Result<(), EmitError>;
 
 pub(super) trait IntoOptionalSpan {
     fn into_optional_span(self) -> Option<Span>;
@@ -90,19 +84,19 @@ pub(crate) fn emit_planned_yaml_document_with_stats(
                 compact_prefix: None,
             };
             let start = out.len();
-            let prior_nodes = stats.emitted_nodes;
-            match emit_yaml_node(&mut out, context, node, None, true, &mut stats) {
-                Ok(()) => {}
-                Err(EmitError::Format(error)) => return Err(error),
-                Err(EmitError::PreserveRoot) => {
-                    // Copying just one entry could leave its siblings at a
-                    // different indentation. Each YAML root is independent.
-                    out.truncate(start);
-                    let root = ast.node(node);
-                    emit_trivia(&mut out, source, &root.leading_trivia);
-                    out.push_str(source.slice(root.span));
-                    stats.emitted_nodes = prior_nodes + 1;
-                }
+            let mut emission = RootEmission::default();
+            emit_yaml_node(&mut out, context, node, None, true, &mut emission)?;
+            if emission.preserve_source {
+                // A nested flow expansion can fail at its final indentation.
+                // Finish the root first so sibling formatter errors still surface.
+                // Retain the whole root to keep its indentation consistent.
+                out.truncate(start);
+                let root = ast.node(node);
+                emit_trivia(&mut out, source, &root.leading_trivia);
+                out.push_str(source.slice(root.span));
+                stats.emitted_nodes += 1;
+            } else {
+                stats.emitted_nodes += emission.emitted_nodes;
             }
         }
     }
@@ -184,8 +178,8 @@ fn emit_yaml_node(
     id: YamlNodeId,
     forced_indent: Option<usize>,
     is_root: bool,
-    stats: &mut YamlEmissionStats,
-) -> EmitResult {
+    stats: &mut RootEmission,
+) -> Result<()> {
     stats.emitted_nodes += 1;
     let YamlEmitContext {
         source,
@@ -544,18 +538,25 @@ fn emit_yaml_node(
                             value_node.emit,
                             YamlEmitPlan::Rendered(YamlRenderedKind::BlockFlowCollection)
                         ) {
-                            let prefix = matches!(value_node.kind, YamlAstKind::FlowMapping(_))
-                                .then_some(" ");
-                            emit_nested_yaml_flow_block(
+                            let newline = line_ending_or_default(source, item.line, options);
+                            let prefix = if matches!(value_node.kind, YamlAstKind::FlowMapping(_)) {
+                                Some(" ")
+                            } else {
+                                out.push_str(newline);
+                                None
+                            };
+                            let block = emit_yaml_flow_collection_block_into(
                                 out,
-                                context,
+                                source,
+                                document,
+                                ast,
                                 value,
-                                item.line,
-                                item.trailing_comment,
                                 indent + options.indent_width,
+                                newline,
+                                options,
                                 prefix,
-                            )
-                            .ok_or(EmitError::PreserveRoot)?;
+                            );
+                            stats.preserve_source |= block.is_none();
                         } else {
                             out.push(' ');
                             emit_yaml_node(out, context, value, None, false, stats)?;
@@ -585,8 +586,8 @@ fn emit_yaml_inline_sequence_mapping(
     options: FormatOptions,
     plugins: &PluginRegistry,
     compact_prefix: Option<CompactSequencePrefix>,
-    stats: &mut YamlEmissionStats,
-) -> EmitResult {
+    stats: &mut RootEmission,
+) -> Result<()> {
     let Some((first, rest)) = mapping.pairs.split_first() else {
         emit_spaces(out, indent);
         out.push('-');
@@ -686,7 +687,7 @@ fn emit_yaml_scalar_with_parent_trivia(
     parent_line: SourceSpan,
     entry: Span,
     parent_comment: Option<SourceSpan>,
-    stats: &mut YamlEmissionStats,
+    stats: &mut RootEmission,
 ) -> Result<bool> {
     let YamlAstKind::Scalar(scalar) = &node.kind else {
         return Ok(false);
@@ -762,8 +763,8 @@ fn emit_yaml_mapping_pair(
     options: FormatOptions,
     plugins: &PluginRegistry,
     compact_prefix: Option<CompactSequencePrefix>,
-    stats: &mut YamlEmissionStats,
-) -> EmitResult {
+    stats: &mut RootEmission,
+) -> Result<()> {
     let context = YamlEmitContext {
         source,
         document,
@@ -913,8 +914,8 @@ fn emit_yaml_explicit_mapping_pair(
     options: FormatOptions,
     plugins: &PluginRegistry,
     compact_prefix: Option<CompactSequencePrefix>,
-    stats: &mut YamlEmissionStats,
-) -> EmitResult {
+    stats: &mut RootEmission,
+) -> Result<()> {
     let context = YamlEmitContext {
         source,
         document,
@@ -1058,8 +1059,8 @@ fn emit_yaml_mapping_value_after_colon(
     value: YamlNodeId,
     child_indent: usize,
     scalar_body_indent: usize,
-    stats: &mut YamlEmissionStats,
-) -> EmitResult {
+    stats: &mut RootEmission,
+) -> Result<()> {
     let YamlEmitContext {
         source,
         document,
@@ -1110,16 +1111,20 @@ fn emit_yaml_mapping_value_after_colon(
                 value_node.emit,
                 YamlEmitPlan::Rendered(YamlRenderedKind::BlockFlowCollection)
             ) {
-                emit_nested_yaml_flow_block(
+                let newline = line_ending_or_default(source, pair.line, options);
+                out.push_str(newline);
+                let block = emit_yaml_flow_collection_block_into(
                     out,
-                    context,
+                    source,
+                    document,
+                    ast,
                     value,
-                    pair.line,
-                    pair.trailing_comment,
                     mapping_pair_child_indent(value_node, child_indent),
+                    newline,
+                    options,
                     None,
-                )
-                .ok_or(EmitError::PreserveRoot)?;
+                );
+                stats.preserve_source |= block.is_none();
             } else {
                 out.push(' ');
                 emit_yaml_node(out, context, value, None, false, stats)?;
