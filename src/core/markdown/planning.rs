@@ -14,9 +14,18 @@ use crate::core::source::{SourceBuffer, Span};
 use crate::core::yaml_model::{YamlAstKind, YamlDocumentAst, YamlEmitPlan, YamlRenderedKind};
 use crate::diagnostic::Result;
 
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) enum HorizontalRulePolicy {
+    #[default]
+    Configured,
+    AvoidSetext,
+    AvoidFrontMatter,
+}
+
 /// Only formatted nodes own a retained record; other nodes need one small index.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct MarkdownPlans {
+    pub(crate) rule_policy: HorizontalRulePolicy,
     by_node: Vec<Option<std::num::NonZeroUsize>>,
     // Both vectors share each slot through finalization; emission reads only plans.
     plans: Vec<RetainedMarkdown>,

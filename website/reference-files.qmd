@@ -106,7 +106,7 @@ projection.
 
 A backtick opener accepts a bare language and an optional attribute block, or an attribute block alone. Yamark preserves the opener and body when additional text follows, because Pandoc reads that form as inline code. Existing MyST `{code-cell} language` fences retain their executable-fence behavior.
 
-In a `markdown` or `md` fence, Yamark can wrap prose immediately after the leading `#|` lines. If that paragraph contains a marker such as a horizontal rule or a heading underline, Yamark leaves it unchanged. Later blocks still format normally. The same rules apply when Yamark moves options from the opening line to `#|` lines.
+In a `markdown` or `md` fence, Yamark can wrap prose immediately after the leading `#|` lines. If that paragraph contains a marker such as a horizontal rule or a heading underline, Yamark leaves it unchanged. In later blocks, Yamark keeps a rule's original spelling when changing it to `---` could create a heading or a YAML delimiter. The same rules apply when Yamark moves options from the opening line to `#|` lines.
 
 Yamark keeps options on the opening line when moving them could change how the first block is parsed. Examples include Markdown bodies that start with YAML front matter, an HTML block or a Quarto div. If you put `#|` lines before a YAML opening `---`, Yamark reads the body as Markdown and may join YAML fields after a blank line into one paragraph.
 

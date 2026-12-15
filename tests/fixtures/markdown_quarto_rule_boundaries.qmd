@@ -117,3 +117,20 @@ date: today
 ---
 :::
 ```
+
+```{md, echo=FALSE, warning=FALSE, eval=FALSE}
+---
+# Heading
+
+Speech: "Hello"
+
+***
+```
+
+```{md}
+#| echo: false
+#| warning: false
+#| eval: false
+    code
+***
+```

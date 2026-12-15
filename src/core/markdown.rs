@@ -35,7 +35,7 @@ use frontmatter::{find_front_matter_closing, front_matter_markdown_delta, front_
 pub(crate) use list::{
     ListBlockKind, ListItem, ListStructure, leading_spaces as leading_list_spaces,
 };
-pub(crate) use planning::MarkdownPlans;
+pub(crate) use planning::{HorizontalRulePolicy, MarkdownPlans};
 pub(crate) use planning::{document_emit_options, finalize_document, release_planning};
 use planning::{
     push_markdown_format_node, push_markdown_list_node, push_structural_markdown_format_node,
@@ -766,14 +766,16 @@ fn parse_markdown_blocks(
                             mode,
                             authored,
                         )?;
+                        let promotion = normalized_opening.as_deref().is_some_and(|opening| {
+                            crate::core::lines::text_lines(opening).nth(1).is_some()
+                        });
+                        if authored.is_some() || promotion {
+                            let first = source.line_text(authored.unwrap_or(i + 1));
+                            body.markdown.rule_policy = quarto_rule_policy(&body, first);
+                        }
                         if authored.is_none()
-                            && normalized_opening.as_deref().is_some_and(|opening| {
-                                crate::core::lines::text_lines(opening).nth(1).is_some()
-                            })
-                            && !prepare_markdown_option_promotion(
-                                &mut body,
-                                source.line_text(i + 1),
-                            )
+                            && promotion
+                            && !can_promote_markdown_options(&body, source.line_text(i + 1))
                         {
                             normalized_opening = None;
                         }
@@ -831,32 +833,23 @@ fn parse_markdown_blocks(
     Ok(doc)
 }
 
+// Use the same rule policy before and after moving options. A leading ---
+// without front matter can acquire a closing delimiter anywhere in the body.
+fn quarto_rule_policy(body: &Document, first_line: &str) -> HorizontalRulePolicy {
+    match body.nodes.first().map(|node| &node.kind) {
+        Some(NodeKind::Markdown(MarkdownNodeKind::FrontMatter)) => HorizontalRulePolicy::Configured,
+        _ if front_matter_opening(first_line) => HorizontalRulePolicy::AvoidFrontMatter,
+        _ => HorizontalRulePolicy::AvoidSetext,
+    }
+}
+
 // Decide from the actual opening blocks. New options must leave a container
 // with its original parser on the next pass. A list or indented code block
 // can follow options directly, but a preceding rule can put the list marker
 // inside the options paragraph.
-fn prepare_markdown_option_promotion(body: &mut Document, first_line: &str) -> bool {
+fn can_promote_markdown_options(body: &Document, first_line: &str) -> bool {
     if body.skip_file {
         return false;
-    }
-    // Even when options stay inline, a new --- can open metadata or
-    // underline an adjacent block. The emitter already separates headings
-    // from following rules. A blank line ends the opening group.
-    if body.options.markdown_horizontal_rule == "---" {
-        let mut after_heading = false;
-        for node in &mut body.nodes {
-            match node.kind {
-                NodeKind::Markdown(MarkdownNodeKind::Blank) => break,
-                NodeKind::Markdown(MarkdownNodeKind::ThematicBreak) if !after_heading => {
-                    node.emit = EmitPlan::Preserve;
-                }
-                _ => {}
-            }
-            after_heading = matches!(
-                node.kind,
-                NodeKind::Markdown(MarkdownNodeKind::Heading | MarkdownNodeKind::SetextHeading)
-            );
-        }
     }
     for (index, node) in body.nodes.iter().enumerate() {
         match node.kind {
