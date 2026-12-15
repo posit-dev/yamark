@@ -82,6 +82,8 @@ Braces are literal in both lists. For example, `{draft,final}.md` matches a file
 
 Character classes match one byte within a path component. The pattern `[[:digit:]]*.md` matches `1-report.md`, and `[a\-c].md` matches `a.md`, `-.md`, and `c.md`. A negated class such as `[!0-9]` cannot match a path separator. Yamark reports malformed classes when loading the config.
 
+Each `include` or `exclude` pattern can contain up to 63 runs of consecutive `*` wildcards. For example, `**/*.md` has two runs. Escaped stars and stars inside character classes do not count.
+
 #### Ignore files and explicit paths
 
 Yamark checks `.gitignore`, `.ignore`, and global Git ignore files for entries below the directory where a walk starts. An `include` pattern cannot restore an ignored entry.

@@ -162,6 +162,7 @@ fn parse_pattern(pattern: &str, key: &str) -> Result<Option<Pattern>> {
     let mut bytes = pattern.as_bytes().iter();
     let mut normalized = Vec::new();
     let mut start = 0;
+    let mut star_runs = 0;
     let next_member = |bytes: &mut std::slice::Iter<'_, u8>| {
         bytes
             .next()
@@ -172,6 +173,14 @@ fn parse_pattern(pattern: &str, key: &str) -> Result<Option<Pattern>> {
         if byte == b'\\' {
             bytes.next().ok_or_else(|| error("dangling escape"))?;
             continue;
+        }
+        // gix-glob returns a nonmatch at recursion depth 64. Each run of
+        // wildcard stars can consume one level, including a single **.
+        if byte == b'*' && !bytes.as_slice().starts_with(b"*") {
+            star_runs += 1;
+            if star_runs == 64 {
+                return Err(error("at most 63 runs of wildcard '*' are supported"));
+            }
         }
         if byte != b'[' {
             continue;
