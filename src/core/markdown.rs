@@ -839,7 +839,26 @@ fn prepare_markdown_option_promotion(body: &mut Document, first_line: &str) -> b
     if body.skip_file {
         return false;
     }
-    for (index, node) in body.nodes.iter_mut().enumerate() {
+    // Even when options stay inline, a new --- can open metadata or
+    // underline an adjacent block. The emitter already separates headings
+    // from following rules. A blank line ends the opening group.
+    if body.options.markdown_horizontal_rule == "---" {
+        let mut after_heading = false;
+        for node in &mut body.nodes {
+            match node.kind {
+                NodeKind::Markdown(MarkdownNodeKind::Blank) => break,
+                NodeKind::Markdown(MarkdownNodeKind::ThematicBreak) if !after_heading => {
+                    node.emit = EmitPlan::Preserve;
+                }
+                _ => {}
+            }
+            after_heading = matches!(
+                node.kind,
+                NodeKind::Markdown(MarkdownNodeKind::Heading | MarkdownNodeKind::SetextHeading)
+            );
+        }
+    }
+    for (index, node) in body.nodes.iter().enumerate() {
         match node.kind {
             NodeKind::Markdown(MarkdownNodeKind::Blank | MarkdownNodeKind::Paragraph) => {
                 return true;
@@ -848,11 +867,7 @@ fn prepare_markdown_option_promotion(body: &mut Document, first_line: &str) -> b
             NodeKind::Markdown(MarkdownNodeKind::Raw) => {
                 return index == 0 && markdown_indented_code_at(first_line);
             }
-            NodeKind::Markdown(MarkdownNodeKind::ThematicBreak) => {
-                // Normalizing a leading rule to --- can make it a YAML
-                // delimiter or Setext underline even if options stay inline.
-                node.emit = EmitPlan::Preserve;
-            }
+            NodeKind::Markdown(MarkdownNodeKind::ThematicBreak) => continue,
             _ => return false,
         }
     }

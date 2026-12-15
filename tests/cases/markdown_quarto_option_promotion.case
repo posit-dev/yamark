@@ -12,6 +12,13 @@ The first sentence. The second sentence.
 
 - Third
 ```
+
+```{md, echo=FALSE, warning=FALSE, eval=FALSE}
+<!-- comment -->
+***
+# Heading
+***
+```
 -- stdout
 ```{md}
 #| echo: false
@@ -30,6 +37,14 @@ sentence.
   Second.
 
 - Third
+```
+
+```{md, echo=FALSE, warning=FALSE, eval=FALSE}
+<!-- comment -->
+***
+# Heading
+
+---
 ```
 -- stderr
 -- status
