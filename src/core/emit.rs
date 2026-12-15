@@ -235,20 +235,16 @@ fn emit_document_inner(
                             )
                         )
                     {
-                        // A following --- must not become the preceding
+                        // A normalized --- must not become the preceding
                         // heading's setext underline in Pandoc.
                         out.push_str(line_ending_for_span(source, previous.span));
                     }
                 }
-                if document.markdown.preserve_rule_markers {
-                    out.push_str(source.slice(node.span));
-                } else {
-                    out.push_str(&crate::core::markdown::render_markdown_thematic_break(
-                        source,
-                        node.span,
-                        state.markdown_options(options),
-                    ));
-                }
+                out.push_str(&crate::core::markdown::render_markdown_thematic_break(
+                    source,
+                    node.span,
+                    state.markdown_options(options),
+                ))
             }
             EmitPlan::MarkdownHeading { .. }
             | EmitPlan::MarkdownSetextHeading { .. }
@@ -309,18 +305,9 @@ fn emit_document_inner(
             } => {
                 emit_opening(&mut out, source, *opening, normalized_opening.as_deref());
                 if let Some(nested) = nested {
-                    let nested = &document.nested[*nested];
-                    // Markdown shares the parent source. Its leading Quarto
-                    // options precede the prose and may contain literal YAML.
-                    if nested.kind == DocumentKind::Markdown {
-                        out.push_verbatim(
-                            source.slice(Span::new(opening.end, nested.range.start)),
-                            false,
-                        );
-                    }
                     let mut nested_output = emit_document_inner(
                         source,
-                        nested,
+                        &document.nested[*nested],
                         state.markdown_options(options),
                         plugins,
                         context,
@@ -737,11 +724,7 @@ fn emit_front_matter_marker(
     if preserve_bom && text.starts_with('\u{feff}') {
         out.push('\u{feff}');
     }
-    out.push_str(if text.starts_with("...") {
-        "..."
-    } else {
-        "---"
-    });
+    out.push_str("---");
     out.push_str(line_ending_for_span(source, marker));
 }
 

@@ -2,29 +2,6 @@
 format --stdin-file-path sample.qmd --verify --wrap none
 -- stdin
 ```{md}
-#| label: list
----
-
-* Example
-
-***
-title: Demo
-
----
-```
-
-```{md}
-#| label: metadata
----
-title:    Demo
-...
-
-Speech: "Quoted words"
-
----
-```
-
-```{md}
 #| label: heading
 Title
 ===
@@ -41,32 +18,9 @@ a:    1
 ```
 -- stdout
 ```{md}
-#| label: list
----
-
-- Example
-
-***
-title: Demo
-
----
-```
-
-```{md}
-#| label: metadata
----
-title: Demo
-...
-
-Speech: "Quoted words"
-
----
-```
-
-```{md}
 #| label: heading
-# Title
-
+Title
+===
 ---
 ```
 

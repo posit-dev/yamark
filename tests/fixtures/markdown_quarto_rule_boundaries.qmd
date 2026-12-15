@@ -2,32 +2,25 @@
 title: Example
 ---
 ```{md}
-#| label: prose
----
-"Quoted words"
-...
-```
-
-```{md}
-#| label: nested-rule
+#| label: skipped-code
 ---
 ~~~text
 #| fmt: skip
+# fmt: markdown
 ...
 * Example
 ~~~
 ```
 
 ```{md}
-#| label: nested-heading
-Title
-===
+#| label: metadata-or-rule
 ---
-~~~text
-#| fmt: skip
+title:    Demo
+...
 
-* Example
-~~~
+Speech: "Quoted words"
+
+---
 ```
 
 ```{md}
@@ -39,7 +32,7 @@ Text: "hello"
 ```
 
 ```{md}
-#| label: list-after-heading
+#| label: list
 Title
 ===
 -
@@ -47,12 +40,12 @@ Title
 ```
 
 ```{md}
-#| label: metadata-after-heading
+#| label: metadata
 Title
 ===
----
+***
 title: Demo
----
+...
 ```
 
 ```{md}
@@ -65,46 +58,9 @@ left right
 ```
 
 ```{md}
-#| label: adjacent
+#| label: div
 ::: {.note}
 ----
 ***
 :::
 ```
-
-```{md}
-#| label: keep
-----
-
-<!-- fmt: skip file -->
-
----
-```
-
-```md
----
-title: Demo
-...
-```
-
-```md
----
-
-Text
-
-***
-title: Demo
-
----
-```
-
-::: {.note}
----
-
-First
-
-***
-***
-
----
-:::

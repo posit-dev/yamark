@@ -499,12 +499,12 @@ fn local_skip_directive_ends(tokens: &[&str], start: usize) -> bool {
         || (tokens.get(start).copied() == Some("scope=next") && start + 1 == tokens.len())
 }
 
-/// The body after the initial Quarto options, or None for a local skip.
-pub(super) fn fence_body_after_options(
+/// First line after the initial Quarto options, or None for a local skip.
+pub(super) fn first_line_after_options(
     source: &SourceBuffer,
     opening: usize,
     closing: usize,
-) -> Option<Span> {
+) -> Option<usize> {
     if code_fence_local_skip(source.line_text(opening)) {
         return None;
     }
@@ -520,8 +520,5 @@ pub(super) fn fence_body_after_options(
         }
         line += 1;
     }
-    Some(Span::new(
-        source.lines[line].full.start(),
-        source.lines[closing].full.start(),
-    ))
+    Some(line)
 }

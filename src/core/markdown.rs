@@ -28,7 +28,7 @@ use fences::{
     backtick_fence_has_trailing_info, code_cell_formatter_body, code_fence_at,
     code_fence_code_cell_without_language, code_fence_info, code_fence_is_code_cell,
     code_fence_language, code_fence_language_supported_opaque, code_fence_local_skip,
-    code_fence_raw_format, fence_body_after_options, find_code_fence_closing,
+    code_fence_raw_format, find_code_fence_closing, first_line_after_options,
     normalized_code_fence_opening,
 };
 use frontmatter::{find_front_matter_closing, front_matter_markdown_delta, front_matter_opening};
@@ -114,16 +114,32 @@ enum MarkdownParseMode {
     SemanticOnlyValidation,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MarkdownBody {
-    Document,
-    AfterQuartoOptions,
-}
-
 impl MarkdownParseMode {
     fn plans_yaml_emits(self) -> bool {
         matches!(self, Self::Concrete | Self::SemanticOnly)
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum MarkdownBody {
+    Document,
+    Quarto { first_line: usize },
+}
+
+// A leading rule can also delimit metadata. A second separator underneath a
+// Setext heading can belong to a list, table or metadata block. Don't guess
+// where these end. A blank line or delimiter may be inside a literal fence.
+fn ambiguous_quarto_opening(source: &SourceBuffer, start: usize, end: usize) -> bool {
+    if start < end && thematic_break_at(source.line_text(start)) {
+        return true;
+    }
+    if start + 2 >= end || setext_heading_at(source, start, end).is_none() {
+        return false;
+    }
+    let next = source.line_text(start + 2);
+    thematic_break_at(next)
+        || setext_underline_depth(next).is_some()
+        || pandoc_table_separator(next)
 }
 
 fn parse_markdown_with_mode(
@@ -132,7 +148,7 @@ fn parse_markdown_with_mode(
     options: FormatOptions,
     config: &Config,
     mode: MarkdownParseMode,
-    body_kind: MarkdownBody,
+    body: MarkdownBody,
 ) -> Result<Document> {
     let mut options = options;
     if !matches!(
@@ -143,31 +159,44 @@ fn parse_markdown_with_mode(
     }
     let mut doc = Document::new(DocumentKind::Markdown, range);
     doc.options = options;
-    // After Quarto options, changing rule markers can introduce or remove
-    // Pandoc metadata blocks or turn adjacent rules into a Setext heading.
-    doc.markdown.preserve_rule_markers = body_kind == MarkdownBody::AfterQuartoOptions;
     let mut engine = DirectiveEngine::for_document(&mut doc, config.template_delimiters.clone());
-    let start_line = first_line_index(source, range);
-    let mut i = start_line;
     let end_line = end_line_index(source, range);
+    let start_line = match body {
+        MarkdownBody::Document => first_line_index(source, range),
+        MarkdownBody::Quarto { first_line } => {
+            let preserve_body = ambiguous_quarto_opening(source, first_line, end_line);
+            let prefix_end = if preserve_body {
+                range.end
+            } else {
+                source.lines[first_line].full.start()
+            };
+            if prefix_end > range.start {
+                let state = engine.state_for_node(&mut doc, false);
+                doc.push_node(Node {
+                    kind: NodeKind::Markdown(MarkdownNodeKind::Raw),
+                    span: Span::new(range.start, prefix_end),
+                    state,
+                    emit: EmitPlan::Preserve,
+                });
+            }
+            if preserve_body {
+                return Ok(doc);
+            }
+            first_line
+        }
+    };
+    let mut i = start_line;
 
-    // Starting a new document after Quarto options must not turn a rule
-    // followed by a blank line into a YAML opener.
-    if i + 1 < end_line
+    if matches!(body, MarkdownBody::Document)
+        && i < end_line
         && front_matter_opening(source.line_text(i))
-        && (body_kind == MarkdownBody::Document || !line_is_blank(source, i + 1))
-        && let Some(closing) = find_front_matter_closing(source, i + 1, end_line, body_kind)
+        && let Some(closing) = find_front_matter_closing(source, i + 1, end_line)
     {
         let opening = source.lines[i].full;
         let closing_span = source.lines[closing].full;
         let content = Span::new(opening.end(), source.lines[closing].full.start());
         let nested_document = parse_nested_yaml(source, content, options, config, mode)?;
-        // Only mappings are Pandoc metadata. Otherwise the apparent closing
-        // marker can be inside a literal fence. Do not resume parsing there.
-        if nested_document.skip_file
-            || (body_kind == MarkdownBody::AfterQuartoOptions
-                && !frontmatter::has_mapping_root(&nested_document))
-        {
+        if nested_document.skip_file {
             doc.skip_file = true;
             return Ok(doc);
         }
@@ -336,7 +365,12 @@ fn parse_markdown_with_mode(
                 nested_options,
                 &nested_config,
                 mode,
-                body_kind,
+                match body {
+                    MarkdownBody::Document => MarkdownBody::Document,
+                    MarkdownBody::Quarto { .. } => MarkdownBody::Quarto {
+                        first_line: start + 1,
+                    },
+                },
             )?);
             let span = Span::new(opening.start(), closing_span.end());
             validate_markdown_format_target(source, &doc, state, span, true)?;
@@ -451,20 +485,6 @@ fn parse_markdown_with_mode(
         }
 
         if let Some((content, depth)) = setext_heading_at(source, i, end_line) {
-            // After an ambiguous underline or table separator, even a blank
-            // line may be inside a literal fence. Preserve the complete body.
-            // A standalone rule has a clear boundary.
-            if body_kind == MarkdownBody::AfterQuartoOptions
-                && i == start_line
-                && i + 2 < end_line
-                && (setext_underline_depth(source.line_text(i + 2)).is_some()
-                    || pandoc_table_separator(source.line_text(i + 2)))
-                && (!thematic_break_at(source.line_text(i + 2))
-                    || (i + 3 < end_line && !line_is_blank(source, i + 3)))
-            {
-                doc.skip_file = true;
-                return Ok(doc);
-            }
             let state = engine.state_for_node(&mut doc, true);
             let span = Span::new(source.lines[i].full.start(), source.lines[i + 1].full.end());
             let supported = !contains_markdown_template_span(
@@ -509,7 +529,7 @@ fn parse_markdown_with_mode(
                 kind: NodeKind::Markdown(MarkdownNodeKind::ThematicBreak),
                 span: line.full.into(),
                 state,
-                emit: EmitPlan::MarkdownThematicBreak,
+                emit: plan_markdown_thematic_break(),
             });
             i += 1;
             continue;
@@ -726,7 +746,7 @@ fn parse_markdown_with_mode(
             }
             let state = engine.state_for_node(&mut doc, true);
             let span = Span::new(opening.start(), closing_span.end());
-            let Some(body) = fence_body_after_options(source, i, closing) else {
+            let Some(first_line) = first_line_after_options(source, i, closing) else {
                 doc.push_node(Node {
                     kind: NodeKind::Markdown(MarkdownNodeKind::CodeFence),
                     span,
@@ -779,19 +799,19 @@ fn parse_markdown_with_mode(
                     mode,
                 )?)),
                 Some("markdown" | "md") => {
-                    // Promoted options must have the same effect on this pass
-                    // as the authored #| block on the next one.
+                    // A promoted header writes its #| lines with the opener.
+                    // Apply the same body boundary on this and later passes.
                     let promoted = normalized_opening.as_deref().is_some_and(|opening| {
                         crate::core::lines::text_lines(opening).nth(1).is_some()
                     });
-                    let nested_body = if body.start != content.start || promoted {
-                        MarkdownBody::AfterQuartoOptions
+                    let nested_body = if first_line != i + 1 || promoted {
+                        MarkdownBody::Quarto { first_line }
                     } else {
                         MarkdownBody::Document
                     };
                     Some(doc.push_nested(parse_markdown_with_mode(
                         source,
-                        body,
+                        content,
                         nested_options,
                         &nested_config,
                         mode,
@@ -1141,6 +1161,10 @@ fn plan_markdown_setext_heading(
         return EmitPlan::Copy;
     }
     EmitPlan::MarkdownSetextHeading { content, depth }
+}
+
+fn plan_markdown_thematic_break() -> EmitPlan {
+    EmitPlan::MarkdownThematicBreak
 }
 
 pub(crate) fn render_markdown_heading(
