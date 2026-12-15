@@ -42,6 +42,19 @@ pub(super) fn front_matter_markdown_delta(
     directive_delta_has_markdown_options(&delta).then_some(delta)
 }
 
+pub(super) fn uses_jupyter(source: &SourceBuffer, document: &Document) -> bool {
+    let Some(ast) = document.yaml.as_ref() else {
+        return false;
+    };
+    let Some(root) = ast.roots.iter().find_map(|root| root.node) else {
+        return false;
+    };
+    yaml_mapping_value_for_key(source, ast, root, "jupyter").is_some()
+        || yaml_mapping_value_for_key(source, ast, root, "engine")
+            .and_then(|id| yaml_node_scalar_text(source, ast, id))
+            .is_some_and(|name| name == "jupyter")
+}
+
 fn front_matter_markdown_delta_at_path(
     source: &SourceBuffer,
     ast: &YamlDocumentAst,

@@ -117,7 +117,37 @@ fn parse_markdown_with_mode(
     config: &Config,
     mode: MarkdownParseMode,
 ) -> Result<Document> {
-    parse_markdown_blocks(source, range, options, config, mode, None)
+    parse_markdown_blocks(
+        source,
+        range,
+        options,
+        config,
+        mode,
+        MarkdownScope::Document,
+    )
+}
+
+// A prose container has a fresh buffer and cannot infer the document's
+// execution engine from its own contents.
+pub(crate) fn parse_markdown_fragment(
+    source: &SourceBuffer,
+    range: Span,
+    options: FormatOptions,
+    config: &Config,
+) -> Result<Document> {
+    parse_markdown_blocks(
+        source,
+        range,
+        options,
+        config,
+        MarkdownParseMode::Concrete,
+        MarkdownScope::Fragment { options_end: None },
+    )
+}
+
+enum MarkdownScope {
+    Document,
+    Fragment { options_end: Option<usize> },
 }
 
 fn parse_markdown_blocks(
@@ -126,7 +156,7 @@ fn parse_markdown_blocks(
     options: FormatOptions,
     config: &Config,
     mode: MarkdownParseMode,
-    options_end: Option<usize>,
+    scope: MarkdownScope,
 ) -> Result<Document> {
     let mut options = options;
     if !matches!(
@@ -141,6 +171,11 @@ fn parse_markdown_blocks(
     let start_line = first_line_index(source, range);
     let mut i = start_line;
     let end_line = end_line_index(source, range);
+    let mut infer_knitr = matches!(scope, MarkdownScope::Document);
+    let options_end = match scope {
+        MarkdownScope::Document => None,
+        MarkdownScope::Fragment { options_end } => options_end,
+    };
 
     if i < end_line
         && front_matter_opening(source.line_text(i))
@@ -150,6 +185,7 @@ fn parse_markdown_blocks(
         let closing_span = source.lines[closing].full;
         let content = Span::new(opening.end(), source.lines[closing].full.start());
         let nested_document = parse_nested_yaml(source, content, options, config, mode)?;
+        infer_knitr &= !frontmatter::uses_jupyter(source, &nested_document);
         if nested_document.skip_file {
             doc.skip_file = true;
             return Ok(doc);
@@ -313,12 +349,13 @@ fn parse_markdown_blocks(
             let state_value = doc.state(state).clone();
             let nested_options = state_value.markdown_options(options);
             let nested_config = config_for_directive_state(config, &state_value);
-            let nested = doc.push_nested(parse_markdown_with_mode(
+            let nested = doc.push_nested(parse_markdown_blocks(
                 source,
                 content,
                 nested_options,
                 &nested_config,
                 mode,
+                MarkdownScope::Fragment { options_end: None },
             )?);
             let span = Span::new(opening.start(), closing_span.end());
             validate_markdown_format_target(source, &doc, state, span, true)?;
@@ -761,22 +798,23 @@ fn parse_markdown_blocks(
                         nested_options,
                         &nested_config,
                         mode,
-                        prefix_end.filter(|&end| end > i + 1),
+                        MarkdownScope::Fragment {
+                            options_end: prefix_end.filter(|&end| end > i + 1),
+                        },
                     )?)),
                     _ => None,
                 }
             };
-            // A skipped nested document owns its full source, including the options.
             if has_quarto_options
                 && !local_skip
                 && let Some(end) = prefix_end
-                && !nested.is_some_and(|id| doc.nested[id].skip_file)
             {
                 let span = Span::new(content.start, source.lines[end].full.start());
                 doc.markdown.quarto_options.insert(
                     doc.nodes.len(),
                     QuartoOptions {
                         span,
+                        knitr: infer_knitr && language.as_deref() == Some("r"),
                         rendered: None,
                     },
                 );

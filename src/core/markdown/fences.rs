@@ -315,13 +315,16 @@ fn braced_code_fence_inner(info: &str) -> Option<&str> {
 }
 
 pub(super) fn is_quarto_chunk(text: &str) -> bool {
-    code_fence_info(text)
-        .and_then(braced_code_fence_inner)
-        .is_some_and(|inner| {
-            inner
-                .trim_start()
-                .starts_with(|c: char| c.is_ascii_alphabetic())
-        })
+    let Some(inner) = code_fence_info(text).and_then(braced_code_fence_inner) else {
+        return false;
+    };
+    let language = inner
+        .trim_start()
+        .split([',', ' ', '\t'])
+        .next()
+        .unwrap_or_default();
+    language.starts_with(|c: char| c.is_ascii_alphabetic())
+        && !language.contains('=')
         && !code_fence_is_code_cell(text)
 }
 
@@ -329,6 +332,7 @@ pub(super) fn is_quarto_chunk(text: &str) -> bool {
 /// A strict knitr reader needs the space after `#|` even on empty YAML lines.
 pub(super) fn format_quarto_options(
     input: &str,
+    chunk: &super::QuartoOptions,
     mut options: FormatOptions,
     state: &DirectiveState,
 ) -> Option<String> {
@@ -357,6 +361,14 @@ pub(super) fn format_quarto_options(
     }
     options.line_width = options.line_width.saturating_sub(prefix.len()).max(1);
     options.skip_embedded_formatters = true;
+    // The option mapping can follow keys promoted from the opening fence.
+    // A compact root mapping cannot be appended to those block entries.
+    options.yaml_compact = false;
+    if !chunk.knitr {
+        // Jupyter joins newline-terminated lines with extra newlines, so
+        // folding a caption can introduce line breaks into its value.
+        options.prose_width = usize::MAX;
+    }
     let config = Config {
         template_delimiters: state.template_delimiters.clone(),
         ..Default::default()
@@ -365,7 +377,7 @@ pub(super) fn format_quarto_options(
     // if the YAML formatter can verify it independently of the enclosing file.
     let formatted = crate::core::parser::format_source_report_with_policy(
         FileKind::Yaml,
-        yaml,
+        yaml.clone(),
         options,
         &config,
         &crate::plugins::PluginRegistry::default(),
@@ -373,12 +385,49 @@ pub(super) fn format_quarto_options(
         true,
     )
     .ok()?;
+    if !formatted.changed {
+        return None;
+    }
+    // knitr joins the option lines without a final newline. Quarto's Jupyter
+    // conversion additionally retains the newline on each original line.
+    check_option_values(&yaml, &formatted.output, "\n", options, &config)?;
+    if !chunk.knitr {
+        check_option_values(&yaml, &formatted.output, "\n\n", options, &config)?;
+    }
     let mut output = String::new();
     for line in text_lines(&formatted.output) {
         output.push_str(&prefix);
         output.push_str(line.full);
     }
     Some(output)
+}
+
+fn check_option_values(
+    before: &str,
+    after: &str,
+    separator: &str,
+    options: FormatOptions,
+    config: &Config,
+) -> Option<()> {
+    use crate::core::yaml_equivalence::{
+        capture_yaml_validation_snapshot, validate_yaml_documents_equivalent,
+    };
+    let parse = |yaml: &str| {
+        let input = text_lines(yaml)
+            .map(|line| line.body)
+            .collect::<Vec<_>>()
+            .join(separator);
+        let range = Span::new(0, input.len());
+        let source = SourceBuffer::new(input);
+        let document =
+            crate::core::yaml::parse_yaml_for_validation(&source, range, options, config, 0)
+                .ok()?;
+        Some((source, document))
+    };
+    let (source, doc) = parse(before)?;
+    let snapshot = capture_yaml_validation_snapshot(source.into_string(), doc);
+    let (source, doc) = parse(after)?;
+    validate_yaml_documents_equivalent(&snapshot, &source, &doc).ok()
 }
 
 fn normalize_code_fence_info(

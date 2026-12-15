@@ -27,6 +27,7 @@ pub(crate) struct MarkdownPlans {
 #[derive(Debug, Clone)]
 pub(crate) struct QuartoOptions {
     pub(crate) span: Span,
+    pub(super) knitr: bool,
     pub(crate) rendered: Option<String>,
 }
 
@@ -368,10 +369,13 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
             }
             continue;
         }
-        if let Some(chunk) = doc.markdown.quarto_options.get_mut(&index) {
+        if let Some(chunk) = doc.markdown.quarto_options.get_mut(&index)
+            && !matches!(node.emit, EmitPlan::MarkdownCodeFence { nested: Some(id), .. } if doc.nested[id].skip_file)
+        {
             chunk.rendered = super::fences::format_quarto_options(
                 source.slice(chunk.span),
-                state.yaml_options(options),
+                chunk,
+                options,
                 state,
             );
         }

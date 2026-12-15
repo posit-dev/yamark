@@ -1,0 +1,51 @@
+-- args
+format --stdin-file-path post.qmd --verify --compact --wrap 32 --line-width 32 --prose-width 27 --skip-embedded-formatters
+-- stdin
+```{julia, echo=FALSE, warning=FALSE}
+#| label: intro
+#| fig-width: 5
+x
+```
+
+```{python}
+#| description: This figure shows the average daily temperature for each month of the year.
+#| fig-width: [3,4]
+x
+```
+
+```{r}
+#| fig-cap: "example\n"
+plot(x)
+```
+
+```{title="Example" .python}
+#| values: [a,b]
+x
+```
+-- stdout
+```{julia}
+#| echo: false
+#| warning: false
+#| label: intro
+#| fig-width: 5
+x
+```
+
+```{python}
+#| description: This figure shows the average daily temperature for each month of the year.
+#| fig-width: [3, 4]
+x
+```
+
+```{r}
+#| fig-cap: "example\n"
+plot(x)
+```
+
+```{title="Example" .python}
+#| values: [a,b]
+x
+```
+-- stderr
+-- status
+0
