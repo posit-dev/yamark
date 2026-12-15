@@ -538,6 +538,12 @@ fn nodes_equivalent(
         &before_node.kind,
         AfterSequenceRef::from_kind(&after_node.kind),
     ) {
+        // Chunk lists start inline and must stay on their option line.
+        if before.snapshot.validation != YamlValidation::Equivalent
+            && !matches!(after_node.kind, YamlAstKind::FlowSequence(_))
+        {
+            return Ok(false);
+        }
         return sequences_equivalent(before, before_sequence, after, after_sequence);
     }
     if let (BeforeYamlKind::Mapping(before_mapping), Some(after_mapping)) = (

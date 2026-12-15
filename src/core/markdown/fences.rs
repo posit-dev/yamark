@@ -333,8 +333,8 @@ pub(super) fn simple_quarto_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-// Check the shape before rendering. In particular, knitr and YAML 1.2
-// disagree about implicit pairs inside flow sequences.
+// A key and its value must already share one line. Moving a value up can
+// change Quarto's YAML detection or a Markdown heading at the end of the prefix.
 pub(crate) fn simple_quarto_options(source: &SourceBuffer, document: &Document) -> bool {
     let Some(ast) = document.yaml.as_ref() else {
         return false;
@@ -365,17 +365,13 @@ pub(crate) fn simple_quarto_options(source: &SourceBuffer, document: &Document) 
     };
     mapping.pairs.iter().all(|pair| {
         !pair.explicit
+            && pair.source == pair.line
             && simple_quarto_name(source.slice(pair.key).trim())
             && pair.value.is_some_and(|id| match &ast.node(id).kind {
                 YamlAstKind::FlowSequence(list) => {
                     list.tag.is_none()
                         && list.anchor.is_none()
                         && list.entries.iter().copied().all(scalar)
-                }
-                YamlAstKind::Sequence(list) => {
-                    list.tag.is_none()
-                        && list.anchor.is_none()
-                        && list.items.iter().all(|item| item.value.is_some_and(scalar))
                 }
                 _ => scalar(id),
             })
@@ -439,6 +435,15 @@ pub(super) fn format_quarto_options(
     )
     .ok()?;
     if !formatted.changed {
+        return None;
+    }
+    // Only knitr prose may gain lines. Keep the authored line boundaries
+    // (including mixed line endings) in other chunks.
+    if !chunk.knitr
+        && !text_lines(input)
+            .map(|line| line.newline)
+            .eq(text_lines(&formatted.output).map(|line| line.newline))
+    {
         return None;
     }
     let mut output = String::new();
