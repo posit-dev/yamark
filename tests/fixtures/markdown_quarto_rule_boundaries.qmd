@@ -49,3 +49,39 @@ left right
 ***
 :::
 ```
+
+```{md, echo=FALSE, warning=FALSE, eval=FALSE}
+---
+title: Demo
+
+author: Jane
+date: today
+
+---
+```
+
+```{md, echo=FALSE, warning=FALSE, eval=FALSE}
+<pre>
+---
+#    Keep this alignment
+</pre>
+```
+
+```{md, echo=FALSE, warning=FALSE, eval=FALSE}
+::: {.note}
+---
+title: Demo
+
+author: Jane
+date: today
+
+---
+:::
+```
+
+```{md, echo=FALSE, warning=FALSE, eval=FALSE}
+***
+- First
+
+  Second.
+```

@@ -1,5 +1,5 @@
 -- args
-format --check --verify --wrap none tests/fixtures/markdown_quarto_rule_boundaries.qmd
+format --check --verify --wrap 32 tests/fixtures/markdown_quarto_rule_boundaries.qmd
 -- stdin
 -- stdout
 -- stderr

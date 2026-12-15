@@ -757,28 +757,27 @@ fn parse_markdown_blocks(
                         mode,
                     )?)),
                     Some("markdown" | "md") => {
-                        // Promoted options are emitted with the opener on the
-                        // first pass and appear in the body on later passes.
-                        let promoted = normalized_opening.as_deref().is_some_and(|opening| {
-                            crate::core::lines::text_lines(opening).nth(1).is_some()
-                        });
-                        // Moving options before a document's front matter would
-                        // make it ordinary Markdown on subsequent passes.
-                        let first_after_options =
-                            if promoted && front_matter_opening(source.line_text(i + 1)) {
-                                normalized_opening = None;
-                                None
-                            } else {
-                                options_end.filter(|&line| line > i + 1 || promoted)
-                            };
-                        Some(doc.push_nested(parse_markdown_blocks(
+                        let authored = options_end.filter(|&line| line > i + 1);
+                        let mut body = parse_markdown_blocks(
                             source,
                             content,
                             nested_options,
                             &nested_config,
                             mode,
-                            first_after_options,
-                        )?))
+                            authored,
+                        )?;
+                        if authored.is_none()
+                            && normalized_opening.as_deref().is_some_and(|opening| {
+                                crate::core::lines::text_lines(opening).nth(1).is_some()
+                            })
+                            && !prepare_markdown_option_promotion(
+                                &mut body,
+                                source.line_text(i + 1),
+                            )
+                        {
+                            normalized_opening = None;
+                        }
+                        Some(doc.push_nested(body))
                     }
                     _ => None,
                 }
@@ -832,6 +831,31 @@ fn parse_markdown_blocks(
     Ok(doc)
 }
 
+// Decide from the actual opening blocks. New options must leave a container
+// with its original parser on the next pass. A list or indented code block
+// can follow options directly, but a preceding rule can put the list marker
+// inside the options paragraph.
+fn prepare_markdown_option_promotion(body: &mut Document, first_line: &str) -> bool {
+    for (index, node) in body.nodes.iter_mut().enumerate() {
+        match node.kind {
+            NodeKind::Markdown(MarkdownNodeKind::Blank | MarkdownNodeKind::Paragraph) => {
+                return true;
+            }
+            NodeKind::Markdown(MarkdownNodeKind::List) => return index == 0,
+            NodeKind::Markdown(MarkdownNodeKind::Raw) => {
+                return index == 0 && markdown_indented_code_at(first_line);
+            }
+            NodeKind::Markdown(MarkdownNodeKind::ThematicBreak) => {
+                // Normalizing a leading rule to --- can make it a YAML
+                // delimiter or Setext underline even if options stay inline.
+                node.emit = EmitPlan::Preserve;
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
 fn parse_paragraph(
     source: &SourceBuffer,
     doc: &mut Document,
@@ -865,18 +889,16 @@ fn parse_paragraph(
     let mut start = lines.start;
     if let Some(first) = first_after_options {
         start = if has_marker { end } else { first };
-        if start > lines.start {
-            let state = engine.state_for_node(doc, false);
-            doc.push_node(Node {
-                kind: NodeKind::Markdown(MarkdownNodeKind::Raw),
-                span: Span::new(
-                    source.lines[lines.start].full.start(),
-                    source.lines[start - 1].full.end(),
-                ),
-                state,
-                emit: EmitPlan::Preserve,
-            });
-        }
+        let state = engine.state_for_node(doc, false);
+        doc.push_node(Node {
+            kind: NodeKind::Markdown(MarkdownNodeKind::Raw),
+            span: Span::new(
+                source.lines[lines.start].full.start(),
+                source.lines[start - 1].full.end(),
+            ),
+            state,
+            emit: EmitPlan::Preserve,
+        });
     }
     if start < end {
         let span = Span::new(
