@@ -122,11 +122,11 @@ pub(super) struct YamlEmitContext<'a> {
     pub(super) ast: &'a YamlDocumentAst,
     pub(super) options: FormatOptions,
     pub(super) plugins: &'a PluginRegistry,
-    compact_prefix: Option<CompactSequencePrefix>,
+    compact_prefix: Option<CompactPrefix>,
 }
 
 #[derive(Clone, Copy)]
-struct CompactSequencePrefix {
+struct CompactPrefix {
     line: SourceSpan,
     output_start: usize,
 }
@@ -134,6 +134,17 @@ struct CompactSequencePrefix {
 impl YamlEmitContext<'_> {
     pub(super) fn with_options(self, options: FormatOptions) -> Self {
         Self { options, ..self }
+    }
+
+    fn with_compact_prefix(self, line: SourceSpan, output_start: usize) -> Self {
+        Self {
+            compact_prefix: Some(
+                self.compact_prefix
+                    .filter(|prefix| prefix.line == line)
+                    .unwrap_or(CompactPrefix { line, output_start }),
+            ),
+            ..self
+        }
     }
 
     fn emit_source(self, out: &mut String, span: impl Into<Span>) {
@@ -305,18 +316,7 @@ fn emit_yaml_node(
                 let context = if item.value_on_marker_line
                     && matches!(value_node.kind, YamlAstKind::Sequence(_))
                 {
-                    YamlEmitContext {
-                        compact_prefix: Some(
-                            context
-                                .compact_prefix
-                                .filter(|prefix| prefix.line == item.line)
-                                .unwrap_or(CompactSequencePrefix {
-                                    line: item.line,
-                                    output_start: out.len(),
-                                }),
-                        ),
-                        ..context
-                    }
+                    context.with_compact_prefix(item.line, out.len())
                 } else {
                     context
                 };
@@ -555,7 +555,7 @@ fn emit_yaml_inline_sequence_mapping(
     mapping_indent: usize,
     options: FormatOptions,
     plugins: &PluginRegistry,
-    compact_prefix: Option<CompactSequencePrefix>,
+    compact_prefix: Option<CompactPrefix>,
     stats: &mut YamlEmissionStats,
 ) -> Result<()> {
     let Some((first, rest)) = mapping.pairs.split_first() else {
@@ -732,7 +732,7 @@ fn emit_yaml_mapping_pair(
     scalar_body_indent: usize,
     options: FormatOptions,
     plugins: &PluginRegistry,
-    compact_prefix: Option<CompactSequencePrefix>,
+    compact_prefix: Option<CompactPrefix>,
     stats: &mut YamlEmissionStats,
 ) -> Result<()> {
     let context = YamlEmitContext {
@@ -883,7 +883,7 @@ fn emit_yaml_explicit_mapping_pair(
     scalar_body_indent: usize,
     options: FormatOptions,
     plugins: &PluginRegistry,
-    compact_prefix: Option<CompactSequencePrefix>,
+    compact_prefix: Option<CompactPrefix>,
     stats: &mut YamlEmissionStats,
 ) -> Result<()> {
     let context = YamlEmitContext {
@@ -980,6 +980,8 @@ fn emit_yaml_explicit_mapping_pair(
         out.push_str(key_newline);
     }
 
+    // A compact child can retain the whole value line, including the colon.
+    let context = context.with_compact_prefix(pair.line, out.len());
     emit_yaml_line_prefix(out, value_prefix);
     out.push(':');
 
