@@ -1,0 +1,9 @@
+-- args
+format --stdin-file-path input.yaml --verify --line-width 17 --indent-width 1
+-- stdin
+- options: [title: legend, height: 400]
+-- stdout
+- options: [title: legend, height: 400]
+-- stderr
+-- status
+0

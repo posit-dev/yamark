@@ -10,10 +10,9 @@ use super::block_scalar::{
     resolve_inline_markdown_plan, yaml_scalar_keeps_parent_header, yaml_tag_is_markdown,
 };
 use super::flow_emit::{
-    flow_trailing_comment, mapping_pair_child_indent, planned_yaml_inline_width_or_source,
-    render_yaml_inline_node_width, scalar_has_properties, yaml_flow_collection_block_renderable,
-    yaml_flow_collection_has_multiline_intent, yaml_flow_collection_should_expand,
-    yaml_node_has_properties, yaml_node_should_preserve,
+    flow_trailing_comment, mapping_pair_child_indent, render_yaml_inline_node_width,
+    scalar_has_properties, yaml_flow_collection_block_renderable,
+    yaml_flow_collection_has_multiline_intent, yaml_node_has_properties, yaml_node_should_preserve,
     yaml_node_should_preserve_uncached_with_template_possible, yaml_node_source_indent,
 };
 use super::table::{
@@ -68,6 +67,13 @@ impl YamlPlanRefresh {
             Self::Layout
         }
     }
+}
+
+#[derive(Clone, Copy)]
+enum BlockPosition {
+    Source,
+    Nested(usize),
+    AfterDash(usize),
 }
 
 pub(super) struct YamlPlanner<'a> {
@@ -191,7 +197,7 @@ impl<'a> YamlPlanner<'a> {
         let root_count = self.ast.roots.len();
         for index in 0..root_count {
             if let Some(root) = self.ast.roots[index].node {
-                self.plan_yaml_contextual_subtree(root, None);
+                self.plan_yaml_contextual_subtree(root, BlockPosition::Source);
             }
         }
     }
@@ -292,9 +298,14 @@ impl<'a> YamlPlanner<'a> {
         }
     }
 
-    fn plan_yaml_contextual_subtree(&mut self, id: YamlNodeId, forced_indent: Option<usize>) {
+    fn plan_yaml_contextual_subtree(&mut self, id: YamlNodeId, position: BlockPosition) {
         let node = self.ast.node(id);
-        let forced_indent = forced_indent.filter(|_| !node.requires_source_indent);
+        let forced_indent = match position {
+            BlockPosition::Source => None,
+            BlockPosition::Nested(indent) => Some(indent),
+            BlockPosition::AfterDash(indent) => Some(indent + 2),
+        }
+        .filter(|_| !node.requires_source_indent);
         let options = self.doc.state(node.state).yaml_options(self.options);
         match &node.kind {
             YamlAstKind::Mapping(mapping) => {
@@ -318,13 +329,21 @@ impl<'a> YamlPlanner<'a> {
                         self.set_yaml_emit_plan(value, plan);
                     }
                     if let Some(value) = value {
-                        let child_forced_indent = self.yaml_mapping_child_forced_indent(
+                        let child = self.ast.node(value);
+                        // In "- key:" the emitter aligns a block sequence's
+                        // dashes with the key.
+                        let child_indent = if matches!(position, BlockPosition::AfterDash(_))
+                            && matches!(child.kind, YamlAstKind::Sequence(_))
+                        {
+                            indent
+                        } else {
+                            mapping_pair_child_indent(child, indent + options.indent_width)
+                        };
+                        self.plan_yaml_block_child(
                             value,
                             trailing_comment,
-                            indent,
-                            options,
+                            BlockPosition::Nested(child_indent),
                         );
-                        self.plan_yaml_contextual_subtree(value, child_forced_indent);
                     }
                 }
             }
@@ -349,13 +368,14 @@ impl<'a> YamlPlanner<'a> {
                         self.set_yaml_emit_plan(value, plan);
                     }
                     if let Some(value) = value {
-                        let child_forced_indent = self.yaml_sequence_child_forced_indent(
-                            value,
-                            trailing_comment,
-                            indent,
-                            options,
-                        );
-                        self.plan_yaml_contextual_subtree(value, child_forced_indent);
+                        let position = if value_on_marker_line
+                            && matches!(self.ast.node(value).kind, YamlAstKind::Mapping(_))
+                        {
+                            BlockPosition::AfterDash(indent)
+                        } else {
+                            BlockPosition::Nested(indent + options.indent_width)
+                        };
+                        self.plan_yaml_block_child(value, trailing_comment, position);
                     }
                 }
             }
@@ -400,40 +420,20 @@ impl<'a> YamlPlanner<'a> {
                 ))
             }
             YamlAstKind::FlowSequence(_) | YamlAstKind::FlowMapping(_) => {
-                let rendered_width =
-                    planned_yaml_inline_width_or_source(self.source, self.doc, self.ast, value);
                 let key = self.source.slice(key).trim_ascii();
-                let inline_width = mapping_indent + key.chars().count() + 2 + rendered_width;
-                if yaml_flow_collection_should_expand(
-                    self.source,
-                    value_node,
-                    inline_width,
-                    options,
-                ) {
-                    if trailing_comment.is_none()
-                        && yaml_flow_collection_block_renderable(
-                            self.source,
-                            self.doc,
-                            self.ast,
-                            value,
-                            mapping_pair_child_indent(
-                                value_node,
-                                mapping_indent + options.indent_width,
-                            ),
-                            options,
-                        )
-                        .is_some()
-                    {
-                        return Some((
-                            value,
-                            YamlEmitPlan::rendered_shape(YamlRenderedKind::BlockFlowCollection),
-                        ));
-                    }
-                    if yaml_flow_collection_has_multiline_intent(self.source, value_node, options) {
-                        return Some((value, YamlEmitPlan::PreserveSource));
-                    }
-                }
-                None
+                let inline_column = mapping_indent + key.chars().count() + 2;
+                let block_indent =
+                    mapping_pair_child_indent(value_node, mapping_indent + options.indent_width);
+                Some((
+                    value,
+                    self.yaml_flow_collection_plan(
+                        value,
+                        inline_column,
+                        block_indent,
+                        trailing_comment,
+                        options,
+                    ),
+                ))
             }
             YamlAstKind::Mapping(_) | YamlAstKind::Sequence(_) => {
                 if yaml_block_collection_has_flow_collapse_hint(value_node) {
@@ -515,38 +515,16 @@ impl<'a> YamlPlanner<'a> {
                     ),
                 ))
             }
-            YamlAstKind::FlowSequence(_) | YamlAstKind::FlowMapping(_) => {
-                let rendered_width =
-                    planned_yaml_inline_width_or_source(self.source, self.doc, self.ast, value);
-                let inline_width = sequence_indent + 2 + rendered_width;
-                if yaml_flow_collection_should_expand(
-                    self.source,
-                    value_node,
-                    inline_width,
+            YamlAstKind::FlowSequence(_) | YamlAstKind::FlowMapping(_) => Some((
+                value,
+                self.yaml_flow_collection_plan(
+                    value,
+                    sequence_indent + 2,
+                    sequence_indent + options.indent_width,
+                    trailing_comment,
                     options,
-                ) {
-                    if trailing_comment.is_none()
-                        && yaml_flow_collection_block_renderable(
-                            self.source,
-                            self.doc,
-                            self.ast,
-                            value,
-                            sequence_indent + options.indent_width,
-                            options,
-                        )
-                        .is_some()
-                    {
-                        return Some((
-                            value,
-                            YamlEmitPlan::rendered_shape(YamlRenderedKind::BlockFlowCollection),
-                        ));
-                    }
-                    if yaml_flow_collection_has_multiline_intent(self.source, value_node, options) {
-                        return Some((value, YamlEmitPlan::PreserveSource));
-                    }
-                }
-                None
-            }
+                ),
+            )),
             YamlAstKind::Mapping(_) | YamlAstKind::Sequence(_) => {
                 if yaml_block_collection_has_flow_collapse_hint(value_node) {
                     let available_width = options.line_width.saturating_sub(sequence_indent + 2);
@@ -603,53 +581,34 @@ impl<'a> YamlPlanner<'a> {
         }
     }
 
-    fn yaml_mapping_child_forced_indent(
-        &self,
+    fn plan_yaml_block_child(
+        &mut self,
         value: YamlNodeId,
         trailing_comment: Option<SourceSpan>,
-        mapping_indent: usize,
-        options: FormatOptions,
-    ) -> Option<usize> {
-        let value_node = self.ast.node(value);
-        if trailing_comment.is_some()
-            || matches!(
-                value_node.emit,
-                YamlEmitPlan::Rendered(YamlRenderedKind::CompactCollection)
-            )
-        {
-            return None;
-        }
-        matches!(
-            value_node.kind,
+        position: BlockPosition,
+    ) {
+        let child = self.ast.node(value);
+        if !matches!(
+            child.kind,
             YamlAstKind::Mapping(_) | YamlAstKind::Sequence(_)
-        )
-        .then_some(mapping_pair_child_indent(
-            value_node,
-            mapping_indent + options.indent_width,
-        ))
-    }
-
-    fn yaml_sequence_child_forced_indent(
-        &self,
-        value: YamlNodeId,
-        trailing_comment: Option<SourceSpan>,
-        sequence_indent: usize,
-        options: FormatOptions,
-    ) -> Option<usize> {
-        let value_node = self.ast.node(value);
-        if trailing_comment.is_some()
-            || matches!(
-                value_node.emit,
-                YamlEmitPlan::Rendered(YamlRenderedKind::CompactCollection)
-            )
-        {
-            return None;
+        ) {
+            return;
         }
-        matches!(
-            value_node.kind,
-            YamlAstKind::Mapping(_) | YamlAstKind::Sequence(_)
-        )
-        .then_some(sequence_indent + options.indent_width)
+        // A trailing comment keeps the child on the next line, at the
+        // parent's chosen indent, even when it has a compact plan.
+        let compact = trailing_comment.is_none()
+            && matches!(
+                child.emit,
+                YamlEmitPlan::Rendered(YamlRenderedKind::CompactCollection)
+            );
+        self.plan_yaml_contextual_subtree(
+            value,
+            if compact {
+                BlockPosition::Source
+            } else {
+                position
+            },
+        );
     }
 
     fn yaml_emit_plan_for(&self, id: YamlNodeId) -> YamlEmitPlan {
@@ -721,42 +680,58 @@ impl<'a> YamlPlanner<'a> {
                 YamlEmitPlan::None
             }
             YamlAstKind::FlowSequence(_) | YamlAstKind::FlowMapping(_) => {
-                if state.table_compact.is_some() {
-                    return YamlEmitPlan::PreserveSource;
-                }
-                let multiline_intent =
-                    yaml_flow_collection_has_multiline_intent(self.source, node, options);
-                let Some(output_width) =
-                    render_yaml_inline_node_width(self.source, self.doc, self.ast, id)
-                else {
-                    return if multiline_intent {
-                        YamlEmitPlan::PreserveSource
-                    } else {
-                        YamlEmitPlan::None
-                    };
-                };
-                let inline_width = yaml_node_source_indent(self.source, node) + output_width;
-                if yaml_flow_collection_should_expand(self.source, node, inline_width, options) {
-                    if flow_trailing_comment(&node.kind).is_none()
-                        && yaml_flow_collection_block_renderable(
-                            self.source,
-                            self.doc,
-                            self.ast,
-                            id,
-                            yaml_node_source_indent(self.source, node),
-                            options,
-                        )
-                        .is_some()
-                    {
-                        return YamlEmitPlan::rendered_shape(YamlRenderedKind::BlockFlowCollection);
-                    }
-                    if multiline_intent {
-                        return YamlEmitPlan::PreserveSource;
-                    }
-                }
-                YamlEmitPlan::rendered_shape(YamlRenderedKind::FlowCollection)
+                let indent = yaml_node_source_indent(self.source, node);
+                self.yaml_flow_collection_plan(
+                    id,
+                    indent,
+                    indent,
+                    flow_trailing_comment(&node.kind),
+                    options,
+                )
             }
             _ => YamlEmitPlan::None,
+        }
+    }
+
+    // The source indentation gives only a provisional plan. A parent can move
+    // the collection far enough right that its children cannot expand there.
+    fn yaml_flow_collection_plan(
+        &self,
+        id: YamlNodeId,
+        inline_column: usize,
+        block_indent: usize,
+        trailing_comment: Option<SourceSpan>,
+        options: FormatOptions,
+    ) -> YamlEmitPlan {
+        let node = self.ast.node(id);
+        let state = self.doc.state(node.state);
+        if state.table_compact.is_some() || yaml_node_should_preserve(self.source, self.doc, node) {
+            return YamlEmitPlan::PreserveSource;
+        }
+        let options = state.yaml_options(options);
+        let multiline = yaml_flow_collection_has_multiline_intent(self.source, node, options);
+        let width = render_yaml_inline_node_width(self.source, self.doc, self.ast, id);
+        if let Some(width) = width
+            && (multiline || inline_column + width > options.line_width)
+            && trailing_comment.is_none()
+            && yaml_flow_collection_block_renderable(
+                self.source,
+                self.doc,
+                self.ast,
+                id,
+                block_indent,
+                options,
+            )
+            .is_some()
+        {
+            return YamlEmitPlan::rendered_shape(YamlRenderedKind::BlockFlowCollection);
+        }
+        if multiline {
+            YamlEmitPlan::PreserveSource
+        } else if width.is_some() {
+            YamlEmitPlan::rendered_shape(YamlRenderedKind::FlowCollection)
+        } else {
+            YamlEmitPlan::None
         }
     }
 

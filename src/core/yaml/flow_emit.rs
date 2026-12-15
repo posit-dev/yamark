@@ -60,31 +60,6 @@ pub(super) fn emit_yaml_flow_collection(
     out.push_str(line_ending_for_span(source, node.span));
 }
 
-pub(super) fn planned_yaml_inline_width_or_source(
-    source: &SourceBuffer,
-    document: &Document,
-    ast: &YamlDocumentAst,
-    id: YamlNodeId,
-) -> usize {
-    let node = ast.node(id);
-    if matches!(
-        node.emit,
-        YamlEmitPlan::Rendered(YamlRenderedKind::FlowCollection)
-    ) && let Some(width) = render_yaml_inline_node_width(source, document, ast, id)
-    {
-        return width;
-    }
-    match &node.kind {
-        YamlAstKind::FlowSequence(sequence) => {
-            source.slice(sequence.value).trim_ascii().chars().count()
-        }
-        YamlAstKind::FlowMapping(mapping) => {
-            source.slice(mapping.value).trim_ascii().chars().count()
-        }
-        _ => source.slice(node.span).trim_ascii().chars().count(),
-    }
-}
-
 fn emit_yaml_inline_node_into(
     out: &mut String,
     source: &SourceBuffer,
@@ -790,16 +765,6 @@ fn yaml_node_is_flow_collection(node: &YamlAstNode) -> bool {
         node.kind,
         YamlAstKind::FlowSequence(_) | YamlAstKind::FlowMapping(_)
     )
-}
-
-pub(super) fn yaml_flow_collection_should_expand(
-    source: &SourceBuffer,
-    node: &YamlAstNode,
-    inline_width: usize,
-    options: FormatOptions,
-) -> bool {
-    inline_width > options.line_width
-        || yaml_flow_collection_has_multiline_intent(source, node, options)
 }
 
 pub(super) fn yaml_flow_collection_has_multiline_intent(

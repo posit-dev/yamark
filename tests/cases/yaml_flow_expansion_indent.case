@@ -1,0 +1,31 @@
+-- args
+format --stdin-file-path input.yaml --verify --line-width 15
+-- stdin
+options: [title: legend,height: 400]
+short: [title: zoom,height: 400]
+outer: # chart
+ options: [title: key, x: 1]
+---
+- [title: legend,height: 400]
+- # chart
+ - [title: key, x: 1]
+- options:
+  - [title: ab, size: 100]
+-- stdout
+options: [title: legend, height: 400]
+short:
+  - title: zoom
+  - height: 400
+outer: # chart
+  options: [title: key, x: 1]
+---
+- [title: legend, height: 400]
+- # chart
+  - [title: key, x: 1]
+- options:
+  -
+    - title: ab
+    - size: 100
+-- stderr
+-- status
+0
