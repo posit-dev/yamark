@@ -712,6 +712,10 @@ fn parse_markdown_blocks(
                 || supported_opaque_language
                 || raw_format
                 || code_cell_without_language;
+            if local_skip && matches!(language.as_deref(), Some("markdown" | "md")) {
+                // Keep the fence plan so enclosing fragments retain verbatim spans.
+                engine.apply_directive(&mut doc, Directive::Skip);
+            }
             let state = engine.state_for_node(&mut doc, true);
             let state_value = doc.state(state).clone();
             let nested_options = state_value.markdown_options(options);
@@ -761,9 +765,7 @@ fn parse_markdown_blocks(
             } else {
                 content
             };
-            let emit = if local_skip && matches!(language.as_deref(), Some("markdown" | "md")) {
-                EmitPlan::Preserve
-            } else if nested.is_none() && !local_skip && language_has_formatter {
+            let emit = if nested.is_none() && !local_skip && language_has_formatter {
                 EmitPlan::ExternalPlugin {
                     name: language.unwrap().into_boxed_str(),
                     body: formatter_body,

@@ -24,6 +24,14 @@ First sentence. Second sentence.
 #| fmt: skip
 Keep   this.  
 ```
+
+> <!-- fmt: skip -->
+> first  
+> second
+>
+> ```md
+> #| fmt: skip
+> ```
 -- stdout
 ```{markdown}
 #| echo: false
@@ -52,6 +60,14 @@ Second sentence.
 #| fmt: skip
 Keep   this.  
 ```
+
+> <!-- fmt: skip -->
+> first  
+> second
+>
+> ```md
+> #| fmt: skip
+> ```
 -- stderr
 -- status
 0
