@@ -15,8 +15,10 @@ Text: "hello"
 
 ```{md}
 #| label: adjacent
+::: {.note}
+----
 ***
-***
+:::
 ```
 
 ```{md}
@@ -42,8 +44,10 @@ Text: "hello"
 
 ```{md}
 #| label: adjacent
+::: {.note}
 ***
 ***
+:::
 ```
 
 ```{md}

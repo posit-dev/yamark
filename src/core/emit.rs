@@ -357,7 +357,7 @@ fn emit_document_inner(
                     plugins,
                     EmitContext {
                         blank_between_adjacent_divs: true,
-                        ..EmitContext::default()
+                        ..context
                     },
                     false,
                 )?;
