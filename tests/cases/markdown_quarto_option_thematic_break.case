@@ -12,6 +12,21 @@ Text: "hello"
 
 ---
 ```
+
+```{md}
+#| label: adjacent
+***
+***
+```
+
+```{md}
+#| label: keep
+----
+
+<!-- fmt: skip file -->
+
+---
+```
 -- stdout
 ---
 title: Example
@@ -21,6 +36,21 @@ title: Example
 ***
 
 Text: "hello"
+
+---
+```
+
+```{md}
+#| label: adjacent
+***
+***
+```
+
+```{md}
+#| label: keep
+----
+
+<!-- fmt: skip file -->
 
 ---
 ```

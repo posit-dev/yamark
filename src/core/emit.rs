@@ -50,9 +50,7 @@ pub(crate) fn emit_planned_document(
         document,
         options,
         plugins,
-        EmitContext {
-            blank_between_adjacent_divs: false,
-        },
+        EmitContext::default(),
         normalize_markdown_output,
     )
     .map(|output| output.text)
@@ -98,16 +96,15 @@ pub(crate) fn emit_fragment(source: &SourceBuffer, tree: &PreparedTree) -> Resul
         tree.document(),
         tree.options(),
         &PluginRegistry::default(),
-        EmitContext {
-            blank_between_adjacent_divs: false,
-        },
+        EmitContext::default(),
         false,
     )
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 struct EmitContext {
     blank_between_adjacent_divs: bool,
+    in_code_fence: bool,
 }
 
 fn emit_document_inner(
@@ -225,6 +222,7 @@ fn emit_document_inner(
         match &node.emit {
             EmitPlan::Copy | EmitPlan::Preserve => out.push_str(source.slice(node.span)),
             EmitPlan::MarkdownThematicBreak => {
+                let mut marker = state.markdown_options(options).markdown_horizontal_rule;
                 if index > 0 {
                     let previous = &document.nodes[index - 1];
                     if previous.span.end == node.span.start
@@ -238,13 +236,19 @@ fn emit_document_inner(
                         // A normalized --- must not become the preceding
                         // heading's setext underline in Pandoc.
                         out.push_str(line_ending_for_span(source, previous.span));
+                    } else if context.in_code_fence
+                        && matches!(previous.emit, EmitPlan::MarkdownThematicBreak)
+                    {
+                        // An adjacent --- would turn the previous rule into a heading.
+                        marker = "***";
                     }
+                } else if context.in_code_fence {
+                    // The body after Quarto options starts a new document.
+                    // Reserve a leading --- for actual YAML front matter.
+                    marker = "***";
                 }
-                out.push_str(&crate::core::markdown::render_markdown_thematic_break(
-                    source,
-                    node.span,
-                    state.markdown_options(options),
-                ))
+                out.push_str(marker);
+                out.push_str(line_ending_for_span(source, node.span));
             }
             EmitPlan::MarkdownHeading { .. }
             | EmitPlan::MarkdownSetextHeading { .. }
@@ -319,13 +323,12 @@ fn emit_document_inner(
                         nested,
                         state.markdown_options(options),
                         plugins,
-                        context,
+                        EmitContext {
+                            in_code_fence: true,
+                            ..context
+                        },
                         false,
                     )?;
-                    crate::core::markdown::protect_fenced_thematic_break(
-                        nested,
-                        &mut nested_output.text,
-                    );
                     if !nested_output.text.is_empty()
                         && !nested_output.text.ends_with('\n')
                         && !nested_output.text.ends_with('\r')
@@ -354,6 +357,7 @@ fn emit_document_inner(
                     plugins,
                     EmitContext {
                         blank_between_adjacent_divs: true,
+                        ..EmitContext::default()
                     },
                     false,
                 )?;

@@ -31,7 +31,6 @@ use fences::{
     code_fence_raw_format, fence_body_after_options, find_code_fence_closing,
     normalized_code_fence_opening,
 };
-pub(crate) use frontmatter::protect_fenced_thematic_break;
 use frontmatter::{find_front_matter_closing, front_matter_markdown_delta, front_matter_opening};
 pub(crate) use list::{
     ListBlockKind, ListItem, ListStructure, leading_spaces as leading_list_spaces,
@@ -1171,16 +1170,6 @@ fn escape_setext_closing_hash(text: &mut String) {
         // consumed as an ATX closing sequence, even without a preceding space.
         text.insert(hash, '\\');
     }
-}
-
-pub(crate) fn render_markdown_thematic_break(
-    source: &SourceBuffer,
-    span: Span,
-    options: FormatOptions,
-) -> String {
-    let mut output = options.markdown_horizontal_rule.to_owned();
-    output.push_str(line_ending_for_span(source, span));
-    output
 }
 
 fn line_ending_for_span(source: &SourceBuffer, span: Span) -> &'static str {
