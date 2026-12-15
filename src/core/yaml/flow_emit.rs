@@ -1,7 +1,7 @@
 //! Flow collection layout, inline widths, properties, and preservation decisions.
 
 use super::block_scalar::{line_ending_or_default, yaml_scalar_is_markdown_target};
-use super::emit::IntoOptionalSpan;
+use super::emit::{IntoOptionalSpan, YamlEmitContext};
 use super::scalar::{
     emit_yaml_scalar_inline_into, following_comment_indent, render_folded_prose_scalar_with_layout,
     render_quoted_literal_scalar_with_layout, render_yaml_scalar_inline_width,
@@ -58,6 +58,31 @@ pub(super) fn emit_yaml_flow_collection(
     }
     emit_inline_comment(out, source, flow_trailing_comment(&node.kind));
     out.push_str(line_ending_for_span(source, node.span));
+}
+
+pub(super) fn planned_yaml_inline_width_or_source(
+    source: &SourceBuffer,
+    document: &Document,
+    ast: &YamlDocumentAst,
+    id: YamlNodeId,
+) -> usize {
+    let node = ast.node(id);
+    if matches!(
+        node.emit,
+        YamlEmitPlan::Rendered(YamlRenderedKind::FlowCollection)
+    ) && let Some(width) = render_yaml_inline_node_width(source, document, ast, id)
+    {
+        return width;
+    }
+    match &node.kind {
+        YamlAstKind::FlowSequence(sequence) => {
+            source.slice(sequence.value).trim_ascii().chars().count()
+        }
+        YamlAstKind::FlowMapping(mapping) => {
+            source.slice(mapping.value).trim_ascii().chars().count()
+        }
+        _ => source.slice(node.span).trim_ascii().chars().count(),
+    }
 }
 
 fn emit_yaml_inline_node_into(
@@ -370,21 +395,13 @@ fn render_yaml_inline_node_width_with_context_uncached(
     }
 }
 
-// An expanded mapping starts after "- ". A sequence starts on the next line.
-pub(super) fn flow_sequence_item_offset(node: &YamlAstNode, options: FormatOptions) -> usize {
-    if matches!(node.kind, YamlAstKind::FlowMapping(_)) {
-        2
-    } else {
-        options.indent_width
-    }
-}
-
+#[allow(clippy::too_many_arguments)]
 pub(super) fn yaml_flow_collection_block_renderable(
     source: &SourceBuffer,
     document: &Document,
     ast: &YamlDocumentAst,
     id: YamlNodeId,
-    available_width: usize,
+    indent: usize,
     options: FormatOptions,
 ) -> Option<()> {
     let node = ast.node(id);
@@ -412,15 +429,20 @@ pub(super) fn yaml_flow_collection_block_renderable(
                 let value_width =
                     render_yaml_inline_node_width_for_flow(source, document, ast, *entry)?;
                 if yaml_node_is_flow_collection(ast.node(*entry))
-                    && 2 + value_width > available_width
+                    && indent + 2 + value_width > options.line_width
                 {
-                    let offset = flow_sequence_item_offset(ast.node(*entry), options);
+                    let child_indent =
+                        if matches!(ast.node(*entry).kind, YamlAstKind::FlowMapping(_)) {
+                            indent + 2
+                        } else {
+                            indent + options.indent_width
+                        };
                     yaml_flow_collection_block_renderable(
                         source,
                         document,
                         ast,
                         *entry,
-                        available_width.saturating_sub(offset),
+                        child_indent,
                         options,
                     )?;
                 }
@@ -448,14 +470,14 @@ pub(super) fn yaml_flow_collection_block_renderable(
                     let value_width =
                         render_yaml_inline_node_width_for_flow(source, document, ast, value_id)?;
                     if yaml_node_is_flow_collection(ast.node(value_id))
-                        && key_width + 2 + value_width > available_width
+                        && indent + key_width + 2 + value_width > options.line_width
                     {
                         yaml_flow_collection_block_renderable(
                             source,
                             document,
                             ast,
                             value_id,
-                            available_width.saturating_sub(options.indent_width),
+                            indent + options.indent_width,
                             options,
                         )?;
                     }
@@ -467,8 +489,50 @@ pub(super) fn yaml_flow_collection_block_renderable(
     Some(())
 }
 
+pub(super) fn emit_nested_yaml_flow_block(
+    out: &mut String,
+    context: YamlEmitContext<'_>,
+    id: YamlNodeId,
+    parent_line: SourceSpan,
+    indent: usize,
+    first_line_prefix: Option<&str>,
+) {
+    let YamlEmitContext {
+        source,
+        document,
+        ast,
+        options,
+        ..
+    } = context;
+    // A parent can move a planned expansion farther right. If a nested
+    // value would now need a block form it doesn't have, keep the brackets.
+    if yaml_flow_collection_block_renderable(source, document, ast, id, indent, options).is_none() {
+        out.push(' ');
+        emit_yaml_inline_node_into(out, source, document, ast, id)
+            .expect("planned block YAML collection has an inline representation");
+        out.push_str(line_ending_for_span(source, ast.node(id).span));
+        return;
+    }
+    let newline = line_ending_or_default(source, parent_line, options);
+    if first_line_prefix.is_none() {
+        out.push_str(newline);
+    }
+    emit_yaml_flow_collection_block_into(
+        out,
+        source,
+        document,
+        ast,
+        id,
+        indent,
+        newline,
+        options,
+        first_line_prefix,
+    )
+    .expect("planned block YAML collection should render during emission");
+}
+
 #[allow(clippy::too_many_arguments)]
-pub(super) fn emit_yaml_flow_collection_block_into(
+fn emit_yaml_flow_collection_block_into(
     out: &mut String,
     source: &SourceBuffer,
     document: &Document,
@@ -768,6 +832,16 @@ fn yaml_node_is_flow_collection(node: &YamlAstNode) -> bool {
         node.kind,
         YamlAstKind::FlowSequence(_) | YamlAstKind::FlowMapping(_)
     )
+}
+
+pub(super) fn yaml_flow_collection_should_expand(
+    source: &SourceBuffer,
+    node: &YamlAstNode,
+    inline_width: usize,
+    options: FormatOptions,
+) -> bool {
+    inline_width > options.line_width
+        || yaml_flow_collection_has_multiline_intent(source, node, options)
 }
 
 pub(super) fn yaml_flow_collection_has_multiline_intent(

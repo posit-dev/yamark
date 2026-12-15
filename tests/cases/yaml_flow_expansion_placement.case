@@ -2,11 +2,13 @@
 format --stdin-file-path input.yaml --line-width 16 --indent-width 4 --verify
 -- stdin
 p: # heading
- - {a: 1, b: 2}
+    - {a: 1, b: 2}
 outer: # chart
  options: [title: xy,
    x: 1]
  foo: bar
+data: {name: foobar,
+       items: []}
 a:
 
     [alpha, beta]
@@ -18,9 +20,11 @@ p: # heading
     - a: 1
       b: 2
 outer: # chart
- options: [title: xy,
-   x: 1]
- foo: bar
+    options: [title: xy, x: 1]
+    foo: bar
+data:
+    name: foobar
+    items: []
 a:
 
     [alpha, beta]

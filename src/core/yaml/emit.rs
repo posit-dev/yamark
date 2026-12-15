@@ -7,9 +7,8 @@ use super::block_scalar::{
     yaml_scalar_keeps_parent_header,
 };
 use super::flow_emit::{
-    emit_inline_comment, emit_spaces, emit_yaml_flow_collection,
-    emit_yaml_flow_collection_block_into, emit_yaml_node_properties, flow_sequence_item_offset,
-    mapping_pair_child_indent, yaml_output_is_at_line_start,
+    emit_inline_comment, emit_nested_yaml_flow_block, emit_spaces, emit_yaml_flow_collection,
+    emit_yaml_node_properties, mapping_pair_child_indent, yaml_output_is_at_line_start,
 };
 use super::scalar::{YamlScalarEmitPosition, emit_yaml_rendered_scalar_plan, emit_yaml_scalar};
 use super::simple::strip_newline;
@@ -518,26 +517,21 @@ fn emit_yaml_node(
                             value_node.emit,
                             YamlEmitPlan::Rendered(YamlRenderedKind::BlockFlowCollection)
                         ) {
-                            let newline = line_ending_or_default(source, item.line, options);
-                            let first_line_prefix =
+                            let (child_indent, prefix) =
                                 if matches!(value_node.kind, YamlAstKind::FlowMapping(_)) {
-                                    Some(" ")
+                                    // Align later keys with the first key after "- ".
+                                    (indent + 2, Some(" "))
                                 } else {
-                                    out.push_str(newline);
-                                    None
+                                    (indent + options.indent_width, None)
                                 };
-                            emit_yaml_flow_collection_block_into(
+                            emit_nested_yaml_flow_block(
                                 out,
-                                source,
-                                document,
-                                ast,
+                                context,
                                 value,
-                                indent + flow_sequence_item_offset(value_node, options),
-                                newline,
-                                options,
-                                first_line_prefix,
-                            )
-                            .expect("planned block YAML collection should render during emission");
+                                item.line,
+                                child_indent,
+                                prefix,
+                            );
                         } else {
                             out.push(' ');
                             emit_yaml_node(out, context, value, None, false, stats)?;
@@ -1092,20 +1086,14 @@ fn emit_yaml_mapping_value_after_colon(
                 value_node.emit,
                 YamlEmitPlan::Rendered(YamlRenderedKind::BlockFlowCollection)
             ) {
-                let newline = line_ending_or_default(source, pair.line, options);
-                out.push_str(newline);
-                emit_yaml_flow_collection_block_into(
+                emit_nested_yaml_flow_block(
                     out,
-                    source,
-                    document,
-                    ast,
+                    context,
                     value,
+                    pair.line,
                     mapping_pair_child_indent(value_node, child_indent),
-                    newline,
-                    options,
                     None,
-                )
-                .expect("planned block YAML collection should render during emission");
+                );
             } else {
                 out.push(' ');
                 emit_yaml_node(out, context, value, None, false, stats)?;
