@@ -10,8 +10,8 @@ use super::block_scalar::{
     resolve_inline_markdown_plan, yaml_scalar_keeps_parent_header, yaml_tag_is_markdown,
 };
 use super::flow_emit::{
-    flow_trailing_comment, mapping_pair_child_indent, render_yaml_inline_node_width,
-    scalar_has_properties, yaml_flow_collection_block_renderable,
+    flow_sequence_item_offset, flow_trailing_comment, mapping_pair_child_indent,
+    render_yaml_inline_node_width, scalar_has_properties, yaml_flow_collection_block_renderable,
     yaml_flow_collection_has_multiline_intent, yaml_node_has_properties, yaml_node_should_preserve,
     yaml_node_should_preserve_uncached_with_template_possible, yaml_node_source_indent,
 };
@@ -520,7 +520,7 @@ impl<'a> YamlPlanner<'a> {
                 self.yaml_flow_collection_plan(
                     value,
                     sequence_indent + 2,
-                    sequence_indent + options.indent_width,
+                    sequence_indent + flow_sequence_item_offset(value_node, options),
                     trailing_comment,
                     options,
                 ),
@@ -710,6 +710,14 @@ impl<'a> YamlPlanner<'a> {
         }
         let options = state.yaml_options(options);
         let multiline = yaml_flow_collection_has_multiline_intent(self.source, node, options);
+        // A rejected multiline expansion preserves the complete entry. Decide
+        // that before indent propagation by requiring its nested collections
+        // to support block form without relying on spare inline space.
+        let available_width = if multiline {
+            0
+        } else {
+            options.line_width.saturating_sub(block_indent)
+        };
         let width = render_yaml_inline_node_width(self.source, self.doc, self.ast, id);
         if let Some(width) = width
             && (multiline || inline_column + width > options.line_width)
@@ -719,7 +727,7 @@ impl<'a> YamlPlanner<'a> {
                 self.doc,
                 self.ast,
                 id,
-                block_indent,
+                available_width,
                 options,
             )
             .is_some()

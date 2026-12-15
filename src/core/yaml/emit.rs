@@ -8,8 +8,8 @@ use super::block_scalar::{
 };
 use super::flow_emit::{
     emit_inline_comment, emit_spaces, emit_yaml_flow_collection,
-    emit_yaml_flow_collection_block_into, emit_yaml_node_properties, mapping_pair_child_indent,
-    yaml_output_is_at_line_start,
+    emit_yaml_flow_collection_block_into, emit_yaml_node_properties, flow_sequence_item_offset,
+    mapping_pair_child_indent, yaml_output_is_at_line_start,
 };
 use super::scalar::{YamlScalarEmitPosition, emit_yaml_rendered_scalar_plan, emit_yaml_scalar};
 use super::simple::strip_newline;
@@ -519,38 +519,25 @@ fn emit_yaml_node(
                             YamlEmitPlan::Rendered(YamlRenderedKind::BlockFlowCollection)
                         ) {
                             let newline = line_ending_or_default(source, item.line, options);
-                            if matches!(value_node.kind, YamlAstKind::FlowMapping(_)) {
-                                emit_yaml_flow_collection_block_into(
-                                    out,
-                                    source,
-                                    document,
-                                    ast,
-                                    value,
-                                    indent + options.indent_width,
-                                    newline,
-                                    options,
-                                    Some(" "),
-                                )
-                                .expect(
-                                    "planned block YAML collection should render during emission",
-                                );
-                            } else {
-                                out.push_str(newline);
-                                emit_yaml_flow_collection_block_into(
-                                    out,
-                                    source,
-                                    document,
-                                    ast,
-                                    value,
-                                    indent + options.indent_width,
-                                    newline,
-                                    options,
-                                    None,
-                                )
-                                .expect(
-                                    "planned block YAML collection should render during emission",
-                                );
-                            }
+                            let first_line_prefix =
+                                if matches!(value_node.kind, YamlAstKind::FlowMapping(_)) {
+                                    Some(" ")
+                                } else {
+                                    out.push_str(newline);
+                                    None
+                                };
+                            emit_yaml_flow_collection_block_into(
+                                out,
+                                source,
+                                document,
+                                ast,
+                                value,
+                                indent + flow_sequence_item_offset(value_node, options),
+                                newline,
+                                options,
+                                first_line_prefix,
+                            )
+                            .expect("planned block YAML collection should render during emission");
                         } else {
                             out.push(' ');
                             emit_yaml_node(out, context, value, None, false, stats)?;

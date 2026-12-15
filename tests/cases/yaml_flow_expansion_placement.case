@@ -1,0 +1,32 @@
+-- args
+format --stdin-file-path input.yaml --line-width 16 --indent-width 4 --verify
+-- stdin
+p: # heading
+ - {a: 1, b: 2}
+outer: # chart
+ options: [title: xy,
+   x: 1]
+ foo: bar
+a:
+
+    [alpha, beta]
+b:
+    # note
+    [alpha, beta]
+-- stdout
+p: # heading
+    - a: 1
+      b: 2
+outer: # chart
+ options: [title: xy,
+   x: 1]
+ foo: bar
+a:
+
+    [alpha, beta]
+b:
+    # note
+    [alpha, beta]
+-- stderr
+-- status
+0

@@ -370,13 +370,21 @@ fn render_yaml_inline_node_width_with_context_uncached(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+// An expanded mapping starts after "- ". A sequence starts on the next line.
+pub(super) fn flow_sequence_item_offset(node: &YamlAstNode, options: FormatOptions) -> usize {
+    if matches!(node.kind, YamlAstKind::FlowMapping(_)) {
+        2
+    } else {
+        options.indent_width
+    }
+}
+
 pub(super) fn yaml_flow_collection_block_renderable(
     source: &SourceBuffer,
     document: &Document,
     ast: &YamlDocumentAst,
     id: YamlNodeId,
-    indent: usize,
+    available_width: usize,
     options: FormatOptions,
 ) -> Option<()> {
     let node = ast.node(id);
@@ -404,20 +412,15 @@ pub(super) fn yaml_flow_collection_block_renderable(
                 let value_width =
                     render_yaml_inline_node_width_for_flow(source, document, ast, *entry)?;
                 if yaml_node_is_flow_collection(ast.node(*entry))
-                    && indent + 2 + value_width > options.line_width
+                    && 2 + value_width > available_width
                 {
-                    let child_indent =
-                        if matches!(ast.node(*entry).kind, YamlAstKind::FlowMapping(_)) {
-                            indent + 2
-                        } else {
-                            indent + options.indent_width
-                        };
+                    let offset = flow_sequence_item_offset(ast.node(*entry), options);
                     yaml_flow_collection_block_renderable(
                         source,
                         document,
                         ast,
                         *entry,
-                        child_indent,
+                        available_width.saturating_sub(offset),
                         options,
                     )?;
                 }
@@ -445,14 +448,14 @@ pub(super) fn yaml_flow_collection_block_renderable(
                     let value_width =
                         render_yaml_inline_node_width_for_flow(source, document, ast, value_id)?;
                     if yaml_node_is_flow_collection(ast.node(value_id))
-                        && indent + key_width + 2 + value_width > options.line_width
+                        && key_width + 2 + value_width > available_width
                     {
                         yaml_flow_collection_block_renderable(
                             source,
                             document,
                             ast,
                             value_id,
-                            indent + options.indent_width,
+                            available_width.saturating_sub(options.indent_width),
                             options,
                         )?;
                     }
