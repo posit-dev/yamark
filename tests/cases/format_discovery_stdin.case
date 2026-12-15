@@ -1,0 +1,9 @@
+-- args
+format --stdin-file-path _freeze/cached.md
+-- stdin
+#   Cached
+-- stdout
+#   Cached
+-- stderr
+-- status
+0

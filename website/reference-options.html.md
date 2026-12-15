@@ -33,6 +33,8 @@ give the exact syntax for each surface.
 `sentence:<n>` is a Yamark-specific extension. RStudio's visual writer does not
 recognize the combined value.
 
+Both sentence modes use [compact pipe tables](#table-widths) by default. If you make a cell wider, only its row changes in the Git diff.
+
 Pandoc's default abbreviations, such as `Dr.`, `fig.`, and `e.g.`, stay on the same line as the following word and do not end a sentence for wrapping. Matching is case-sensitive. A group that cannot fit the requested column may exceed it.
 
 An abbreviation followed by closing quotation marks or brackets, as in `(e.g.)` or `(lists, vectors, etc.) and`, does not end a sentence either. The word after the closing punctuation may move to the next line.
@@ -67,6 +69,10 @@ To correct every occurrence of a word in a document or region, use the [`fmt: ab
 their contents, with consistent padding. It can shrink excessive widths or
 expand cramped columns. Both modes preserve column alignment and multiline
 cell breaks.
+
+With `wrap=sentence` or `wrap=sentence:<n>`, `fit` puts one space on either side of each pipe-table cell. The separator row uses three dashes per column and keeps the colons that specify alignment.
+
+Pipe tables keep literal tabs inside inline code. Changing the padding before a tab can change how many spaces Pandoc displays.
 
 `preserve` retains the source widths while still formatting cell contents.
 For Pandoc tables, this keeps the borders and gaps that determine widths. For
@@ -175,9 +181,7 @@ These options apply after the front matter to the Markdown body, recursive
 regions.
 
 Yamark also reads `editor.markdown` for compatibility, but only when
-`editor_options.markdown` is absent. It does not merge the two tables. Git
-filter subcommands use their own wrapping options and do not read document
-options.
+`editor_options.markdown` is absent. It does not merge the two tables.
 
 ## Interaction rules
 
@@ -199,5 +203,3 @@ Other interactions:
   or file.
 - `editor_options.markdown` takes the place of the compatibility
   `editor.markdown` table when both are present; the tables are not merged.
-- Git filter clean and smudge commands use their own Markdown wrapping options.
-  They do not read document Markdown options.

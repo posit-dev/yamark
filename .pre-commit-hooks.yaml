@@ -1,0 +1,6 @@
+- id: yamark-format
+  name: yamark format
+  language: rust
+  entry: yamark format
+  args: [--]
+  files: (?i)\.(md|qmd|rmd|yaml|yml|py|r)$

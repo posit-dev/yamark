@@ -1,0 +1,30 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "[format]\nexclude = ['[-ac].md', '/docs[!0-9]*.md', 'sub/[[:digit:]].md']\n",
+    "-.md": "#   Dash\n",
+    "b.md": "#   B\n",
+    "docs-a.md": "#   Page\n",
+    "docs1.md": "#   Digit\n",
+    "docs/notes.md": "#   Nested\n",
+    "sub/0.md": "#   Zero\n"
+  }
+}
+-- args
+format -- -.md b.md docs-a.md docs1.md docs/notes.md sub/0.md
+-- stdin
+-- stdout
+6 files scanned, 3 formatted, 0 unchanged, 3 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "-.md": "#   Dash\n",
+  "b.md": "# B\n",
+  "docs-a.md": "#   Page\n",
+  "docs1.md": "# Digit\n",
+  "docs/notes.md": "# Nested\n",
+  "sub/0.md": "#   Zero\n"
+}
+-- status
+0

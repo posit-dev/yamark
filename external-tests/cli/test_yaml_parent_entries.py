@@ -34,7 +34,7 @@ def test_cli_retains_complete_scalar_entries(
     parent_comment = " # Lorem ipsum" if boundary in {"parent", "both"} else ""
     child_comment = "      # Dolor sit amet.\n" if boundary in {"child", "both"} else ""
     directive = "      # fmt: skip\n" if boundary == "skip" else ""
-    content = "{{ dolor }} sit amet." if boundary == "template" else "dolor sit amet."
+    content = "dolor {{ sit }} amet." if boundary == "template" else "dolor sit amet."
     preserved = (
         f"{header}{parent_comment}\n"
         f"{directive}{child_comment}      {quote}Lorem ipsum\n"

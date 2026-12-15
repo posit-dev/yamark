@@ -1,0 +1,9 @@
+-- args
+format --glob !/ --stdin-file-path post.md
+-- stdin
+#   Title
+-- stdout
+-- stderr
+error: --glob: error parsing glob '!/': expected a nonempty glob
+-- status
+2

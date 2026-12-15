@@ -121,32 +121,15 @@ fn excluded_stdin_passes_through_without_decoding() {
     .unwrap();
     let utf16 = [0xff, 0xfe, b'#', 0x00, b'\n', 0x00];
     let invalid_utf8 = [b'#', b' ', 0xff, b'\n'];
-    for args in [
-        &["format", "--stdin-file-path", "NEWS.md"][..],
-        &["git-filter", "clean", "--stdin-filename", "NEWS.md"],
-        &["git-filter", "smudge", "--stdin-filename", "NEWS.md"],
-    ] {
-        for input in [&utf16[..], &invalid_utf8] {
-            let mut child = ProcessCommand::new(assert_cmd::cargo::cargo_bin("yamark"))
-                .current_dir(dir.path())
-                .args(args)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
-            child.stdin.as_mut().unwrap().write_all(input).unwrap();
-            let output = child.wait_with_output().unwrap();
-            assert_eq!(
-                (
-                    output.status.code(),
-                    output.stdout.as_slice(),
-                    String::from_utf8(output.stderr).unwrap().as_str()
-                ),
-                (Some(0), input, ""),
-                "{args:?}"
-            );
-        }
+    for input in [&utf16[..], &invalid_utf8] {
+        yamark()
+            .current_dir(dir.path())
+            .args(["format", "--stdin-file-path", "NEWS.md"])
+            .write_stdin(input)
+            .assert()
+            .success()
+            .stdout(input.to_vec())
+            .stderr("");
     }
 }
 
@@ -449,31 +432,6 @@ fn diff_mode_handles_repeated_large_fallback_syncs_without_hanging() {
     assert!(stdout.contains("+items_0:\n+  - item_0\n+  - item_1\n"));
     assert!(stdout.contains("-items_399: [item_0,item_1,"));
     assert_eq!(fs::read_to_string(path).unwrap(), input);
-}
-
-#[test]
-fn git_filter_formats_only_markdown() {
-    let (status, stdout, stderr) = run_stdin(
-        &["git-filter", "clean", "--stdin-filename", "input.md"],
-        "One sentence. Two sentences.\n",
-    );
-    assert_eq!(status, 0, "{stderr}");
-    assert_eq!(stdout, "One sentence.\nTwo sentences.\n");
-
-    let (status, stdout, stderr) = run_stdin(
-        &["git-filter", "clean", "--stdin-filename", "table.md"],
-        "| a | long |\n|---|:---:|\n| 1 | two |\n",
-    );
-    assert_eq!(status, 0, "{stderr}");
-    assert_eq!(stdout, "| a | long |\n| --- | :---: |\n| 1 | two |\n");
-
-    let (status, stdout, stderr) = run_stdin(
-        &["git-filter", "clean", "--stdin-filename", "input.txt"],
-        "#   Title ##\n",
-    );
-    assert_eq!(status, 1);
-    assert_eq!(stdout, "");
-    assert!(stderr.contains("unsupported Git filter path"));
 }
 
 #[test]
