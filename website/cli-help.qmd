@@ -90,7 +90,7 @@ yamark format -g '*.{md,qmd}' -g '!template/' .
 yamark format --check --glob '!*.generated.md' docs/
 ```
 
-Globs use ripgrep syntax and are case-sensitive. A pattern without a slash matches names at any depth. Paths are relative to the working directory. For example, `!template/` skips every directory named `template`, while `!/template/` skips only the one in the working directory.
+Globs use the same case-sensitive ripgrep syntax as [`include` and `exclude`](reference-config.qmd#excluded-files). A pattern without a slash matches names at any depth. Command-line globs are relative to the working directory. For example, `!template/` skips every directory named `template`, while `!/template/` skips only the one in the working directory.
 
 Repeat `-g` to combine patterns. If any positive patterns are present, a file must match one. A leading `!` excludes matches. The last matching glob wins, but Yamark never descends into an excluded directory. To keep one file in a directory, filter its contents instead, as in `-g '*.md' -g '!template/*.md' -g 'template/README.md'`.
 

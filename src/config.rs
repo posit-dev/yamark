@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use ignore::overrides::{Override, OverrideBuilder};
 
 use crate::core::directives::TemplateDelimiter;
 use crate::core::document::{AbbreviationOverrides, MarkdownTableWidths, MarkdownWrap};
@@ -27,6 +27,16 @@ pub struct Config {
     pub config_dir: Option<PathBuf>,
 }
 
+/// Formatting settings from the `[format]` table.
+///
+/// ```
+/// use yamark::config::FormatConfig;
+///
+/// let format = FormatConfig {
+///     compact: Some(true),
+///     ..Default::default()
+/// };
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct FormatConfig {
     pub compact: Option<bool>,
@@ -34,9 +44,17 @@ pub struct FormatConfig {
     pub markdown_table_widths: Option<MarkdownTableWidths>,
     pub markdown_horizontal_rule: Option<&'static str>,
     pub abbreviations: AbbreviationOverrides,
-    include: Option<Arc<[Include]>>,
-    exclude: Option<Arc<Gitignore>>,
+    pub include: Option<IncludePatterns>,
+    pub exclude: Option<ExcludePatterns>,
 }
+
+/// Compiled `[format] include` globs, relative to the config directory.
+#[derive(Debug, Clone)]
+pub struct IncludePatterns(Arc<[Include]>);
+
+/// Compiled `[format] exclude` globs, relative to the config directory.
+#[derive(Debug, Clone)]
+pub struct ExcludePatterns(Arc<Override>);
 
 #[derive(Debug, Clone)]
 pub struct PathConfig {
@@ -388,15 +406,18 @@ fn apply_format_layer(value: &toml::Value, format: &mut FormatConfig) -> Result<
     }
     if let Some(value) = table.get("include") {
         let patterns = path_patterns(value, "include")?;
-        format.include = Some(
+        format.include = Some(IncludePatterns(
             patterns
                 .into_iter()
                 .map(Include::parse)
                 .collect::<Result<_>>()?,
-        );
+        ));
     }
     if let Some(value) = table.get("exclude") {
-        format.exclude = Some(Arc::new(parse_exclude(path_patterns(value, "exclude")?)?));
+        let patterns = path_patterns(value, "exclude")?;
+        let matcher = build_globs(Path::new(""), patterns)
+            .map_err(|err| YamarkError::new(format!("format.exclude: {err}")))?;
+        format.exclude = Some(ExcludePatterns(Arc::new(matcher)));
     }
     Ok(())
 }
@@ -413,18 +434,32 @@ fn path_patterns<'a>(value: &'a toml::Value, key: &str) -> Result<Vec<&'a str>> 
         .ok_or_else(|| YamarkError::new(format!("format.{key} must be an array of strings")))
 }
 
-fn parse_exclude(patterns: Vec<&str>) -> Result<Gitignore> {
-    // The empty root matches patterns against paths that are already relative
-    // to the config directory, which is unknown while parsing TOML text.
-    let mut builder = GitignoreBuilder::new("");
+// Match explicit globs with ripgrep's --glob parser. Project paths are
+// already relative to the config directory, so they use an empty root.
+pub(crate) fn build_globs<'a>(
+    root: &Path,
+    patterns: impl IntoIterator<Item = &'a str>,
+) -> std::result::Result<Override, ignore::Error> {
+    let mut builder = OverrideBuilder::new(root);
     for pattern in patterns {
-        builder
-            .add_line(None, pattern)
-            .map_err(|err| YamarkError::new(format!("format.exclude: {err}")))?;
+        // The parser discards comments and empty rules. Silently dropping a
+        // filter could leave an unintended file open to in-place writes.
+        let err = if pattern.starts_with('#') {
+            "escape the leading # as \\#"
+        } else if pattern.trim().is_empty()
+            || matches!(pattern.trim_end_matches(' '), "!" | "/" | "!/")
+        {
+            "expected a nonempty glob"
+        } else {
+            builder.add(pattern)?;
+            continue;
+        };
+        return Err(ignore::Error::Glob {
+            glob: Some(pattern.to_owned()),
+            err: err.into(),
+        });
     }
-    builder
-        .build()
-        .map_err(|err| YamarkError::new(format!("format.exclude: {err}")))
+    builder.build()
 }
 
 fn parse_abbreviations(value: &toml::Value) -> Result<AbbreviationOverrides> {

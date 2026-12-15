@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
 use ignore::WalkBuilder;
-use ignore::overrides::{Override, OverrideBuilder};
+use ignore::overrides::Override;
 
 use super::diff::simple_diff;
 use super::{
@@ -15,7 +15,8 @@ use super::{
     format_source_with_config, load_config_for_formatted_path,
 };
 use crate::config::{
-    Config, discover_format_config_path, should_descend, written_absolute_path, written_path_below,
+    Config, build_globs, discover_format_config_path, should_descend, written_absolute_path,
+    written_path_below,
 };
 use crate::core::document::{FileKind, FormatOptions};
 use crate::diagnostic::{Diagnostic, Result, YamarkError};
@@ -36,23 +37,8 @@ impl GlobFilter {
         if patterns.is_empty() {
             return Ok(Self::default());
         }
-        let mut builder = OverrideBuilder::new(std::env::current_dir().map_err(ignore::Error::Io)?);
-        for pattern in patterns {
-            // The ignore parser discards blank lines and comments. A discarded
-            // filter could turn a targeted write into a whole-project write.
-            if pattern.trim().is_empty() || pattern.starts_with('#') {
-                return Err(ignore::Error::Glob {
-                    glob: Some(pattern.clone()),
-                    err: if pattern.starts_with('#') {
-                        "escape the leading # as \\#".into()
-                    } else {
-                        "expected a nonempty glob".into()
-                    },
-                });
-            }
-            builder.add(pattern)?;
-        }
-        Ok(Self(builder.build()?))
+        let root = std::env::current_dir().map_err(ignore::Error::Io)?;
+        build_globs(&root, patterns.iter().map(String::as_str)).map(Self)
     }
 
     pub(crate) fn matches(&self, path: &Path) -> bool {

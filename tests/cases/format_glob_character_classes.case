@@ -1,0 +1,23 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "1.md": "#   Number\n",
+    "docs-a.md": "#   Page\n",
+    "docs/post.md": "#   Nested\n"
+  }
+}
+-- args
+format -g [[:digit:]].md -g /docs[!0-9]*.md 1.md docs-a.md docs/post.md
+-- stdin
+-- stdout
+3 files scanned, 2 formatted, 0 unchanged, 1 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "1.md": "# Number\n",
+  "docs-a.md": "# Page\n",
+  "docs/post.md": "#   Nested\n"
+}
+-- status
+0

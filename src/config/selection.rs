@@ -2,9 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use ignore::overrides::Override;
 
-use super::{Config, find_config_above, written_absolute_path};
+use super::{
+    Config, ExcludePatterns, IncludePatterns, build_globs, find_config_above, written_absolute_path,
+};
 use crate::diagnostic::{Result, YamarkError};
 
 // Case variants can name the same output or metadata on disk. Apply the
@@ -90,7 +92,7 @@ pub(crate) fn should_descend(dir: &Path, explicit: Option<&Config>) -> bool {
             &discovered
         }
     };
-    let Some(patterns) = &config.format.include else {
+    let Some(IncludePatterns(patterns)) = &config.format.include else {
         return false;
     };
     config
@@ -117,12 +119,12 @@ fn quarto_intermediate(path: &Path) -> bool {
 
 // The empty parent of a top-level file is the config root itself. A
 // directory pattern such as */ must match a directory below that root.
-fn matches_parent(patterns: &Gitignore, relative: &Path) -> bool {
+fn matches_parent(patterns: &Override, relative: &Path) -> bool {
     relative
         .ancestors()
         .skip(1)
         .filter(|dir| !dir.as_os_str().is_empty())
-        .any(|dir| patterns.matched(dir, true).is_ignore())
+        .any(|dir| patterns.matched(dir, true).is_whitelist())
 }
 
 /// A single pattern must both name the excluded directory and match the file.
@@ -131,7 +133,7 @@ fn matches_parent(patterns: &Gitignore, relative: &Path) -> bool {
 #[derive(Debug)]
 pub(super) struct Include {
     prefix: PathBuf,
-    matcher: Gitignore,
+    matcher: Override,
     directory: bool,
 }
 
@@ -151,24 +153,22 @@ fn literal_component(part: &str) -> Option<String> {
 
 impl Include {
     pub(super) fn parse(pattern: &str) -> Result<Self> {
-        // GitignoreBuilder trims trailing whitespace unless the final space
-        // is escaped. Use the same spelling for the prefix and directory flag.
-        let pattern = if pattern.ends_with("\\ ") {
-            pattern
-        } else {
-            pattern.trim_end()
-        };
         if pattern.starts_with('!') {
             return Err(YamarkError::new(
                 "format.include accepts positive globs only. Use format.exclude to exclude files",
             ));
         }
-        let mut builder = GitignoreBuilder::new("");
-        builder.allow_unclosed_class(false);
-        let matcher = builder
-            .add_line(None, pattern)
-            .and_then(|builder| builder.build())
+        let matcher = build_globs(Path::new(""), [pattern])
             .map_err(|err| YamarkError::new(format!("format.include: {err}")))?;
+        // Match the parser's treatment of trailing spaces for the literal
+        // prefix and directory flag. A backslash can protect the first space.
+        let mut pattern = pattern;
+        while let Some(prefix) = pattern.strip_suffix(' ') {
+            if prefix.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1 {
+                break;
+            }
+            pattern = prefix;
+        }
         let prefix = pattern
             .trim_start_matches('/')
             .split('/')
@@ -185,7 +185,7 @@ impl Include {
         if self.directory {
             matches_parent(&self.matcher, relative)
         } else {
-            self.matcher.matched(relative, false).is_ignore()
+            self.matcher.matched(relative, false).is_whitelist()
         }
     }
 }
@@ -225,7 +225,7 @@ impl Config {
         let Some(relative) = self.written_path_below_config_dir(&absolute) else {
             return protected.is_some() || self.format.include.is_some();
         };
-        if let Some(patterns) = &self.format.include {
+        if let Some(IncludePatterns(patterns)) = &self.format.include {
             let prefix = match protected {
                 Some(dir) => {
                     let Some(prefix) = self.protected_prefix(dir) else {
@@ -244,9 +244,13 @@ impl Config {
         } else if protected.is_some() {
             return true;
         }
-        // A Git-style ! exception cannot reopen a pruned parent.
-        self.format.exclude.as_ref().is_some_and(|exclude| {
-            exclude.matched(relative, false).is_ignore() || matches_parent(exclude, relative)
-        })
+        // A positive match in the exclude list skips a file. A ! exception
+        // can undo a file match but cannot reopen an excluded directory.
+        self.format
+            .exclude
+            .as_ref()
+            .is_some_and(|ExcludePatterns(exclude)| {
+                exclude.matched(relative, false).is_whitelist() || matches_parent(exclude, relative)
+            })
     }
 }

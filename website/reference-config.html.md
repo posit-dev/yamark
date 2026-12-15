@@ -30,7 +30,7 @@ markdown_horizontal_rule = "***"
 | `compact` | Boolean. | Enables or disables eligible YAML block-to-flow compaction. `--compact` still enables compact mode when this is `false`. |
 | `markdown_horizontal_rule` | String: `"---"` or `"***"`. | Chooses the marker Yamark emits for normalized Markdown horizontal rules. |
 | `include` | Array of positive globs. | Selects only matching files. See [File selection](#excluded-files). |
-| `exclude` | Array of gitignore-style patterns. | Leaves matching files unformatted, even when included. |
+| `exclude` | Array of globs. | Leaves matching files unformatted, even when included. |
 
 See [Formatting settings](reference-options.qmd) for built-in defaults and the
 other surfaces that expose these behaviors.
@@ -41,7 +41,7 @@ Use `include` to select files and `exclude` to remove files from that selection.
 
 ```toml
 [format]
-include = ["*.md", "*.qmd"]
+include = ["*.{md,qmd}"]
 exclude = ["template/", "*.generated.md", "/NEWS.md"]
 ```
 
@@ -74,9 +74,13 @@ Yamark always skips version control metadata under `.git/`, `.hg/`, `.svn/`, `.j
 
 #### Pattern rules
 
-Both lists use case-sensitive [gitignore patterns](https://git-scm.com/docs/gitignore#_pattern_format) relative to the directory containing `yamark.toml` or the file passed with `--config`. Patterns match the written name of a symbolic link. They never match paths outside the config directory. A name without a slash matches at any depth. A leading slash anchors the pattern to the config directory. A trailing slash selects a directory and its contents.
+Both lists use the same case-sensitive ripgrep glob syntax as [`--glob`](cli-help.qmd#file-globs). Config globs are relative to the directory containing `yamark.toml` or the file passed with `--config`. They match symbolic links by their written names and never match paths outside the config directory. A name without a slash matches at any depth. A leading slash anchors the glob to the config directory. A trailing slash selects a directory and its contents.
 
-Use positive patterns in `include`. Within `exclude`, a later `!` pattern can undo an earlier file match, as in `exclude = ["drafts/*.md", "!drafts/README.md"]`. As in Git, a `!` pattern cannot restore a file below an excluded directory.
+Use positive globs in `include`. Within `exclude`, a later `!` pattern can undo an earlier file match, as in `exclude = ["drafts/*.md", "!drafts/README.md"]`. A `!` pattern cannot restore a file below an excluded directory.
+
+Braces specify alternatives. For example, `*.{md,qmd}` matches both Markdown and Quarto files. Character classes stay within a path component. The glob `[[:digit:]]*.md` matches `1-report.md`, and `[-ac].md` matches `-.md`, `a.md`, and `c.md`.
+
+Escape literal braces and a leading `#` with a backslash. TOML single quotes preserve the backslash, as in `exclude = ['\{draft,final\}.md', '\#notes.md']`. Yamark rejects empty globs, unescaped leading `#` characters, and unclosed character classes.
 
 #### Ignore files and explicit paths
 
