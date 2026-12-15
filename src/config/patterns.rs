@@ -1,14 +1,11 @@
 //! Git-style patterns used by both project file-selection lists.
 //! Command-line globs and ignore files are handled separately by `ignore`.
 
+use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gix_glob::{
-    Pattern,
-    pattern::{Case, Mode},
-    wildmatch,
-};
+use regex_automata::{meta::Regex, util::syntax};
 
 use crate::diagnostic::{Result, YamarkError};
 
@@ -25,6 +22,13 @@ struct Include {
 /// Patterns from `[format] exclude`, relative to the config directory.
 #[derive(Debug, Clone)]
 pub struct ExcludePatterns(Arc<[Pattern]>);
+
+#[derive(Debug)]
+struct Pattern {
+    regex: Regex,
+    negative: bool,
+    directory: bool,
+}
 
 impl IncludePatterns {
     pub(super) fn parse(value: &toml::Value) -> Result<Self> {
@@ -51,7 +55,7 @@ impl IncludePatterns {
             .filter(|rule| rule.prefix.starts_with(prefix))
             .any(|rule| {
                 let patterns = std::slice::from_ref(&rule.matcher);
-                if rule.matcher.mode.contains(Mode::MUST_BE_DIR) {
+                if rule.matcher.directory {
                     matches_parent(patterns, relative)
                 } else {
                     matches(patterns, relative, false)
@@ -89,21 +93,12 @@ fn matches(patterns: &[Pattern], relative: &Path, is_dir: bool) -> bool {
         .collect::<Vec<_>>();
     #[cfg(windows)]
     let path = normalized.as_slice();
-    let basename = path.iter().rposition(|&b| b == b'/').map(|pos| pos + 1);
     // At each level the last matching pattern wins.
     patterns
         .iter()
         .rev()
-        .find(|pattern| {
-            pattern.matches_repo_relative_path(
-                path.into(),
-                basename,
-                Some(is_dir),
-                Case::Sensitive,
-                wildmatch::Mode::NO_MATCH_SLASH_LITERAL,
-            )
-        })
-        .is_some_and(|pattern| !pattern.is_negative())
+        .find(|pattern| (is_dir || !pattern.directory) && pattern.regex.is_match(path))
+        .is_some_and(|pattern| !pattern.negative)
 }
 
 fn parse_patterns<T>(
@@ -151,102 +146,135 @@ fn literal_component(part: &str) -> Option<String> {
     Some(literal)
 }
 
-// Wildmatch treats malformed classes as nonmatches. Diagnose them while loading
-// the config so a typo in an exclusion cannot silently allow an in-place write.
+// Compile the Git pattern to a byte regex. Recursive wildcard matching can
+// revisit the same suffix exponentially often when a path contains many **/.
 fn parse_pattern(pattern: &str, key: &str) -> Result<Option<Pattern>> {
     let error = |msg: &str| {
         YamarkError::new(format!(
             "format.{key}: error parsing glob '{pattern}': {msg}"
         ))
     };
-    let mut bytes = pattern.as_bytes().iter();
-    let mut normalized = Vec::new();
-    let mut start = 0;
-    let mut star_runs = 0;
-    let next_member = |bytes: &mut std::slice::Iter<'_, u8>| {
-        bytes
-            .next()
-            .copied()
-            .ok_or_else(|| error("unclosed character class"))
-    };
+    let negative = pattern.starts_with('!');
+    let text = pattern.strip_prefix('!').unwrap_or(pattern);
+    let directory = text.ends_with('/');
+    let text = text.strip_suffix('/').unwrap_or(text);
+    if text.is_empty() {
+        return Ok(None);
+    }
+    // A slash anywhere except at the end anchors a rule to the config root.
+    let mut re = String::from("^");
+    if !text.contains('/') {
+        re.push_str("(?:.*/)?");
+    }
+    let text = text.strip_prefix('/').unwrap_or(text);
+    let mut bytes = text.as_bytes().iter();
     while let Some(&byte) = bytes.next() {
-        if byte == b'\\' {
-            bytes.next().ok_or_else(|| error("dangling escape"))?;
-            continue;
-        }
-        // gix-glob returns a nonmatch at recursion depth 64. Each run of
-        // wildcard stars can consume one level, including a single **.
-        if byte == b'*' && !bytes.as_slice().starts_with(b"*") {
-            star_runs += 1;
-            if star_runs == 64 {
-                return Err(error("at most 63 runs of wildcard '*' are supported"));
+        match byte {
+            b'\\' => {
+                let escaped = bytes.next().ok_or_else(|| error("dangling escape"))?;
+                write!(re, "\\x{escaped:02x}").unwrap();
             }
-        }
-        if byte != b'[' {
-            continue;
-        }
-        if matches!(bytes.as_slice().first(), Some(b'!' | b'^')) {
-            bytes.next();
-        }
-        let mut previous = None;
-        let mut first = true;
-        loop {
-            let byte = next_member(&mut bytes)?;
-            if byte == b']' && !first {
-                break;
+            b'?' => re.push_str("[^/]"),
+            b'*' => {
+                // Only a complete ** path component can cross directories.
+                let start = text.len() - bytes.len() - 1;
+                let recursive = (start == 0 || text.as_bytes()[start - 1] == b'/')
+                    && bytes.as_slice().starts_with(b"*");
+                while bytes.as_slice().starts_with(b"*") {
+                    bytes.next();
+                }
+                if recursive && bytes.as_slice().starts_with(b"/") {
+                    bytes.next();
+                    re.push_str("(?:.*/)?");
+                } else if recursive && bytes.as_slice().is_empty() {
+                    re.push_str(".*");
+                } else {
+                    re.push_str("[^/]*");
+                }
             }
-            first = false;
-            if byte == b'['
-                && let Some(posix) = bytes.as_slice().strip_prefix(b":")
-                && let Some(close) = posix.iter().position(|&b| b == b']')
-                && let Some(name) = posix[..close].strip_suffix(b":")
-            {
-                const CLASSES: &str =
-                    "alnum alpha blank cntrl digit graph lower print punct space upper xdigit";
-                if !CLASSES
-                    .split_ascii_whitespace()
-                    .any(|class| class.as_bytes() == name)
-                {
-                    return Err(error(&format!(
-                        "unknown POSIX character class [:{}:]",
-                        String::from_utf8_lossy(name)
-                    )));
-                }
-                bytes = posix[close + 1..].iter();
-                previous = None;
-            } else if byte == b'-'
-                && let Some(start) = previous.take()
-                && bytes.as_slice().first() != Some(&b']')
-            {
-                let mut end = next_member(&mut bytes)?;
-                if end == b'\\' {
-                    end = next_member(&mut bytes)?;
-                }
-                if start > end {
-                    return Err(error(&format!(
-                        "invalid range; '{}' > '{}'",
-                        char::from(start),
-                        char::from(end)
-                    )));
-                }
-            } else if byte == b'\\' {
-                previous = Some(next_member(&mut bytes)?);
-            } else {
-                if byte == b'[' && bytes.as_slice().starts_with(b":") {
-                    // Without a terminating ":]", Git treats the '[' as a
-                    // literal member. Escape it explicitly for gix wildmatch.
-                    let bracket = pattern.len() - bytes.len() - 1;
-                    normalized.extend_from_slice(&pattern.as_bytes()[start..bracket]);
-                    normalized.push(b'\\');
-                    start = bracket;
-                }
-                previous = Some(byte);
-            }
+            b'[' => append_class(&mut bytes, &mut re).map_err(|msg| error(&msg))?,
+            // Encode literals as bytes so no regex metacharacter can leak
+            // through, even in an escaped or non-ASCII filename.
+            _ => write!(re, "\\x{byte:02x}").unwrap(),
         }
     }
-    if normalized.is_empty() {
-        return Ok(Pattern::from_bytes(pattern.as_bytes()));
+    re.push('$');
+    let regex = Regex::builder()
+        .syntax(
+            syntax::Config::new()
+                .utf8(false)
+                .unicode(false)
+                .dot_matches_new_line(true),
+        )
+        .build(&re)
+        .map_err(|err| error(&err.to_string()))?;
+    Ok(Some(Pattern {
+        regex,
+        negative,
+        directory,
+    }))
+}
+
+fn append_class(
+    bytes: &mut std::slice::Iter<'_, u8>,
+    re: &mut String,
+) -> std::result::Result<(), String> {
+    // A class can never match a path separator, even when negated or when
+    // a range or a POSIX class would otherwise contain it.
+    re.push_str("[[");
+    if matches!(bytes.as_slice().first(), Some(b'!' | b'^')) {
+        bytes.next();
+        re.push('^');
     }
-    normalized.extend_from_slice(&pattern.as_bytes()[start..]);
-    Ok(Pattern::from_bytes(&normalized))
+    let next_member = |bytes: &mut std::slice::Iter<'_, u8>| {
+        bytes.next().copied().ok_or("unclosed character class")
+    };
+    let mut previous = None;
+    let mut first = true;
+    loop {
+        let mut byte = next_member(bytes)?;
+        if byte == b']' && !first {
+            break;
+        }
+        first = false;
+        if byte == b'['
+            && let Some(posix) = bytes.as_slice().strip_prefix(b":")
+            && let Some(close) = posix.iter().position(|&b| b == b']')
+            && let Some(name) = posix[..close].strip_suffix(b":")
+        {
+            let name = String::from_utf8_lossy(name);
+            match name.as_ref() {
+                "space" => re.push_str(r" \t\n\r"),
+                "alnum" | "alpha" | "blank" | "cntrl" | "digit" | "graph" | "lower" | "print"
+                | "punct" | "upper" | "xdigit" => write!(re, "[:{name}:]").unwrap(),
+                _ => return Err(format!("unknown POSIX character class [:{name}:]")),
+            }
+            *bytes = posix[close + 1..].iter();
+            previous = None;
+        } else if byte == b'-'
+            && let Some(start) = previous.take()
+            && bytes.as_slice().first() != Some(&b']')
+        {
+            let mut end = next_member(bytes)?;
+            if end == b'\\' {
+                end = next_member(bytes)?;
+            }
+            if start > end {
+                return Err(format!(
+                    "invalid range; '{}' > '{}'",
+                    char::from(start),
+                    char::from(end)
+                ));
+            }
+            write!(re, "-\\x{end:02x}").unwrap();
+        } else {
+            if byte == b'\\' {
+                byte = next_member(bytes)?;
+            }
+            write!(re, "\\x{byte:02x}").unwrap();
+            previous = Some(byte);
+        }
+    }
+    re.push_str("]&&[^/]]");
+    Ok(())
 }
