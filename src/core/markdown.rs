@@ -172,15 +172,20 @@ fn parse_markdown_blocks(
     let mut i = start_line;
     let end_line = end_line_index(source, range);
     let document = matches!(scope, MarkdownScope::Document);
-    let starts_with_metadata = i < end_line && front_matter_opening(source.line_text(i));
-    // An unrecognized closing marker may still end metadata for Quarto.
-    let mut infer_knitr = document && !starts_with_metadata;
+    // Quarto can read metadata after leading whitespace or a BOM, even
+    // when the Markdown parser below does not recognize the delimiters.
+    let mut infer_knitr = document
+        && !source
+            .slice(range)
+            .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+            .starts_with("---");
     let options_end = match scope {
         MarkdownScope::Document => None,
         MarkdownScope::Fragment { options_end } => options_end,
     };
 
-    if starts_with_metadata
+    if i < end_line
+        && front_matter_opening(source.line_text(i))
         && let Some(closing) = find_front_matter_closing(source, i + 1, end_line)
     {
         let opening = source.lines[i].full;
