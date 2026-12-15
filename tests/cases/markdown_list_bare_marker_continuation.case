@@ -1,0 +1,39 @@
+-- args
+format --stdin-file-path example.qmd --verify --wrap sentence:32
+-- stdin
+```{md}
+#| label: demo
+#| echo: false
+-
+    ---
+
+First sentence. Second sentence.
+```
+
+* First
+-
+    ---
+* Last
+
+*   Ordinary   prose. Sentence two.
+-- stdout
+```{md}
+#| label: demo
+#| echo: false
+-
+    ---
+
+First sentence.
+Second sentence.
+```
+
+* First
+-
+    ---
+* Last
+
+- Ordinary prose.
+  Sentence two.
+-- stderr
+-- status
+0

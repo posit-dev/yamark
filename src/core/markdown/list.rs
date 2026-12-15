@@ -196,7 +196,12 @@ impl ListStructure {
                 if !inline && (markdown_list_marker(body).is_some() || rich_child_start(body)) {
                     break;
                 }
-                if !continuation_supported(item, indent) {
+                // A bare marker has no padding to strip. Replacing its
+                // shorter prefix with a full continuation prefix would
+                // add indentation on every pass and can turn a rule into code.
+                if (first && item.content_indent < item.continuation_min)
+                    || !continuation_supported(item, indent)
+                {
                     return None;
                 }
                 index += 1;
