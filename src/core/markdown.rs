@@ -156,7 +156,7 @@ fn parse_markdown_with_mode(
     if i + 1 < end_line
         && front_matter_opening(source.line_text(i))
         && (body_kind == MarkdownBody::Document || !line_is_blank(source, i + 1))
-        && let Some(closing) = find_front_matter_closing(source, i + 1, end_line)
+        && let Some(closing) = find_front_matter_closing(source, i + 1, end_line, body_kind)
     {
         let opening = source.lines[i].full;
         let closing_span = source.lines[closing].full;
@@ -446,14 +446,13 @@ fn parse_markdown_with_mode(
         }
 
         if let Some((content, depth)) = setext_heading_at(source, i, end_line) {
-            // Separating #| options can expose a heading followed immediately
-            // by a second underline. Unless it is a standalone rule, that
-            // line may instead open a list or metadata spanning later blocks.
-            // Preserve the body rather than guessing where that construct ends.
+            // When an opening underlined heading runs into another block
+            // marker, preserve the ambiguous body. A standalone rule has a
+            // clear boundary and the emitter separates it from the heading.
             if body_kind == MarkdownBody::AfterQuartoOptions
                 && i == start_line
                 && i + 2 < end_line
-                && setext_underline_depth(source.line_text(i + 2)).is_some()
+                && following_line_can_promote_paragraph(source.line_text(i + 2))
                 && (!thematic_break_at(source.line_text(i + 2))
                     || (i + 3 < end_line && !line_is_blank(source, i + 3)))
             {

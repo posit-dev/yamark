@@ -737,7 +737,11 @@ fn emit_front_matter_marker(
     if preserve_bom && text.starts_with('\u{feff}') {
         out.push('\u{feff}');
     }
-    out.push_str("---");
+    out.push_str(if text.starts_with("...") {
+        "..."
+    } else {
+        "---"
+    });
     out.push_str(line_ending_for_span(source, marker));
 }
 

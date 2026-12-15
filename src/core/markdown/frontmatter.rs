@@ -1,5 +1,6 @@
 //! Front-matter boundaries and supported Markdown options read from its YAML AST.
 
+use super::MarkdownBody;
 use crate::core::directives::DirectiveDelta;
 use crate::core::document::{Document, MarkdownTableWidths, MarkdownWrap};
 use crate::core::source::SourceBuffer;
@@ -14,9 +15,14 @@ pub(super) fn find_front_matter_closing(
     source: &SourceBuffer,
     mut i: usize,
     end: usize,
+    body_kind: MarkdownBody,
 ) -> Option<usize> {
     while i < end {
-        if front_matter_marker_line(source.line_text(i)) {
+        let line = source.line_text(i);
+        if front_matter_marker_line(line)
+            || (body_kind == MarkdownBody::AfterQuartoOptions
+                && line.trim_end_matches([' ', '\t']) == "...")
+        {
             return Some(i);
         }
         i += 1;

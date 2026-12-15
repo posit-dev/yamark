@@ -1,17 +1,6 @@
 -- args
 format --stdin-file-path sample.qmd --verify --wrap none
 -- stdin
----
-title: Example
----
-```{markdown}
-#| label: example
-***
-Text: "hello"
-
----
-```
-
 ```{md}
 #| label: list
 ---
@@ -28,6 +17,10 @@ title: Demo
 #| label: metadata
 ---
 title:    Demo
+...
+
+Speech: "Quoted words"
+
 ---
 ```
 
@@ -37,52 +30,7 @@ Title
 ===
 ---
 ```
-
-```{md}
-#| label: list-after-heading
-Title
-===
--
-  > Item
-```
-
-```{md}
-#| label: metadata-after-heading
-Title
-===
----
-title: Demo
----
-```
-
-```{md}
-#| label: adjacent
-::: {.note}
-----
-***
-:::
-```
-
-```{md}
-#| label: keep
-----
-
-<!-- fmt: skip file -->
-
----
-```
 -- stdout
----
-title: Example
----
-```{markdown}
-#| label: example
-***
-Text: "hello"
-
----
-```
-
 ```{md}
 #| label: list
 ---
@@ -99,46 +47,16 @@ title: Demo
 #| label: metadata
 ---
 title: Demo
+...
+
+Speech: "Quoted words"
+
 ---
 ```
 
 ```{md}
 #| label: heading
 # Title
-
----
-```
-
-```{md}
-#| label: list-after-heading
-Title
-===
--
-  > Item
-```
-
-```{md}
-#| label: metadata-after-heading
-Title
-===
----
-title: Demo
----
-```
-
-```{md}
-#| label: adjacent
-::: {.note}
-----
-***
-:::
-```
-
-```{md}
-#| label: keep
-----
-
-<!-- fmt: skip file -->
 
 ---
 ```

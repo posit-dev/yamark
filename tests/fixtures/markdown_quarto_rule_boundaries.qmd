@@ -1,0 +1,81 @@
+---
+title: Example
+---
+```{md}
+#| label: rule
+***
+Text: "hello"
+
+---
+```
+
+```{md}
+#| label: list-after-heading
+Title
+===
+-
+  > Item
+```
+
+```{md}
+#| label: metadata-after-heading
+Title
+===
+---
+title: Demo
+---
+```
+
+```{md}
+#| label: table
+Title
+===
+---- ----
+left right
+---------
+```
+
+```{md}
+#| label: adjacent
+::: {.note}
+----
+***
+:::
+```
+
+```{md}
+#| label: keep
+----
+
+<!-- fmt: skip file -->
+
+---
+```
+
+```md
+---
+title: Demo
+...
+```
+
+```md
+---
+
+Text
+
+***
+title: Demo
+
+---
+```
+
+::: {.note}
+---
+
+First
+
+***
+***
+
+---
+:::
