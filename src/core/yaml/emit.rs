@@ -23,13 +23,26 @@ use crate::core::yaml_model::{
     YamlAstKind, YamlAstNode, YamlDocumentAst, YamlEmitPlan, YamlMapping, YamlMappingPair,
     YamlNodeId, YamlRenderedKind, YamlSequenceItem, YamlTrivia,
 };
-use crate::diagnostic::Result;
+use crate::diagnostic::{Result, YamarkError};
 use crate::plugins::PluginRegistry;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct YamlEmissionStats {
     pub emitted_nodes: usize,
 }
+
+enum EmitError {
+    PreserveRoot,
+    Format(YamarkError),
+}
+
+impl From<YamarkError> for EmitError {
+    fn from(error: YamarkError) -> Self {
+        Self::Format(error)
+    }
+}
+
+type EmitResult = std::result::Result<(), EmitError>;
 
 pub(super) trait IntoOptionalSpan {
     fn into_optional_span(self) -> Option<Span>;
@@ -76,7 +89,21 @@ pub(crate) fn emit_planned_yaml_document_with_stats(
                 plugins,
                 compact_prefix: None,
             };
-            emit_yaml_node(&mut out, context, node, None, true, &mut stats)?;
+            let start = out.len();
+            let prior_nodes = stats.emitted_nodes;
+            match emit_yaml_node(&mut out, context, node, None, true, &mut stats) {
+                Ok(()) => {}
+                Err(EmitError::Format(error)) => return Err(error),
+                Err(EmitError::PreserveRoot) => {
+                    // Copying just one entry could leave its siblings at a
+                    // different indentation. Each YAML root is independent.
+                    out.truncate(start);
+                    let root = ast.node(node);
+                    emit_trivia(&mut out, source, &root.leading_trivia);
+                    out.push_str(source.slice(root.span));
+                    stats.emitted_nodes = prior_nodes + 1;
+                }
+            }
         }
     }
     emit_trivia(&mut out, source, &ast.trailing_trivia);
@@ -122,11 +149,11 @@ pub(super) struct YamlEmitContext<'a> {
     pub(super) ast: &'a YamlDocumentAst,
     pub(super) options: FormatOptions,
     pub(super) plugins: &'a PluginRegistry,
-    compact_prefix: Option<CompactPrefix>,
+    compact_prefix: Option<CompactSequencePrefix>,
 }
 
 #[derive(Clone, Copy)]
-struct CompactPrefix {
+struct CompactSequencePrefix {
     line: SourceSpan,
     output_start: usize,
 }
@@ -134,17 +161,6 @@ struct CompactPrefix {
 impl YamlEmitContext<'_> {
     pub(super) fn with_options(self, options: FormatOptions) -> Self {
         Self { options, ..self }
-    }
-
-    fn with_compact_prefix(self, line: SourceSpan, output_start: usize) -> Self {
-        Self {
-            compact_prefix: Some(
-                self.compact_prefix
-                    .filter(|prefix| prefix.line == line)
-                    .unwrap_or(CompactPrefix { line, output_start }),
-            ),
-            ..self
-        }
     }
 
     fn emit_source(self, out: &mut String, span: impl Into<Span>) {
@@ -169,7 +185,7 @@ fn emit_yaml_node(
     forced_indent: Option<usize>,
     is_root: bool,
     stats: &mut YamlEmissionStats,
-) -> Result<()> {
+) -> EmitResult {
     stats.emitted_nodes += 1;
     let YamlEmitContext {
         source,
@@ -316,7 +332,18 @@ fn emit_yaml_node(
                 let context = if item.value_on_marker_line
                     && matches!(value_node.kind, YamlAstKind::Sequence(_))
                 {
-                    context.with_compact_prefix(item.line, out.len())
+                    YamlEmitContext {
+                        compact_prefix: Some(
+                            context
+                                .compact_prefix
+                                .filter(|prefix| prefix.line == item.line)
+                                .unwrap_or(CompactSequencePrefix {
+                                    line: item.line,
+                                    output_start: out.len(),
+                                }),
+                        ),
+                        ..context
+                    }
                 } else {
                     context
                 };
@@ -524,9 +551,11 @@ fn emit_yaml_node(
                                 context,
                                 value,
                                 item.line,
+                                item.trailing_comment,
                                 indent + options.indent_width,
                                 prefix,
-                            );
+                            )
+                            .ok_or(EmitError::PreserveRoot)?;
                         } else {
                             out.push(' ');
                             emit_yaml_node(out, context, value, None, false, stats)?;
@@ -555,9 +584,9 @@ fn emit_yaml_inline_sequence_mapping(
     mapping_indent: usize,
     options: FormatOptions,
     plugins: &PluginRegistry,
-    compact_prefix: Option<CompactPrefix>,
+    compact_prefix: Option<CompactSequencePrefix>,
     stats: &mut YamlEmissionStats,
-) -> Result<()> {
+) -> EmitResult {
     let Some((first, rest)) = mapping.pairs.split_first() else {
         emit_spaces(out, indent);
         out.push('-');
@@ -732,9 +761,9 @@ fn emit_yaml_mapping_pair(
     scalar_body_indent: usize,
     options: FormatOptions,
     plugins: &PluginRegistry,
-    compact_prefix: Option<CompactPrefix>,
+    compact_prefix: Option<CompactSequencePrefix>,
     stats: &mut YamlEmissionStats,
-) -> Result<()> {
+) -> EmitResult {
     let context = YamlEmitContext {
         source,
         document,
@@ -883,9 +912,9 @@ fn emit_yaml_explicit_mapping_pair(
     scalar_body_indent: usize,
     options: FormatOptions,
     plugins: &PluginRegistry,
-    compact_prefix: Option<CompactPrefix>,
+    compact_prefix: Option<CompactSequencePrefix>,
     stats: &mut YamlEmissionStats,
-) -> Result<()> {
+) -> EmitResult {
     let context = YamlEmitContext {
         source,
         document,
@@ -980,8 +1009,6 @@ fn emit_yaml_explicit_mapping_pair(
         out.push_str(key_newline);
     }
 
-    // A compact child can retain the whole value line, including the colon.
-    let context = context.with_compact_prefix(pair.line, out.len());
     emit_yaml_line_prefix(out, value_prefix);
     out.push(':');
 
@@ -1032,7 +1059,7 @@ fn emit_yaml_mapping_value_after_colon(
     child_indent: usize,
     scalar_body_indent: usize,
     stats: &mut YamlEmissionStats,
-) -> Result<()> {
+) -> EmitResult {
     let YamlEmitContext {
         source,
         document,
@@ -1088,9 +1115,11 @@ fn emit_yaml_mapping_value_after_colon(
                     context,
                     value,
                     pair.line,
+                    pair.trailing_comment,
                     mapping_pair_child_indent(value_node, child_indent),
                     None,
-                );
+                )
+                .ok_or(EmitError::PreserveRoot)?;
             } else {
                 out.push(' ');
                 emit_yaml_node(out, context, value, None, false, stats)?;

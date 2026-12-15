@@ -550,7 +550,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             }
         };
 
-        self.preserve_entry_header(value, value_line.full.into(), pair_trailing_comment);
+        self.preserve_scalar_entry_header(value, value_line.full.into(), pair_trailing_comment);
         Ok((
             YamlMappingPair {
                 leading_trivia: leading.into(),
@@ -802,7 +802,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             }
         };
 
-        self.preserve_entry_header(value, line.full.into(), pair_trailing_comment);
+        self.preserve_scalar_entry_header(value, line.full.into(), pair_trailing_comment);
         Ok((
             YamlMappingPair {
                 leading_trivia: leading.into(),
@@ -879,7 +879,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         Ok(())
     }
 
-    fn preserve_entry_header(
+    fn preserve_scalar_entry_header(
         &mut self,
         value: Option<YamlNodeId>,
         parent_line: Span,
@@ -889,16 +889,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             return;
         };
         let node = self.ast.node(value);
-        if matches!(
-            node.kind,
-            YamlAstKind::FlowMapping(_) | YamlAstKind::FlowSequence(_)
-        ) && (parent_comment.is_some() || !node.leading_trivia.is_empty())
-        {
-            // An inline collection cannot carry trivia between the parent
-            // header and its value. Anchor the entry before planning its parent.
-            self.ast.node_mut(value).require_parent_entry_preservation();
-            return;
-        }
         let YamlAstKind::Scalar(scalar) = &node.kind else {
             return;
         };
@@ -1288,7 +1278,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             }
         };
 
-        self.preserve_entry_header(value, line.full.into(), item_trailing_comment);
+        self.preserve_scalar_entry_header(value, line.full.into(), item_trailing_comment);
         Ok((
             YamlSequenceItem {
                 leading_trivia: leading.into(),

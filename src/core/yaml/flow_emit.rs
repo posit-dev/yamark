@@ -494,9 +494,10 @@ pub(super) fn emit_nested_yaml_flow_block(
     context: YamlEmitContext<'_>,
     id: YamlNodeId,
     parent_line: SourceSpan,
+    parent_comment: Option<SourceSpan>,
     indent: usize,
     first_line_prefix: Option<&str>,
-) {
+) -> Option<()> {
     let YamlEmitContext {
         source,
         document,
@@ -504,20 +505,12 @@ pub(super) fn emit_nested_yaml_flow_block(
         options,
         ..
     } = context;
-    // A parent can move a planned expansion farther right. If a nested
-    // value would now need a block form it doesn't have, keep the brackets.
-    if yaml_flow_collection_block_renderable(source, document, ast, id, indent, options).is_none() {
-        out.push(' ');
-        emit_yaml_inline_node_into(out, source, document, ast, id)
-            .expect("planned block YAML collection has an inline representation");
-        out.push_str(line_ending_for_span(source, ast.node(id).span));
-        return;
-    }
+    let start = out.len();
     let newline = line_ending_or_default(source, parent_line, options);
     if first_line_prefix.is_none() {
         out.push_str(newline);
     }
-    emit_yaml_flow_collection_block_into(
+    if emit_yaml_flow_collection_block_into(
         out,
         source,
         document,
@@ -528,7 +521,26 @@ pub(super) fn emit_nested_yaml_flow_block(
         options,
         first_line_prefix,
     )
-    .expect("planned block YAML collection should render during emission");
+    .is_some()
+    {
+        return Some(());
+    }
+
+    // The final indentation can force a nested value into a block form it
+    // doesn't support. Only move the collection inline if it fits on one
+    // physical line without losing anything between the header and value.
+    out.truncate(start);
+    let node = ast.node(id);
+    if parent_comment.is_some() || !node.leading_trivia.is_empty() {
+        return None;
+    }
+    out.push(' ');
+    emit_yaml_inline_node_into(out, source, document, ast, id)?;
+    if out[start..].contains(['\n', '\r']) {
+        return None;
+    }
+    out.push_str(line_ending_for_span(source, node.span));
+    Some(())
 }
 
 #[allow(clippy::too_many_arguments)]
