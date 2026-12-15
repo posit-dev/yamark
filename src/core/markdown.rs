@@ -48,7 +48,14 @@ pub(crate) fn parse_markdown(
     options: FormatOptions,
     config: &Config,
 ) -> Result<Document> {
-    parse_markdown_with_mode(source, range, options, config, MarkdownParseMode::Concrete)
+    parse_markdown_with_mode(
+        source,
+        range,
+        options,
+        config,
+        MarkdownParseMode::Concrete,
+        MarkdownBody::Document,
+    )
 }
 
 pub(crate) fn parse_markdown_for_formatting(
@@ -63,6 +70,7 @@ pub(crate) fn parse_markdown_for_formatting(
         options,
         config,
         MarkdownParseMode::SemanticOnly,
+        MarkdownBody::Document,
     )
 }
 
@@ -78,6 +86,7 @@ pub(crate) fn parse_markdown_for_validation(
         options,
         config,
         MarkdownParseMode::SemanticOnlyValidation,
+        MarkdownBody::Document,
     )
 }
 
@@ -93,6 +102,7 @@ pub(crate) fn parse_markdown_for_concrete_validation(
         options,
         config,
         MarkdownParseMode::ConcreteValidation,
+        MarkdownBody::Document,
     )
 }
 
@@ -102,6 +112,12 @@ enum MarkdownParseMode {
     SemanticOnly,
     ConcreteValidation,
     SemanticOnlyValidation,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MarkdownBody {
+    Document,
+    AfterQuartoOptions,
 }
 
 impl MarkdownParseMode {
@@ -116,6 +132,7 @@ fn parse_markdown_with_mode(
     options: FormatOptions,
     config: &Config,
     mode: MarkdownParseMode,
+    body_kind: MarkdownBody,
 ) -> Result<Document> {
     let mut options = options;
     if !matches!(
@@ -131,11 +148,11 @@ fn parse_markdown_with_mode(
     let mut i = start_line;
     let end_line = end_line_index(source, range);
 
-    // In a fence or div, Pandoc treats --- followed by a blank line as a
-    // rule. Keep accepting the more permissive standalone document wrapper.
+    // Starting a new document after Quarto options must not turn a rule
+    // followed by a blank line into a YAML opener.
     if i + 1 < end_line
         && front_matter_opening(source.line_text(i))
-        && (start_line == 0 || !line_is_blank(source, i + 1))
+        && (body_kind == MarkdownBody::Document || !line_is_blank(source, i + 1))
         && let Some(closing) = find_front_matter_closing(source, i + 1, end_line)
     {
         let opening = source.lines[i].full;
@@ -311,6 +328,7 @@ fn parse_markdown_with_mode(
                 nested_options,
                 &nested_config,
                 mode,
+                body_kind,
             )?);
             let span = Span::new(opening.start(), closing_span.end());
             validate_markdown_format_target(source, &doc, state, span, true)?;
@@ -469,7 +487,7 @@ fn parse_markdown_with_mode(
                 kind: NodeKind::Markdown(MarkdownNodeKind::ThematicBreak),
                 span: line.full.into(),
                 state,
-                emit: plan_markdown_thematic_break(),
+                emit: plan_markdown_thematic_break(body_kind),
             });
             i += 1;
             continue;
@@ -738,13 +756,26 @@ fn parse_markdown_with_mode(
                     &nested_config,
                     mode,
                 )?)),
-                Some("markdown" | "md") => Some(doc.push_nested(parse_markdown_with_mode(
-                    source,
-                    body,
-                    nested_options,
-                    &nested_config,
-                    mode,
-                )?)),
+                Some("markdown" | "md") => {
+                    // Promoted options must have the same effect on this pass
+                    // as the authored #| block on the next one.
+                    let promoted = normalized_opening.as_deref().is_some_and(|opening| {
+                        crate::core::lines::text_lines(opening).nth(1).is_some()
+                    });
+                    let nested_body = if body.start != content.start || promoted {
+                        MarkdownBody::AfterQuartoOptions
+                    } else {
+                        MarkdownBody::Document
+                    };
+                    Some(doc.push_nested(parse_markdown_with_mode(
+                        source,
+                        body,
+                        nested_options,
+                        &nested_config,
+                        mode,
+                        nested_body,
+                    )?))
+                }
                 _ => None,
             };
             let formatter_body = if code_fence_is_code_cell(text) {
@@ -1090,8 +1121,13 @@ fn plan_markdown_setext_heading(
     EmitPlan::MarkdownSetextHeading { content, depth }
 }
 
-fn plan_markdown_thematic_break() -> EmitPlan {
-    EmitPlan::MarkdownThematicBreak
+fn plan_markdown_thematic_break(body: MarkdownBody) -> EmitPlan {
+    match body {
+        MarkdownBody::Document => EmitPlan::MarkdownThematicBreak,
+        // In a Quarto body, changing the marker can introduce or remove a
+        // Pandoc metadata block or turn adjacent rules into a Setext heading.
+        MarkdownBody::AfterQuartoOptions => EmitPlan::Copy,
+    }
 }
 
 pub(crate) fn render_markdown_heading(
@@ -1173,6 +1209,16 @@ fn escape_setext_closing_hash(text: &mut String) {
         // consumed as an ATX closing sequence, even without a preceding space.
         text.insert(hash, '\\');
     }
+}
+
+pub(crate) fn render_markdown_thematic_break(
+    source: &SourceBuffer,
+    span: Span,
+    options: FormatOptions,
+) -> String {
+    let mut output = options.markdown_horizontal_rule.to_owned();
+    output.push_str(line_ending_for_span(source, span));
+    output
 }
 
 fn line_ending_for_span(source: &SourceBuffer, span: Span) -> &'static str {

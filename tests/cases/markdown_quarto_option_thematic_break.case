@@ -18,6 +18,9 @@ Text: "hello"
 
 * Example
 
+***
+title: Demo
+
 ---
 ```
 
@@ -58,9 +61,12 @@ Text: "hello"
 
 ```{md}
 #| label: list
-***
+---
 
 - Example
+
+***
+title: Demo
 
 ---
 ```
@@ -75,7 +81,7 @@ title: Demo
 ```{md}
 #| label: adjacent
 ::: {.note}
-***
+----
 ***
 :::
 ```

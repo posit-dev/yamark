@@ -1,0 +1,61 @@
+-- args
+format --stdin-file-path sample.qmd --wrap none --verify
+-- stdin
+```md
+---
+title: Demo
+...
+```
+
+```md
+---
+
+Text
+
+***
+title: Demo
+
+---
+```
+
+::: {.note}
+---
+
+First
+
+***
+***
+
+---
+:::
+-- stdout
+```md
+---
+title: Demo
+...
+```
+
+```md
+---
+
+Text
+
+***
+title: Demo
+
+---
+```
+
+::: {.note}
+---
+
+First
+
+***
+***
+
+---
+:::
+-- stderr
+-- status
+0
