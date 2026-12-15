@@ -1,0 +1,73 @@
+-- args
+format --stdin-file-path post.qmd --wrap sentence:32
+-- stdin
+```{markdown, echo=FALSE, warning=FALSE}
+#| fig-cap: |
+#|   First  
+#|   second
+First sentence. Second sentence.
+```
+
+~~~{md}
+#| label: demo
+First sentence. Second sentence.
+~~~
+
+```{md}
+#| label: example
+---
+# Heading
+```
+
+```{md}
+#| label: skipped
+#| fmt: skip
+Keep   this.  
+```
+
+> <!-- fmt: skip -->
+> first  
+> second
+>
+> ```md
+> #| fmt: skip
+> ```
+-- stdout
+```{markdown}
+#| echo: false
+#| warning: false
+#| fig-cap: |
+#|   First  
+#|   second
+First sentence.
+Second sentence.
+```
+
+~~~{md}
+#| label: demo
+First sentence.
+Second sentence.
+~~~
+
+```{md}
+#| label: example
+---
+# Heading
+```
+
+```{md}
+#| label: skipped
+#| fmt: skip
+Keep   this.  
+```
+
+> <!-- fmt: skip -->
+> first  
+> second
+>
+> ```md
+> #| fmt: skip
+> ```
+-- stderr
+-- status
+0
