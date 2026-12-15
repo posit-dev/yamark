@@ -314,18 +314,14 @@ fn braced_code_fence_inner(info: &str) -> Option<&str> {
         .and_then(|value| value.strip_suffix('}'))
 }
 
-pub(super) fn is_quarto_chunk(text: &str) -> bool {
-    let Some(inner) = code_fence_info(text).and_then(braced_code_fence_inner) else {
-        return false;
-    };
-    let language = inner
-        .trim_start()
-        .split([',', ' ', '\t'])
-        .next()
-        .unwrap_or_default();
-    language.starts_with(|c: char| c.is_ascii_alphabetic())
-        && !language.contains('=')
-        && !code_fence_is_code_cell(text)
+pub(super) fn quarto_option_language(text: &str) -> Option<String> {
+    let inner = braced_code_fence_inner(code_fence_info(text)?)?;
+    let first = inner.split_whitespace().next()?;
+    if !first.starts_with(|c: char| c.is_ascii_alphabetic()) || code_fence_is_code_cell(text) {
+        return None;
+    }
+    // A comma can immediately follow the engine name, as in `{r,echo=FALSE}`.
+    code_fence_language_token(first).filter(|name| !matches!(name.as_str(), "yaml" | "yml"))
 }
 
 /// Keep the option region separate from the code or Markdown that follows.
@@ -425,7 +421,8 @@ fn check_option_values(
         Some((source, document))
     };
     let (source, doc) = parse(before)?;
-    let snapshot = capture_yaml_validation_snapshot(source.into_string(), doc);
+    let snapshot =
+        capture_yaml_validation_snapshot(source.into_string(), doc).preserve_explicit_strings();
     let (source, doc) = parse(after)?;
     validate_yaml_documents_equivalent(&snapshot, &source, &doc).ok()
 }

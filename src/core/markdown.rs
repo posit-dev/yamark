@@ -734,9 +734,13 @@ fn parse_markdown_blocks(
             let code_cell_without_language = code_fence_code_cell_without_language(text);
             let prefix_end = quarto_options_end(source, i + 1, closing);
             // A YAML fence owns its comments, including leading `#|` lines.
-            let has_quarto_options = prefix_end != Some(i + 1)
-                && fences::is_quarto_chunk(text)
-                && !matches!(language.as_deref(), Some("yaml" | "yml"));
+            let option_language = if prefix_end == Some(i + 1)
+                || matches!(language.as_deref(), Some("yaml" | "yml"))
+            {
+                None
+            } else {
+                fences::quarto_option_language(text)
+            };
             let local_skip = code_fence_local_skip(text) || prefix_end.is_none();
             let language_has_formatter = language.as_deref().is_some_and(|language| {
                 crate::plugins::PluginRegistry::is_known_formatter(config, language)
@@ -754,7 +758,8 @@ fn parse_markdown_blocks(
                 || raw_format
                 || code_cell_without_language;
             if local_skip
-                && (matches!(language.as_deref(), Some("markdown" | "md")) || has_quarto_options)
+                && (matches!(language.as_deref(), Some("markdown" | "md"))
+                    || option_language.is_some())
             {
                 // Keep the fence plan so enclosing fragments retain verbatim spans.
                 engine.apply_directive(&mut doc, Directive::Skip);
@@ -805,7 +810,7 @@ fn parse_markdown_blocks(
                     _ => None,
                 }
             };
-            if has_quarto_options
+            if let Some(option_language) = option_language
                 && !local_skip
                 && let Some(end) = prefix_end
             {
@@ -814,7 +819,7 @@ fn parse_markdown_blocks(
                     doc.nodes.len(),
                     QuartoOptions {
                         span,
-                        knitr: infer_knitr && language.as_deref() == Some("r"),
+                        knitr: infer_knitr && option_language == "r",
                         rendered: None,
                     },
                 );

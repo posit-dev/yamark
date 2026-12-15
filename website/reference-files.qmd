@@ -116,11 +116,13 @@ keeps the options in block form even with `--compact`.
 
 Yamark uses `--prose-width` to fold long captions in top-level R chunks.
 It assumes knitr unless the document's front matter specifies `jupyter` or
-`engine: jupyter`. Yamark does not read project settings. In Python, Julia,
-nested chunks and documents that specify Jupyter, it avoids folding captions
-because conversion to a notebook can insert newlines into the value.
+sets `engine` or `execute.engine` to `jupyter`. Yamark does not read project
+settings. In Python, Julia, nested chunks and documents that specify Jupyter,
+it avoids folding captions because conversion to a notebook can insert
+newlines into the value.
 
-Yamark keeps the original options if it cannot parse and verify the YAML.
+Yamark keeps the original options if it cannot verify the YAML or if a
+rewrite would turn a quoted string such as `"1,000"` into a plain value.
 It leaves knitr expressions such as `#| echo = FALSE` alone. Other comment
 prefixes such as `--|` and ordinary code examples such as a bare `python`
 fence do not use this rule. In `{yaml}` and `{yml}` fences, the entire body

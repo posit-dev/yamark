@@ -49,10 +49,14 @@ pub(super) fn uses_jupyter(source: &SourceBuffer, document: &Document) -> bool {
     let Some(root) = ast.roots.iter().find_map(|root| root.node) else {
         return false;
     };
-    yaml_mapping_value_for_key(source, ast, root, "jupyter").is_some()
-        || yaml_mapping_value_for_key(source, ast, root, "engine")
+    let jupyter_engine = |path: &[&str]| {
+        yaml_mapping_value_at_path(source, ast, root, path)
             .and_then(|id| yaml_node_scalar_text(source, ast, id))
             .is_some_and(|name| name == "jupyter")
+    };
+    yaml_mapping_value_for_key(source, ast, root, "jupyter").is_some()
+        || jupyter_engine(&["engine"])
+        || jupyter_engine(&["execute", "engine"])
 }
 
 fn front_matter_markdown_delta_at_path(

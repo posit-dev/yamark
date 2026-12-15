@@ -22,9 +22,17 @@ pub(crate) struct YamlValidationSnapshot {
     children: Vec<Option<YamlNodeId>>,
     pairs: Vec<BeforeYamlPair>,
     root_yaml_node_capacity: Option<usize>,
+    preserve_explicit_strings: bool,
 }
 
 impl YamlValidationSnapshot {
+    /// Readers can assign a different type to a plain scalar, e.g. knitr
+    /// interprets an unquoted `1,000` as an integer and returns NA.
+    pub(crate) fn preserve_explicit_strings(mut self) -> Self {
+        self.preserve_explicit_strings = true;
+        self
+    }
+
     pub(crate) fn node_capacity_hint_for_root_yaml(&self) -> Option<usize> {
         self.root_yaml_node_capacity
     }
@@ -295,6 +303,7 @@ impl YamlValidationSnapshotBuilder {
             children: self.children,
             pairs: self.pairs,
             root_yaml_node_capacity,
+            preserve_explicit_strings: false,
         }
     }
 }
@@ -577,6 +586,12 @@ fn scalars_equivalent(
     after_scalar: &YamlScalar,
     after_parent_indent: usize,
 ) -> Result<bool> {
+    if before.snapshot.preserve_explicit_strings
+        && before_scalar.style != YamlScalarStyle::Plain
+        && after_scalar.style == YamlScalarStyle::Plain
+    {
+        return Ok(false);
+    }
     if !optional_span_text_equal_cross_source(
         before.source,
         before_scalar.tag,

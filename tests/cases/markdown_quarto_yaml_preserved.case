@@ -1,6 +1,15 @@
 -- args
-format --stdin-file-path post.qmd --verify --skip-embedded-formatters --wrap sentence
+format --stdin-file-path post.qmd --verify --skip-embedded-formatters --wrap sentence --prose-width 27
 -- stdin
+---
+execute: {engine: jupyter}
+---
+
+```{r}
+#| description: Average daily temperatures in June
+plot(x)
+```
+
 ```{md}
 #| fig-width: [3,4]
 <!-- fmt: skip file -->
@@ -18,6 +27,15 @@ Keep   this.
 1
 ```
 -- stdout
+---
+execute: {engine: jupyter}
+---
+
+```{r}
+#| description: Average daily temperatures in June
+plot(x)
+```
+
 ```{md}
 #| fig-width: [3,4]
 <!-- fmt: skip file -->

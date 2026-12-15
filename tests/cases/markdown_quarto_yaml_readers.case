@@ -22,6 +22,20 @@ plot(x)
 #| values: [a,b]
 x
 ```
+
+```{r,echo=FALSE,warning=FALSE,eval=FALSE}
+#| fig-cap: Average daily temperatures in June
+plot(x)
+```
+
+```{r}
+#| fig-cap: "1,000"
+plot(x)
+```
+
+```{yaml,echo=FALSE}
+#| values: [a,b]
+```
 -- stdout
 ```{julia}
 #| echo: false
@@ -45,6 +59,25 @@ plot(x)
 ```{title="Example" .python}
 #| values: [a,b]
 x
+```
+
+```{r}
+#| echo: false
+#| warning: false
+#| eval: false
+#| fig-cap: >-
+#|   Average daily temperatures
+#|   in June
+plot(x)
+```
+
+```{r}
+#| fig-cap: "1,000"
+plot(x)
+```
+
+```{yaml,echo=FALSE}
+#| values: [a,b]
 ```
 -- stderr
 -- status
