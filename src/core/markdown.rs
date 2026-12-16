@@ -804,8 +804,8 @@ fn parse_markdown_blocks(
                 local_skip || supported_language_behavior,
             )?;
             let nested_config = config_for_directive_state(config, &state_value);
-            // When the body parser cannot identify a compact header, keep
-            // its options untouched unless promotion supplies a new opening.
+            // A Pandoc class such as {.julia, echo=TRUE} only becomes a
+            // Quarto opening if promotion rewrites it to {julia}.
             let authored_chunk = option_language.is_some() && option_language == language;
             let promoted_language = if has_options && !authored_chunk {
                 normalized_opening

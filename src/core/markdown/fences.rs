@@ -148,7 +148,12 @@ fn code_cell_language_from_info(info: &str) -> Option<String> {
 
 fn pandoc_attribute_language(inner: &str) -> Option<String> {
     let mut bare_language = None::<String>;
-    for token in inner.split_whitespace() {
+    for (index, token) in inner.split_whitespace().enumerate() {
+        // Only the first token can start a compact header like {yaml,echo=FALSE}.
+        // Later tokens containing '=' may be part of a quoted attribute.
+        if index != 0 && token.contains('=') {
+            continue;
+        }
         if let Some(language) = token.strip_prefix('.').and_then(code_fence_language_token) {
             return Some(language);
         }
@@ -160,8 +165,6 @@ fn pandoc_attribute_language(inner: &str) -> Option<String> {
 }
 
 fn code_fence_language_token(token: &str) -> Option<String> {
-    // In a Quarto header like {yaml,echo=FALSE}, only the part before the
-    // comma is a language candidate. Test for key=value after splitting it.
     let token = token
         .trim_start_matches('.')
         .split([',', '}'])

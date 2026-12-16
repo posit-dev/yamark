@@ -16,6 +16,10 @@ x=  1
 ```{unknown, echo=FALSE, warning=FALSE}
 unchanged
 ```
+
+```{title="Example: .python,echo=FALSE" .yaml}
+tags: [a,b]
+```
 -- stdout
 ```{yaml}
 #| echo: false
@@ -34,6 +38,10 @@ x=  1
 
 ```{unknown, echo=FALSE, warning=FALSE}
 unchanged
+```
+
+```{title="Example: .python,echo=FALSE" .yaml}
+tags: [a, b]
 ```
 -- stderr
 -- status
