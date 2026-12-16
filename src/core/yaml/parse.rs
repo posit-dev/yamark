@@ -8,13 +8,13 @@ use super::scalar::{scalar_semantic_with_tag, scalar_semantic_with_tag_and_style
 use super::syntax::{
     BlockScalar, FlowCollapseHint, FlowCollapseRest, FlowCollectionBlock, FlowCollectionScan,
     PlainScalarContinuation, PlainScalarExtension, QuotedScalarBlock, alias_scalar,
-    block_scalar_at, block_scalar_at_value, block_scalar_style, comment_can_start,
-    compact_nested_document_index, compact_sequence_marker_at, document_marker_line_info,
-    explicit_indicator_at, explicit_key_line, explicit_value_line,
-    flow_collapse_hint_from_standalone_opener, flow_collapse_hint_from_value,
-    flow_collection_block_from_value, flow_collection_directive_target, indentation,
-    line_has_flow_collapse_hint_value, mapping_colon_at, mapping_colon_from,
-    plain_scalar_continuation_line, preserves_yaml_template_span, quoted_scalar_block_from_value,
+    block_scalar_at, block_scalar_at_value, block_scalar_style, compact_nested_document_index,
+    compact_sequence_marker_at, document_marker_line_info, explicit_indicator_at,
+    explicit_key_line, explicit_value_line, flow_collapse_hint_from_standalone_opener,
+    flow_collapse_hint_from_value, flow_collection_block_from_value,
+    flow_collection_directive_target, indentation, line_has_flow_collapse_hint_value,
+    mapping_colon_at, mapping_colon_from, plain_comment_can_start, plain_scalar_continuation_line,
+    preserves_yaml_template_span, quoted_scalar_block_from_value,
     scalar_content_flow_collection_target, scalar_metadata, scalar_style, sequence_line,
     skip_ascii_whitespace, split_line_value_comment, tab_in_indentation, tab_indented_block_at,
     trim_span_ascii, unsupported_flow_block_at, yaml_error_at, yaml_scan_has_active_fmt_directive,
@@ -40,7 +40,7 @@ fn trivia_has_document_marker(trivia: &[YamlTrivia]) -> bool {
 // text. Only a space or tab can separate its content from a comment.
 fn plain_scalar_comment_start(text: &str) -> Option<usize> {
     text.match_indices('#')
-        .find_map(|(index, _)| comment_can_start(text, 0, index).then_some(index))
+        .find_map(|(index, _)| plain_comment_can_start(text, 0, index).then_some(index))
 }
 
 pub(super) fn config_for_directive_state<'a>(

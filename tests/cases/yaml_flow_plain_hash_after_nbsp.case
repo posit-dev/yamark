@@ -1,0 +1,9 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+titles: [It's sunny #1, It's raining #2]
+-- stdout
+titles: [It's sunny #1, It's raining #2]
+-- stderr
+-- status
+0

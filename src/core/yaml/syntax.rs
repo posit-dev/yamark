@@ -469,15 +469,22 @@ pub(super) fn split_line_value_comment(
     value_start: usize,
     line_start: usize,
 ) -> LineValue {
-    let comment_start = find_trailing_comment(text, value_start);
+    // A non-breaking space belongs to a plain scalar's content. Keep flow
+    // recognition conservative until it can distinguish quotes in plain text.
+    let comment_start = find_trailing_comment(text, value_start)
+        .filter(|&index| plain_comment_can_start(text, value_start, index));
     let value_end = comment_start
-        .map(|comment_start| trim_end_before(text, value_start, comment_start))
+        .map(|index| value_start + text[value_start..index].trim_ascii_end().len())
         .unwrap_or(text.len());
     LineValue {
         value: Span::new(line_start + value_start, line_start + value_end),
         trailing_comment: comment_start
             .map(|comment_start| Span::new(line_start + comment_start, line_start + text.len())),
     }
+}
+
+pub(super) fn plain_comment_can_start(text: &str, value_start: usize, index: usize) -> bool {
+    index == value_start || matches!(text.as_bytes()[index - 1], b' ' | b'\t')
 }
 
 pub(super) fn find_trailing_comment(text: &str, value_start: usize) -> Option<usize> {
@@ -533,8 +540,11 @@ pub(super) fn find_trailing_comment(text: &str, value_start: usize) -> Option<us
 }
 
 pub(super) fn comment_can_start(text: &str, value_start: usize, index: usize) -> bool {
-    // Non-breaking spaces belong to the YAML scalar.
-    index == value_start || text.as_bytes()[index - 1].is_ascii_whitespace()
+    index == value_start
+        || text[..index]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_whitespace)
 }
 
 pub(super) fn flow_colon_is_value_indicator(
@@ -551,8 +561,17 @@ pub(super) fn flow_colon_is_value_indicator(
     next.is_ascii_whitespace() || matches!(next, b',' | b']' | b'}')
 }
 
-fn trim_end_before(text: &str, start: usize, end: usize) -> usize {
-    start + text[start..end].trim_ascii_end().len()
+fn trim_end_before(text: &str, start: usize, mut end: usize) -> usize {
+    while end > start {
+        let Some(ch) = text[..end].chars().next_back() else {
+            break;
+        };
+        if !ch.is_whitespace() {
+            break;
+        }
+        end -= ch.len_utf8();
+    }
+    end
 }
 
 pub(super) fn scalar_metadata(source: &SourceBuffer, value: impl Into<Span>) -> ScalarMetadata {
