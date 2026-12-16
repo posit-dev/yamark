@@ -158,6 +158,16 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         leading: Vec<YamlTrivia>,
         content_start: usize,
     ) -> Result<YamlNodeId> {
+        if let Some(mut block) =
+            block_scalar_at_value(self.source, self.line, self.end, content_start, 0)
+        {
+            // The document marker already belongs to the leading trivia.
+            block.full.start = block.value.start;
+            block.header.start = block.value.start;
+            let id = self.parse_block_scalar(block)?;
+            self.ast.node_mut(id).leading_trivia = leading.into();
+            return Ok(id);
+        }
         if let Some(scan) = flow_collection_block_from_value(
             self.source,
             self.line,

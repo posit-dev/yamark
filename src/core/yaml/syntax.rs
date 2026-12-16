@@ -211,8 +211,9 @@ fn document_marker_inline_content_requires_preservation(
     let Some(content_start) = marker.inline_content_start else {
         return false;
     };
-    let scalar_start = node_properties_content_start(text, content_start);
-    text[scalar_start..].starts_with(['|', '>'])
+    text[content_start..]
+        .trim_ascii_start()
+        .starts_with(['|', '>'])
 }
 
 fn explicit_key_has_unsupported_multiline_key(
@@ -1172,6 +1173,11 @@ fn block_scalar_header_info(indicators: &str) -> Option<YamlBlockScalarHeader> {
 }
 
 fn block_scalar_value_start(text: &str, marker_index: usize) -> Option<(usize, usize)> {
+    if let Some(marker) = document_marker_line_info(text)
+        && let Some(start) = marker.inline_content_start
+    {
+        return Some((start, 0));
+    }
     let mut value_start = indentation(text);
     let mut base_indent = value_start;
     while let Some(marker) = compact_sequence_marker_at(text, value_start)

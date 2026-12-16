@@ -2,12 +2,18 @@
 format --stdin-file-path input.yaml --verify
 -- stdin
 --- !!str |
-  one
-  two
+  --- |
+  # fmt: off
+...
+---
+tags: [a,b]
 -- stdout
 --- !!str |
-  one
-  two
+  --- |
+  # fmt: off
+...
+---
+tags: [a, b]
 -- stderr
 -- status
 0
