@@ -122,6 +122,8 @@ When the first option immediately follows the comma, as in
 `{r,echo=FALSE}`, Yamark reads the language before moving any options.
 It preserves these compact chunks inside lists, block quotes and footnotes
 because those containers cannot use the configured code formatter.
+It also preserves compact chunks in YAML values marked as Markdown,
+even when an inline value becomes a block scalar.
 A chunk can also select a different language, as in `{r,engine="python"}`.
 Yamark leaves compact chunks alone if the opening or leading option lines
 contain `engine` or a backslash, which can escape part of an option name.

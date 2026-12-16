@@ -48,15 +48,16 @@ x=1
     ```{r,echo=FALSE}
     x=1
     ```
-
-    ```{julia,echo=FALSE,warning=FALSE,eval=FALSE}
-    x=1
-    ```
   ~~~~
 
 ~~~~yaml
-body: !markdown |
-  ```{r,echo=FALSE}
+body: !markdown "~~~{r,echo=FALSE}\nx=1\n~~~\n"
+also: !md |
+  ~~~{r,echo=FALSE}
+  x=1
+  ~~~
+
+  ```{julia,echo=FALSE,warning=FALSE}
   x=1
   ```
 ~~~~
@@ -115,16 +116,20 @@ x=1
     ```{r,echo=FALSE}
     x=1
     ```
-
-    ```{julia,echo=FALSE,warning=FALSE,eval=FALSE}
-    x=1
-    ```
   ~~~~
 
 ~~~~yaml
 body: !markdown |
-  ```{r,echo=FALSE}
-  x = 1
+  ~~~{r,echo=FALSE}
+  x=1
+  ~~~
+also: !md |
+  ~~~{r,echo=FALSE}
+  x=1
+  ~~~
+
+  ```{julia,echo=FALSE,warning=FALSE}
+  x=1
   ```
 ~~~~
 -- stderr

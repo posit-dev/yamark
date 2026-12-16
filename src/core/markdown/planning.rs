@@ -9,7 +9,9 @@ use crate::core::directives::{
     DirectiveState, DirectiveStateTable, StateId, TemplateDelimiter,
     contains_markdown_template_span,
 };
-use crate::core::document::{Document, EmitPlan, FormatOptions, MarkdownNodeKind, Node, NodeKind};
+use crate::core::document::{
+    Document, DocumentKind, EmitPlan, FormatOptions, MarkdownNodeKind, Node, NodeKind,
+};
 use crate::core::source::{SourceBuffer, Span};
 use crate::core::yaml_model::{YamlAstKind, YamlDocumentAst, YamlEmitPlan, YamlRenderedKind};
 use crate::diagnostic::Result;
@@ -604,6 +606,28 @@ fn nested_emit_policies<'a>(
     nodes.chain(scalars)
 }
 
+// Inline Markdown scalars use a fragment without the caller's formatters.
+// They can become block scalars, so apply the same rule to the block's
+// Markdown tree. Nested YAML documents handle their own scalars.
+fn preserve_scalar_compact_fences(source: &SourceBuffer, children: &mut [Document]) {
+    for child in children {
+        if child.kind != DocumentKind::Markdown {
+            continue;
+        }
+        let source = child.source.as_ref().unwrap_or(source);
+        for node in &mut child.nodes {
+            if !matches!(node.kind, NodeKind::Markdown(MarkdownNodeKind::CodeFence)) {
+                continue;
+            }
+            let opening = source.line_text(source.line_at_byte(node.span.start));
+            if super::fences::compact_quarto_language(opening).is_some() {
+                node.emit = EmitPlan::Preserve;
+            }
+        }
+        preserve_scalar_compact_fences(source, &mut child.nested);
+    }
+}
+
 /// Resolve the privately owned tree under its settled directives. Called only
 /// while constructing PreparedTree; execution has no mutable tree access.
 pub(crate) fn finalize_document(
@@ -633,6 +657,7 @@ pub(crate) fn finalize_document(
         .as_mut()
         .filter(|_| yaml_may_need_markdown_finalization)
     {
+        preserve_scalar_compact_fences(source, &mut document.nested);
         for node in &mut ast.nodes {
             if matches!(
                 node.emit,
