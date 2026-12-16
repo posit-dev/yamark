@@ -465,10 +465,9 @@ fn emit_document_inner(
                     if let Some(mut formatted) =
                         plugins.run(name.as_ref(), formatter_input, line)?
                     {
-                        append_trailing_line_ending_if_missing(
-                            &mut formatted,
-                            external_plugin_line_ending(source, node.span, *body, options),
-                        );
+                        let newline =
+                            external_plugin_line_ending(source, node.span, *body, options);
+                        append_trailing_line_ending_if_missing(&mut formatted, newline);
                         if let Some(safety) = fence_safety {
                             ensure_code_fence_safe(&formatted, *safety, source, *body)?;
                         }
@@ -480,6 +479,13 @@ fn emit_document_inner(
                             quarto,
                         );
                         out.push_str(&preamble[start - body.start..]);
+                        // A formatter can remove a leading blank line and turn
+                        // a code comment such as `#| eval: false` into an option.
+                        if fence_safety.is_some()
+                            && !split_renderer_preamble(&formatted).0.is_empty()
+                        {
+                            out.push_str(newline);
+                        }
                         if string_indent.is_some() {
                             formatted = crate::core::source_lang::reindent_markdown_body(
                                 &formatted, indent,
