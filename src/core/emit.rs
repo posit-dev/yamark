@@ -485,20 +485,11 @@ fn emit_document_inner(
                                 &formatted, indent,
                             );
                         }
-                        // Keep code comments such as `#| eval: false` outside
-                        // the options, even if a formatter trims blank lines.
-                        // Repeat the last emitted ending so CR and LF cannot
-                        // combine into a single line break.
-                        let mut code = formatted.as_str();
-                        if fence_safety.is_some()
-                            && let Some(first) = crate::core::lines::text_lines(code)
-                                .find(|line| !line.body.trim_matches([' ', '\t']).is_empty())
-                            && renderer_preamble_line(first.body)
-                        {
-                            out.push_str(trailing_line_ending(out.as_str()));
-                            code = &code[first.body_start..];
+                        if fence_safety.is_some() {
+                            out.push_fenced_code(&formatted);
+                        } else {
+                            out.push_str(&formatted);
                         }
-                        out.push_str(code);
                         out.push_str(body_suffix);
                         out.push_str(source.slice(Span::new(body.end, node.span.end)));
                     } else {
@@ -583,6 +574,27 @@ impl EmitOutput {
             return;
         }
         self.push_markdown_normalized_str(text);
+    }
+
+    // A code comment such as `#| eval: false` must stay outside the options.
+    fn push_fenced_code(&mut self, code: &str) {
+        let Some(first) = crate::core::lines::text_lines(code)
+            .find(|line| !line.body.trim_matches([' ', '\t']).is_empty())
+            .filter(|line| renderer_preamble_line(line.body))
+        else {
+            self.push_str(code);
+            return;
+        };
+        let (separator, body) = code.split_at(first.body_start);
+        let ending = trailing_line_ending(self.as_str());
+        // Markdown cleanup can join CR, spaces and LF into a single break.
+        let joins_crlf = ending == "\r" && separator.trim_start_matches([' ', '\t']) == "\n";
+        if separator.is_empty() || joins_crlf {
+            self.push_str(ending);
+        } else {
+            self.push_verbatim(separator, false);
+        }
+        self.push_str(body);
     }
 
     fn push_verbatim(&mut self, text: &str, preserve_eof: bool) {

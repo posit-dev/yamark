@@ -63,6 +63,15 @@ fn quarto_separator_matches_the_emitted_option_line_ending() {
 }
 
 #[test]
+fn external_formatter_keeps_safe_renderer_separators() {
+    for separator in ["\r\n", "\n\n", "  \r\n"] {
+        let source =
+            format!("```{{python,echo=FALSE}}\n#| label: first\n{separator}  #@ note\nx=1\n```\n");
+        assert_format(&source, &source.replace("x=1", "x = 1"), "post.qmd");
+    }
+}
+
+#[test]
 fn external_formatter_line_ending_fixtures_keep_exact_bytes() {
     for (source, path) in [
         (
