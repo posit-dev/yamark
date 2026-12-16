@@ -211,9 +211,8 @@ fn document_marker_inline_content_requires_preservation(
     let Some(content_start) = marker.inline_content_start else {
         return false;
     };
-    text[content_start..]
-        .trim_ascii_start()
-        .starts_with(['|', '>'])
+    let scalar_start = node_properties_content_start(text, content_start);
+    text[scalar_start..].starts_with(['|', '>'])
 }
 
 fn explicit_key_has_unsupported_multiline_key(

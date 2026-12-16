@@ -1,0 +1,13 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+--- !!str |
+  one
+  two
+-- stdout
+--- !!str |
+  one
+  two
+-- stderr
+-- status
+0
