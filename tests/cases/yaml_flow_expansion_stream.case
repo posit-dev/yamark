@@ -20,6 +20,12 @@ options: [title: legend,height: 400]
 ---
 - [c,d]
 ---
+options: [a,title: legend]
+? - []
+---
+: value
+other: [a,b]
+---
 short: [title: zoom,height: 400]
 -- stdout
 list:
@@ -40,6 +46,12 @@ options: [title: legend,height: 400]
 ...
 ---
 - [c, d]
+---
+options: [a,title: legend]
+? - []
+---
+: value
+other: [a, b]
 ---
 short:
   - title: zoom

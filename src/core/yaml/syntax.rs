@@ -815,12 +815,14 @@ pub(super) fn block_scalar_style(header: &str) -> YamlScalarStyle {
 }
 
 pub(super) fn document_marker(text: &str) -> bool {
-    document_marker_kind(text).is_some()
+    document_marker_line_info(text).is_some()
 }
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct DocumentMarkerLine {
-    kind: DocumentMarkerKind,
+    // Keep indented marker text in its source layout. Only a marker in
+    // column zero separates YAML documents.
+    pub(super) boundary: Option<DocumentMarkerKind>,
     pub(super) inline_content_start: Option<usize>,
 }
 
@@ -831,7 +833,7 @@ pub(super) enum DocumentMarkerKind {
 }
 
 pub(super) fn document_marker_kind(text: &str) -> Option<DocumentMarkerKind> {
-    document_marker_line_info(text).map(|line| line.kind)
+    document_marker_line_info(text)?.boundary
 }
 
 pub(super) fn document_marker_line_info(text: &str) -> Option<DocumentMarkerLine> {
@@ -846,10 +848,11 @@ pub(super) fn document_marker_line_info(text: &str) -> Option<DocumentMarkerLine
         return None;
     };
     let marker_end = marker_start + marker.len();
+    let boundary = (marker_start == 0).then_some(kind);
     let rest = &body[marker_end..];
     if rest.is_empty() {
         return Some(DocumentMarkerLine {
-            kind,
+            boundary,
             inline_content_start: None,
         });
     }
@@ -866,7 +869,7 @@ pub(super) fn document_marker_line_info(text: &str) -> Option<DocumentMarkerLine
         None
     };
     Some(DocumentMarkerLine {
-        kind,
+        boundary,
         inline_content_start,
     })
 }

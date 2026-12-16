@@ -9,15 +9,15 @@ use super::syntax::{
     BlockScalar, FlowCollapseHint, FlowCollapseRest, FlowCollectionBlock, FlowCollectionScan,
     PlainScalarContinuation, PlainScalarExtension, QuotedScalarBlock, alias_scalar,
     block_scalar_at, block_scalar_at_value, block_scalar_style, compact_nested_document_index,
-    compact_sequence_marker_at, document_marker_line_info, explicit_indicator_at,
-    explicit_key_line, explicit_value_line, flow_collapse_hint_from_standalone_opener,
-    flow_collapse_hint_from_value, flow_collection_block_from_value,
-    flow_collection_directive_target, indentation, line_has_flow_collapse_hint_value,
-    mapping_colon_at, mapping_colon_from, plain_scalar_continuation_line,
-    quoted_scalar_block_from_value, scalar_content_flow_collection_target, scalar_metadata,
-    scalar_style, sequence_line, skip_ascii_whitespace, split_line_value_comment,
-    tab_in_indentation, tab_indented_block_at, trim_span_ascii, unsupported_flow_block_at,
-    yaml_error_at, yaml_scan_has_active_fmt_directive,
+    compact_sequence_marker_at, document_marker_kind, document_marker_line_info,
+    explicit_indicator_at, explicit_key_line, explicit_value_line,
+    flow_collapse_hint_from_standalone_opener, flow_collapse_hint_from_value,
+    flow_collection_block_from_value, flow_collection_directive_target, indentation,
+    line_has_flow_collapse_hint_value, mapping_colon_at, mapping_colon_from,
+    plain_scalar_continuation_line, quoted_scalar_block_from_value,
+    scalar_content_flow_collection_target, scalar_metadata, scalar_style, sequence_line,
+    skip_ascii_whitespace, split_line_value_comment, tab_in_indentation, tab_indented_block_at,
+    trim_span_ascii, unsupported_flow_block_at, yaml_error_at, yaml_scan_has_active_fmt_directive,
 };
 use crate::config::Config;
 use crate::core::directives::{DirectiveState, DirectiveTargetKind, StateId};
@@ -30,12 +30,6 @@ use crate::core::yaml_model::{
 use crate::core::yaml_scan::scan_yaml_lines;
 use crate::diagnostic::{Result, YamarkError};
 
-fn trivia_has_document_marker(trivia: &[YamlTrivia]) -> bool {
-    trivia
-        .iter()
-        .any(|trivia| trivia.kind == YamlTriviaKind::DocumentMarker)
-}
-
 pub(super) fn config_for_directive_state(config: &Config, state: &DirectiveState) -> Config {
     let mut config = config.clone();
     config.template_delimiters = state.template_delimiters.clone();
@@ -43,6 +37,14 @@ pub(super) fn config_for_directive_state(config: &Config, state: &DirectiveState
 }
 
 impl<'src, 'cfg> YamlParser<'src, 'cfg> {
+    fn at_document_marker(&self, leading: &[YamlTrivia]) -> bool {
+        leading
+            .iter()
+            .any(|trivia| trivia.kind == YamlTriviaKind::DocumentMarker)
+            || (self.line < self.end
+                && document_marker_kind(self.source.line_text(self.line)).is_some())
+    }
+
     pub(super) fn parse_block(
         &mut self,
         indent: usize,
@@ -240,7 +242,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             pairs.push(pair);
 
             leading = self.take_leading_trivia()?;
-            if trivia_has_document_marker(&leading) || self.line >= self.end {
+            if self.at_document_marker(&leading) || self.line >= self.end {
                 self.unread_trivia(std::mem::take(&mut leading));
                 break;
             }
@@ -311,7 +313,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             pairs.push(pair);
 
             leading = self.take_leading_trivia()?;
-            if trivia_has_document_marker(&leading) || self.line >= self.end {
+            if self.at_document_marker(&leading) || self.line >= self.end {
                 self.unread_trivia(std::mem::take(&mut leading));
                 break;
             }
@@ -353,7 +355,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             explicit_indicator_at(key_text, indent, b'?').expect("explicit mapping key exists");
         let key_start = skip_ascii_whitespace(key_text, marker + 1);
         let (key, key_node) = self.parse_explicit_key_node(indent, key_start)?;
-        let mut between_trivia = self.take_child_trivia()?;
+        let mut between_trivia = self.take_leading_trivia()?;
         if self.line >= self.end {
             self.unread_trivia(std::mem::take(&mut between_trivia));
             let pair_end = key_node
@@ -464,7 +466,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 pair_trailing_comment = line_value.trailing_comment;
                 let inline_directive =
                     self.apply_same_line_yaml_directive(line_value.trailing_comment)?;
-                let nested_leading = self.take_child_trivia()?;
+                let nested_leading = self.take_leading_trivia()?;
                 let nested_is_target = inline_directive
                     || leading
                         .iter()
@@ -623,7 +625,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         }
 
         self.line += 1;
-        let nested_leading = self.take_child_trivia()?;
+        let nested_leading = self.take_leading_trivia()?;
         if self.line < self.end && indentation(self.source.line_text(self.line)) > indent {
             let key_node = self.parse_block(indent + 1, nested_leading, false)?;
             if let Some(key_node) = key_node {
@@ -717,7 +719,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 pair_trailing_comment = line_value.trailing_comment;
                 let inline_directive =
                     self.apply_same_line_yaml_directive(line_value.trailing_comment)?;
-                let nested_leading = self.take_child_trivia()?;
+                let nested_leading = self.take_leading_trivia()?;
                 let nested_is_target = inline_directive
                     || leading
                         .iter()
@@ -1017,7 +1019,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             items.push(item);
 
             leading = self.take_leading_trivia()?;
-            if trivia_has_document_marker(&leading)
+            if self.at_document_marker(&leading)
                 || leading
                     .iter()
                     .any(|trivia| trivia.kind == YamlTriviaKind::Directive)
@@ -1093,7 +1095,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             items.push(item);
 
             leading = self.take_leading_trivia()?;
-            if trivia_has_document_marker(&leading)
+            if self.at_document_marker(&leading)
                 || leading
                     .iter()
                     .any(|trivia| trivia.kind == YamlTriviaKind::Directive)
@@ -1222,7 +1224,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 item_trailing_comment = line_value.trailing_comment;
                 let inline_directive =
                     self.apply_same_line_yaml_directive(line_value.trailing_comment)?;
-                let nested_leading = self.take_child_trivia()?;
+                let nested_leading = self.take_leading_trivia()?;
                 let nested_is_target = inline_directive
                     || leading
                         .iter()
@@ -1314,7 +1316,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let mut leading = self.take_leading_trivia()?;
         let mut continuation_indent = None;
         while self.line < self.end {
-            if trivia_has_document_marker(&leading) {
+            if self.at_document_marker(&leading) {
                 self.unread_trivia(std::mem::take(&mut leading));
                 break;
             }
@@ -1380,7 +1382,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let mut leading = self.take_leading_trivia()?;
         let mut continuation_indent = None;
         while self.line < self.end {
-            if trivia_has_document_marker(&leading) {
+            if self.at_document_marker(&leading) {
                 self.unread_trivia(std::mem::take(&mut leading));
                 break;
             }
@@ -1539,10 +1541,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
     fn parse_bom_prefixed_opaque(&mut self, leading: Vec<YamlTrivia>) -> Result<YamlNodeId> {
         let line = self.source.lines[self.line];
         let end_line = (self.line + 1..self.end)
-            .find(|line| {
-                let text = self.source.line_text(*line);
-                indentation(text) == 0 && document_marker_line_info(text).is_some()
-            })
+            .find(|line| document_marker_kind(self.source.line_text(*line)).is_some())
             .unwrap_or(self.end);
         let block = Span::new(
             line.full.start(),

@@ -12,6 +12,12 @@ items:
 ...
 ...
 ---
+items:
+ - [a,b]
+ -
+   ---
+ - [a,title: legend]
+---
 after: [c,d]
 -- stdout
 before: [a, b]
@@ -24,6 +30,12 @@ items:
  - [x,z]
 ...
 ...
+---
+items:
+ - [a,b]
+ -
+   ---
+ - [a,title: legend]
 ---
 after: [c, d]
 -- stderr
