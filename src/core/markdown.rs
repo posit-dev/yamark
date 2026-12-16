@@ -202,7 +202,7 @@ fn parse_markdown_blocks(
         let opening = source.lines[i].full;
         let closing_span = source.lines[closing].full;
         let content = Span::new(opening.end(), source.lines[closing].full.start());
-        let nested_document = parse_front_matter_yaml(source, content, options, config, mode)?;
+        let nested_document = parse_nested_yaml(source, content, options, config, mode)?;
         infer_knitr = document && frontmatter::permits_knitr(source, &nested_document);
         if nested_document.skip_file {
             doc.skip_file = true;
@@ -752,6 +752,7 @@ fn parse_markdown_blocks(
             }
             let compact = fences::compact_quarto_language(text);
             let compact_markdown = matches!(compact.as_deref(), Some("md" | "markdown"));
+            let compact_yaml = matches!(compact.as_deref(), Some("yaml" | "yml"));
             let language = compact.or_else(|| code_fence_language(text));
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
@@ -834,6 +835,7 @@ fn parse_markdown_blocks(
                             nested_options,
                             &nested_config,
                             mode,
+                            compact_yaml,
                         )?;
                         // Adding options would change a skipped body or move
                         // a first-line directive that infers its scope.
@@ -996,19 +998,18 @@ fn parse_nested_yaml_fence(
     options: FormatOptions,
     config: &Config,
     mode: MarkdownParseMode,
+    compact_yaml: bool,
 ) -> Result<Document> {
-    // Even a concrete Markdown plan can emit a fence. Keep unsupported
-    // YAML intact in every fence without changing how front matter parses.
+    // Compact chunks used to be opaque. Preserve unsupported YAML even
+    // when a concrete Markdown plan emits one inside a container.
     let parse = |source: &SourceBuffer, range| match mode {
-        MarkdownParseMode::Concrete => {
+        MarkdownParseMode::Concrete if compact_yaml => {
             crate::core::yaml::parse_yaml_for_formatting_with_trace(source, range, options, config)
         }
-        MarkdownParseMode::SemanticOnly => {
-            crate::core::yaml::parse_yaml_for_formatting(source, range, options, config)
-        }
-        MarkdownParseMode::ConcreteValidation | MarkdownParseMode::SemanticOnlyValidation => {
+        MarkdownParseMode::ConcreteValidation if compact_yaml => {
             crate::core::yaml::parse_yaml_for_validation(source, range, options, config, 0)
         }
+        _ => parse_nested_yaml(source, range, options, config, mode),
     };
     // Fence bodies contain whole source lines. Inspect their indexed endpoints
     // first so already-clean bodies keep borrowing the original source.
@@ -1039,7 +1040,7 @@ fn parse_nested_yaml_fence(
     Ok(nested)
 }
 
-fn parse_front_matter_yaml(
+fn parse_nested_yaml(
     source: &SourceBuffer,
     range: Span,
     options: FormatOptions,

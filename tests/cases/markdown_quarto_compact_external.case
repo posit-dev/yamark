@@ -5,6 +5,19 @@ format --stdin-file-path post.qmd --verify --compact --wrap 32 --line-width 32 -
 #| fig-cap: Average daily temperatures in June
 x=1
 ```
+
+```{r,echo=FALSE}
+#| label: original
+
+#| eval: false
+x=1
+```
+
+```{python,echo=FALSE,warning=FALSE}
+
+#| eval: false
+x=1
+```
 -- stdout
 ```{r}
 #| echo: false
@@ -13,6 +26,21 @@ x=1
 #| fig-cap: >-
 #|   Average daily temperatures
 #|   in June
+x = 1
+```
+
+```{r,echo=FALSE}
+#| label: original
+
+#| eval: false
+x = 1
+```
+
+```{python}
+#| echo: false
+#| warning: false
+
+#| eval: false
 x = 1
 ```
 -- stderr

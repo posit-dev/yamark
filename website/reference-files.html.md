@@ -114,6 +114,10 @@ must start with a YAML key such as `#| fig-cap:`. Keys promoted from a long
 fence opening count as the first options. If Yamark cannot identify the
 chunk language from the opening it emits, it leaves the options alone.
 
+If an embedded formatter removes a leading blank line and exposes a code
+comment such as `#| eval: false`, Yamark restores the separator so the
+comment stays outside the chunk options.
+
 Yamark formats a single block mapping with simple keys (ASCII letters,
 digits, `-`, `_`, and `.`). Each key and its value must share one line.
 Values may be scalars or flat lists of scalars. For example,
