@@ -542,10 +542,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                         start_marker: Some(start_marker),
                         end_marker: Some(marker),
                     });
-                } else if let Some(root) = roots
-                    .iter_mut()
-                    .rev()
-                    .find(|root| root.end_marker.is_none())
+                } else if let Some(root) = roots.last_mut().filter(|root| root.end_marker.is_none())
                 {
                     root.end_marker = Some(marker);
                 } else {

@@ -10,6 +10,7 @@ items:
  # fmt: compact
  - [x,z]
 ...
+...
 ---
 after: [c,d]
 -- stdout
@@ -21,6 +22,7 @@ items:
  - [a,title: legend]
  # fmt: compact
  - [x,z]
+...
 ...
 ---
 after: [c, d]
