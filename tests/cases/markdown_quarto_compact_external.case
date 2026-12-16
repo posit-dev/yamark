@@ -9,7 +9,7 @@ x=1
 ```{r,echo=FALSE}
 #| label: original
 
-#| eval: false
+  #| eval: false
 x=1
 ```
 
@@ -32,7 +32,7 @@ x = 1
 ```{r,echo=FALSE}
 #| label: original
 
-#| eval: false
+  #| eval: false
 x = 1
 ```
 
