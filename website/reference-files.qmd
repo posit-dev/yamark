@@ -182,6 +182,8 @@ languages Yamark preserves safely: `bash`, `sh`, `shell`, `zsh`, `ojs`, `text`,
 
 Yamark preserves tagged or anchored block scalars that start on the document marker line, such as `--- !!str |` and `--- &note >-`. Even a `!md` tag leaves the body unchanged. A directive that requests Markdown or another embedded formatter for such a scalar reports an error.
 
+If the scalar body starts without indentation, some YAML readers treat a later `---` as part of the value. Yamark preserves the text until an explicit `...` end marker or the end of the input. Use `...` before `---` to let Yamark format the next document.
+
 If a planned flow collection expansion cannot be written at its final
 indentation, Yamark leaves that YAML document unchanged. It still reports
 errors from embedded formatters and formats other documents it can separate

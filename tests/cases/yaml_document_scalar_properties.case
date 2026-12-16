@@ -9,7 +9,9 @@ format --stdin-file-path input.yaml --verify
 ---not a marker
 ...more text
 # fmt: nosuch
+---
 tags: [a,b]
+...
 ---
 tags: [a,b]
 -- stdout
@@ -21,7 +23,9 @@ tags: [a,b]
 ---not a marker
 ...more text
 # fmt: nosuch
+---
 tags: [a,b]
+...
 ---
 tags: [a, b]
 -- stderr

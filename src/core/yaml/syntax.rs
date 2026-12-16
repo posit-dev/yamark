@@ -1094,8 +1094,11 @@ fn block_scalar_at_impl(
         return None;
     }
     let mut header_info = block_scalar_header_info(&trimmed[marker_index + 1..])?;
-    let document_value =
-        document_marker_line_info(text).and_then(|marker| marker.inline_content_start);
+    let document_value = if text.starts_with("---") {
+        document_marker_line_info(text).and_then(|marker| marker.inline_content_start)
+    } else {
+        None
+    };
     let (value_start, base_indent) = match value_start.or(document_value.map(|start| (start, 0))) {
         Some((value_start, base_indent)) if value_start <= marker_index => {
             (value_start, base_indent)
@@ -1118,10 +1121,10 @@ fn block_scalar_at_impl(
             continue;
         }
         let indent = candidate.bytes().take_while(|byte| *byte == b' ').count();
-        // A scalar on the document marker line can start in column zero.
-        // At that indentation only another document marker ends its body.
+        // At column zero, yaml12 reads even a bare `---` as scalar content.
+        // Preserve that ambiguous suffix up to an explicit document end.
         if document_value.is_some() && content_indent.unwrap_or(indent) == 0 {
-            if candidate.starts_with(['-', '.']) && document_marker(candidate) {
+            if candidate.starts_with("...") && document_marker(candidate) {
                 break;
             }
         } else if indent <= base_indent

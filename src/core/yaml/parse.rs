@@ -158,7 +158,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         leading: Vec<YamlTrivia>,
         content_start: usize,
     ) -> Result<YamlNodeId> {
-        if let Some(block) = block_scalar_at(self.source, self.line, self.end) {
+        if let Some(block) = block_scalar_at(self.source, self.line, self.end)
+            && block.value.start == self.source.lines[self.line].text.start() + content_start
+        {
             self.reject_same_line_yaml_directive(block.trailing_comment)?;
             let state = self
                 .engine
