@@ -454,6 +454,11 @@ fn emit_document_inner(
                             (body_text, "", "")
                         };
                     let (preamble, formatter_input) = split_renderer_preamble(formatter_source);
+                    let (comments, formatter_input) = if fence_safety.is_some() {
+                        split_fenced_comments(formatter_input)
+                    } else {
+                        ("", formatter_input)
+                    };
                     let dedented;
                     let formatter_input = if string_indent.is_some() {
                         dedented = crate::core::source_lang::dedent_body(formatter_input, indent);
@@ -472,24 +477,26 @@ fn emit_document_inner(
                         if let Some(safety) = fence_safety {
                             ensure_code_fence_safe(&formatted, *safety, source, *body)?;
                         }
+                        // Quarto drops one empty line at the start of a cell.
+                        // Promoting options ahead of it could hide a real option.
+                        let opening = normalized_opening
+                            .as_deref()
+                            .filter(|_| !preamble.is_empty() || comments.is_empty());
                         let start = emit_opening(
                             &mut out,
                             source,
                             Span::new(node.span.start, body.start),
-                            normalized_opening.as_deref(),
+                            opening,
                             quarto,
                         );
                         out.push_str(&preamble[start - body.start..]);
+                        out.push_verbatim(comments, false);
                         if string_indent.is_some() {
                             formatted = crate::core::source_lang::reindent_markdown_body(
                                 &formatted, indent,
                             );
                         }
-                        if fence_safety.is_some() {
-                            out.push_fenced_code(&formatted);
-                        } else {
-                            out.push_str(&formatted);
-                        }
+                        out.push_str(&formatted);
                         out.push_str(body_suffix);
                         out.push_str(source.slice(Span::new(body.end, node.span.end)));
                     } else {
@@ -574,27 +581,6 @@ impl EmitOutput {
             return;
         }
         self.push_markdown_normalized_str(text);
-    }
-
-    // A code comment such as `#| eval: false` must stay outside the options.
-    fn push_fenced_code(&mut self, code: &str) {
-        let Some(first) = crate::core::lines::text_lines(code)
-            .find(|line| !line.body.trim_matches([' ', '\t']).is_empty())
-            .filter(|line| renderer_preamble_line(line.body))
-        else {
-            self.push_str(code);
-            return;
-        };
-        let (separator, body) = code.split_at(first.body_start);
-        let ending = trailing_line_ending(self.as_str());
-        // Markdown cleanup can join CR, spaces and LF into a single break.
-        let joins_crlf = ending == "\r" && separator.trim_start_matches([' ', '\t']) == "\n";
-        if separator.is_empty() || joins_crlf {
-            self.push_str(ending);
-        } else {
-            self.push_verbatim(separator, false);
-        }
-        self.push_str(body);
     }
 
     fn push_verbatim(&mut self, text: &str, preserve_eof: bool) {
@@ -798,9 +784,24 @@ fn emit_external_preserved(
     }
 }
 
-fn renderer_preamble_line(line: &str) -> bool {
-    let trimmed = line.trim_start();
-    trimmed.starts_with("#|") || trimmed.starts_with("#@")
+// Keep blank lines and renderer-like comments together outside the code
+// formatter. Jupyter also reads `# |`. Leave ordinary leading blanks alone.
+fn split_fenced_comments(source: &str) -> (&str, &str) {
+    let mut end = 0;
+    for line in crate::core::lines::text_lines(source) {
+        let body = line.body.trim_start();
+        if body.is_empty() {
+            continue;
+        }
+        if !body
+            .strip_prefix('#')
+            .is_some_and(|comment| comment.trim_start().starts_with(['|', '@']))
+        {
+            break;
+        }
+        end = line.body_start + line.full.len();
+    }
+    source.split_at(end)
 }
 
 pub(crate) fn split_renderer_preamble(source: &str) -> (&str, &str) {
@@ -822,7 +823,8 @@ pub(crate) fn split_renderer_preamble(source: &str) -> (&str, &str) {
         } else {
             body_end + 1
         };
-        if renderer_preamble_line(&source[line_start..body_end]) {
+        let trimmed = source[line_start..body_end].trim_start();
+        if trimmed.starts_with("#|") || trimmed.starts_with("#@") {
             split = line_end;
         } else {
             break;
@@ -911,10 +913,7 @@ fn closes_code_fence(line: &str, safety: CodeFenceSafety) -> bool {
 }
 
 pub(crate) fn line_ending_for_span(source: &SourceBuffer, span: Span) -> &'static str {
-    trailing_line_ending(source.slice(span))
-}
-
-fn trailing_line_ending(text: &str) -> &'static str {
+    let text = source.slice(span);
     if text.ends_with("\r\n") {
         "\r\n"
     } else if text.ends_with('\n') {
