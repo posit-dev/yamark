@@ -157,6 +157,8 @@ with the options, Yamark preserves the body of the paragraph.
 
 Yamark removes trailing ASCII spaces and tabs from YAML fences before formatting the body. The [template opener rule](reference-config.qmd#template) applies only to standalone YAML files. A line starting with a template opener inside a fence still allows Yamark to format surrounding YAML. Standalone YAML preserves trailing spaces that belong to scalar values. Markdown `fmt: skip` and `fmt: off` controls retain the original fenced bytes.
 
+Inside Markdown fences, lists, block quotes, and footnotes, Yamark preserves unsupported YAML such as a block scalar starting with `--- |`. This keeps the scalar's indentation intact while allowing nearby YAML fences to format normally.
+
 Yamark recognizes the same language in `{yaml,echo=FALSE}` and
 `{yaml, echo=FALSE}`. It keeps options in the header when the YAML body
 requires byte preservation or when adding `#|` lines would displace a

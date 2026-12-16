@@ -752,7 +752,8 @@ fn parse_markdown_blocks(
             }
             let compact = fences::compact_quarto_language(text);
             let compact_markdown = matches!(compact.as_deref(), Some("md" | "markdown"));
-            let compact_yaml = matches!(compact.as_deref(), Some("yaml" | "yml"));
+            let preserve_unsupported_yaml =
+                !document || matches!(compact.as_deref(), Some("yaml" | "yml"));
             let language = compact.or_else(|| code_fence_language(text));
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
@@ -835,7 +836,7 @@ fn parse_markdown_blocks(
                             nested_options,
                             &nested_config,
                             mode,
-                            compact_yaml,
+                            preserve_unsupported_yaml,
                         )?;
                         // Adding options would change a skipped body or move
                         // a first-line directive that infers its scope.
@@ -998,15 +999,15 @@ fn parse_nested_yaml_fence(
     options: FormatOptions,
     config: &Config,
     mode: MarkdownParseMode,
-    compact_yaml: bool,
+    preserve_unsupported_yaml: bool,
 ) -> Result<Document> {
-    // Compact chunks used to be opaque. Preserve unsupported YAML even
-    // when a concrete Markdown plan emits one inside a container.
+    // Concrete plans also emit nested Markdown fragments. Rewriting an
+    // unsupported YAML fence there can strip block scalar indentation.
     let parse = |source: &SourceBuffer, range| match mode {
-        MarkdownParseMode::Concrete if compact_yaml => {
+        MarkdownParseMode::Concrete if preserve_unsupported_yaml => {
             crate::core::yaml::parse_yaml_for_formatting_with_trace(source, range, options, config)
         }
-        MarkdownParseMode::ConcreteValidation if compact_yaml => {
+        MarkdownParseMode::ConcreteValidation if preserve_unsupported_yaml => {
             crate::core::yaml::parse_yaml_for_validation(source, range, options, config, 0)
         }
         _ => parse_nested_yaml(source, range, options, config, mode),

@@ -1,0 +1,45 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+# fmt: markdown
+body: |
+  ~~~~{md,echo=FALSE}
+  ```yaml
+  --- |
+    one
+    two
+  ```
+
+  > ```yaml
+  > --- |
+  >   one
+  >   two
+  > ```
+  >
+  > ```yaml
+  > tags: [a,b]
+  > ```
+  ~~~~
+-- stdout
+# fmt: markdown
+body: |
+  ~~~~{md,echo=FALSE}
+  ```yaml
+  --- |
+    one
+    two
+  ```
+
+  > ```yaml
+  > --- |
+  >   one
+  >   two
+  > ```
+  >
+  > ```yaml
+  > tags: [a, b]
+  > ```
+  ~~~~
+-- stderr
+-- status
+0
