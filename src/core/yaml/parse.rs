@@ -353,12 +353,34 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             explicit_indicator_at(key_text, indent, b'?').expect("explicit mapping key exists");
         let key_start = skip_ascii_whitespace(key_text, marker + 1);
         let (key, key_node) = self.parse_explicit_key_node(indent, key_start)?;
-        let between_trivia = self.take_leading_trivia()?;
-        let Some(colon) = self
-            .line_in_current_document(&between_trivia)
-            .and_then(|text| explicit_value_line(text, indent))
-        else {
-            self.unread_trivia(between_trivia);
+        let mut between_trivia = self.take_child_trivia()?;
+        if self.line >= self.end {
+            self.unread_trivia(std::mem::take(&mut between_trivia));
+            let pair_end = key_node
+                .map(|id| self.ast.node(id).span.end())
+                .unwrap_or(key_line.full.end())
+                .max(key_line.full.end());
+            let value = self.push_empty_scalar(Span::empty(pair_end), pair_end)?;
+            return Ok((
+                YamlMappingPair {
+                    leading_trivia: leading.into(),
+                    key: SourceSpan::new(key),
+                    key_node,
+                    colon: SourceSpan::empty(pair_end),
+                    line: SourceSpan::new(key_line.full.into()),
+                    source: SourceSpan::new(Span::new(key_line.full.start(), pair_end)),
+                    explicit: true,
+                    trailing_comment: None,
+                    value: Some(value),
+                },
+                pair_end,
+            ));
+        }
+
+        let value_line = self.source.lines[self.line];
+        let value_text = self.source.line_text(self.line);
+        let Some(colon) = explicit_value_line(value_text, indent) else {
+            self.unread_trivia(std::mem::take(&mut between_trivia));
             let pair_end = key_node
                 .map(|id| self.ast.node(id).span.end())
                 .unwrap_or(key_line.full.end())
@@ -379,8 +401,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 pair_end,
             ));
         };
-        let value_line = self.source.lines[self.line];
-        let value_text = self.source.line_text(self.line);
         let colon_span = Span::new(
             value_line.text.start() + colon,
             value_line.text.start() + colon + 1,
@@ -444,7 +464,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 pair_trailing_comment = line_value.trailing_comment;
                 let inline_directive =
                     self.apply_same_line_yaml_directive(line_value.trailing_comment)?;
-                let nested_leading = self.take_leading_trivia()?;
+                let nested_leading = self.take_child_trivia()?;
                 let nested_is_target = inline_directive
                     || leading
                         .iter()
@@ -457,9 +477,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                         indent,
                     )
                 });
-                let next = self.line_in_current_document(&nested_leading);
-                let indentless_sequence =
-                    next.is_some_and(|text| sequence_line(text, indent).is_some());
+                let indentless_sequence = self.line < self.end
+                    && sequence_line(self.source.line_text(self.line), indent).is_some();
                 if let Some(Some(hint)) = collapse_hint {
                     let nested = self.parse_flow_collapse_hint_collection(
                         indent,
@@ -472,14 +491,16 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                     }
                     end = self.ast.node(nested).span.end();
                     Some(nested)
-                } else if next.and_then(tab_in_indentation).is_some() {
+                } else if self.next_line_has_tab_indentation() {
                     let nested = self.parse_tab_indented_opaque(nested_leading)?;
                     if property_only_value {
                         self.attach_node_properties(nested, metadata.tag, metadata.anchor)?;
                     }
                     end = self.ast.node(nested).span.end();
                     Some(nested)
-                } else if next.is_some_and(|text| indentation(text) > indent) || indentless_sequence
+                } else if self.line < self.end
+                    && (indentation(self.source.line_text(self.line)) > indent
+                        || indentless_sequence)
                 {
                     let nested_indent = if indentless_sequence {
                         indent
@@ -602,11 +623,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         }
 
         self.line += 1;
-        let nested_leading = self.take_leading_trivia()?;
-        if self
-            .line_in_current_document(&nested_leading)
-            .is_some_and(|text| indentation(text) > indent)
-        {
+        let nested_leading = self.take_child_trivia()?;
+        if self.line < self.end && indentation(self.source.line_text(self.line)) > indent {
             let key_node = self.parse_block(indent + 1, nested_leading, false)?;
             if let Some(key_node) = key_node {
                 let key = self.ast.node(key_node).span.span();
@@ -699,7 +717,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 pair_trailing_comment = line_value.trailing_comment;
                 let inline_directive =
                     self.apply_same_line_yaml_directive(line_value.trailing_comment)?;
-                let nested_leading = self.take_leading_trivia()?;
+                let nested_leading = self.take_child_trivia()?;
                 let nested_is_target = inline_directive
                     || leading
                         .iter()
@@ -712,9 +730,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                         key_start_column,
                     )
                 });
-                let next = self.line_in_current_document(&nested_leading);
-                let indentless_sequence =
-                    next.is_some_and(|text| sequence_line(text, key_start_column).is_some());
+                let indentless_sequence = self.line < self.end
+                    && sequence_line(self.source.line_text(self.line), key_start_column).is_some();
                 if let Some(Some(hint)) = collapse_hint {
                     let nested = self.parse_flow_collapse_hint_collection(
                         key_start_column,
@@ -727,15 +744,16 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                     }
                     end = self.ast.node(nested).span.end();
                     Some(nested)
-                } else if next.and_then(tab_in_indentation).is_some() {
+                } else if self.next_line_has_tab_indentation() {
                     let nested = self.parse_tab_indented_opaque(nested_leading)?;
                     if property_only_value {
                         self.attach_node_properties(nested, metadata.tag, metadata.anchor)?;
                     }
                     end = self.ast.node(nested).span.end();
                     Some(nested)
-                } else if next.is_some_and(|text| indentation(text) > key_start_column)
-                    || indentless_sequence
+                } else if self.line < self.end
+                    && (indentation(self.source.line_text(self.line)) > key_start_column
+                        || indentless_sequence)
                 {
                     let nested_indent = if indentless_sequence {
                         key_start_column
@@ -1204,20 +1222,21 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 item_trailing_comment = line_value.trailing_comment;
                 let inline_directive =
                     self.apply_same_line_yaml_directive(line_value.trailing_comment)?;
-                let nested_leading = self.take_leading_trivia()?;
+                let nested_leading = self.take_child_trivia()?;
                 let nested_is_target = inline_directive
                     || leading
                         .iter()
                         .any(|trivia| trivia.kind == YamlTriviaKind::Directive);
-                let next = self.line_in_current_document(&nested_leading);
-                if next.and_then(tab_in_indentation).is_some() {
+                if self.next_line_has_tab_indentation() {
                     let nested = self.parse_tab_indented_opaque(nested_leading)?;
                     if property_only_value {
                         self.attach_node_properties(nested, metadata.tag, metadata.anchor)?;
                     }
                     end = self.ast.node(nested).span.end();
                     Some(nested)
-                } else if next.is_some_and(|text| indentation(text) > indent) {
+                } else if self.line < self.end
+                    && indentation(self.source.line_text(self.line)) > indent
+                {
                     let nested = self.parse_block(indent + 1, nested_leading, nested_is_target)?;
                     if let Some(nested) = nested {
                         if property_only_value {
@@ -1561,9 +1580,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         )))
     }
 
-    fn line_in_current_document(&self, leading: &[YamlTrivia]) -> Option<&'src str> {
-        (self.line < self.end && !trivia_has_document_marker(leading))
-            .then(|| self.source.line_text(self.line))
+    fn next_line_has_tab_indentation(&self) -> bool {
+        self.line < self.end && tab_in_indentation(self.source.line_text(self.line)).is_some()
     }
 
     fn parse_opaque_flow_node(

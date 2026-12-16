@@ -3,7 +3,7 @@
 use super::YamlParser;
 use super::parse::config_for_directive_state;
 use super::syntax::{
-    LineValue, document_marker, document_marker_line_info, scalar_metadata,
+    LineValue, document_marker, document_marker_line_info, indentation, scalar_metadata,
     standard_yaml_directive, tab_in_indentation, yaml_error_at,
 };
 use crate::config::Config;
@@ -16,8 +16,21 @@ use crate::core::yaml_model::{YamlAstKind, YamlDocumentAst, YamlTrivia, YamlTriv
 use crate::diagnostic::Result;
 use crate::plugins::PluginRegistry;
 
+enum TriviaScope {
+    Child,
+    Leading,
+}
+
 impl<'src, 'cfg> YamlParser<'src, 'cfg> {
     pub(super) fn take_leading_trivia(&mut self) -> Result<Vec<YamlTrivia>> {
+        self.take_trivia(TriviaScope::Leading)
+    }
+
+    pub(super) fn take_child_trivia(&mut self) -> Result<Vec<YamlTrivia>> {
+        self.take_trivia(TriviaScope::Child)
+    }
+
+    fn take_trivia(&mut self, scope: TriviaScope) -> Result<Vec<YamlTrivia>> {
         let mut trivia = std::mem::take(&mut self.held_trivia);
         if self.doc.skip_file {
             return Ok(trivia);
@@ -31,6 +44,11 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             let kind = if text.trim_ascii().is_empty() {
                 Some(YamlTriviaKind::Blank)
             } else if let Some(marker) = document_marker_line_info(text) {
+                // Finish the empty entry before applying directives from the
+                // next document. Indented marker text can be scalar content.
+                if matches!(scope, TriviaScope::Child) && indentation(text) == 0 {
+                    break;
+                }
                 if let Some(content_start) = marker.inline_content_start {
                     let marker_span =
                         Span::new(line.full.start(), line.text.start() + content_start);
