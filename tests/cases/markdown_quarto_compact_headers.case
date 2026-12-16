@@ -5,6 +5,10 @@ format --stdin-file-path post.qmd --wrap sentence:24 --skip-embedded-formatters 
 tags: [a,b]
 ```
 
+```{yaml,echo=TRUE,fmt=skip}
+tags: [a,b]
+```
+
 ```{yaml,echo=FALSE,warning=FALSE}
 %YAML 1.2
 ---
@@ -36,6 +40,10 @@ tags: [a,b]
 ```{yaml}
 #| echo: false
 #| warning: false
+tags: [a, b]
+```
+
+```{yaml,echo=TRUE,fmt=skip}
 tags: [a, b]
 ```
 

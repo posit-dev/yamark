@@ -598,7 +598,12 @@ fn promote_quarto_chunk_header(inner: &str, newline: &str) -> Option<String> {
         {
             return None;
         }
-        lines.push(format!("#| {key}: {value}"));
+        let line = format!("#| {key}: {value}");
+        // Moving an option must not create a directive on the next pass.
+        if quarto_skip_line(line.trim_start_matches("#|")) {
+            return None;
+        }
+        lines.push(line);
     }
     Some(format!("{{{language}}}{newline}{}", lines.join(newline)))
 }
