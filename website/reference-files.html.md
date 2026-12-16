@@ -158,9 +158,9 @@ Yamark recognizes the same language in `{yaml,echo=FALSE}` and
 requires byte preservation or when adding `#|` lines would displace a
 leading YAML formatter directive.
 
-For `md` and `markdown`, Yamark leaves the entire chunk unchanged when
-the first option immediately follows the comma, as in `{md,echo=FALSE}`.
-Use a space after the comma, as in `{md, echo=FALSE}`, to format the body.
+Yamark formats prose and nested fences in `{md,echo=FALSE}` and `{markdown,echo=FALSE}` chunks as it does with `{md, echo=FALSE}`. It keeps compact headers intact because moving options to `#|` lines can change the scope of a leading directive.
+
+Yamark preserves the whole compact chunk if a line looks like a horizontal rule, even in a list or block quote. This protects YAML front matter and prevents a rule such as `***` from turning into a `---` delimiter that hides prose as metadata. Inline emphasis such as `Some ***important***` still wraps.
 
 For Quarto header promotion, a supported fence is a YAML or Markdown fence, a
 language with a built-in or configured formatter, or one of the opaque

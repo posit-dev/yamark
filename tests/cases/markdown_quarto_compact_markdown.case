@@ -5,7 +5,7 @@ format --stdin-file-path post.qmd --wrap 24 --verify
 Some ***important*** information
 
 ```yaml
-x: 1
+tags: [a,b]
 ```
 ~~~~
 
@@ -16,6 +16,26 @@ This line is longer than the limit.
 
 ```{md,caption="This .yaml title"}
 tags: [a,b]
+```
+
+```{md,echo=FALSE,warning=FALSE}
+<!-- fmt: template.delimiters "<<" ">>" -->
+
+This line is longer than the limit.
+```
+
+```{md,echo=FALSE}
+> > * * *
+> > title: Visible
+> >
+> > * * *
+```
+
+```{md,echo=FALSE}
+#| label: demo
+---
+tags: [a,b]
+...
 ```
 
 ```{md, echo=FALSE}
@@ -23,20 +43,43 @@ This line is longer than the limit.
 ```
 -- stdout
 ~~~~{md,echo=FALSE}
-Some ***important*** information
+Some ***important***
+information
 
 ```yaml
-x: 1
+tags: [a, b]
 ```
 ~~~~
 
 ```{markdown,echo=FALSE,warning=FALSE}
-#| tags: [a,b]
-This line is longer than the limit.
+#| tags: [a, b]
+This line is longer than
+the limit.
 ```
 
 ```{md,caption="This .yaml title"}
 tags: [a,b]
+```
+
+```{md,echo=FALSE,warning=FALSE}
+<!-- fmt: template.delimiters "<<" ">>" -->
+
+This line is longer than
+the limit.
+```
+
+```{md,echo=FALSE}
+> > * * *
+> > title: Visible
+> >
+> > * * *
+```
+
+```{md,echo=FALSE}
+#| label: demo
+---
+tags: [a,b]
+...
 ```
 
 ```{md, echo=FALSE}

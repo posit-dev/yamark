@@ -17,6 +17,7 @@ use crate::core::directives::{
 use crate::core::document::{
     Document, DocumentKind, EmitPlan, FormatOptions, MarkdownNodeKind, Node, NodeKind,
 };
+use crate::core::markdown_marker::markdown_list_marker;
 use crate::core::source::{SourceBuffer, Span};
 use crate::diagnostic::Result;
 use containers::{
@@ -750,8 +751,6 @@ fn parse_markdown_blocks(
                 continue;
             }
             let compact = fences::compact_quarto_language(text);
-            // Keep compact Markdown chunks verbatim on both passes, even
-            // when wrapping could change how a nested fence is parsed.
             let compact_markdown = matches!(compact.as_deref(), Some("md" | "markdown"));
             let language = compact.or_else(|| code_fence_language(text));
             let raw_format = code_fence_raw_format(text);
@@ -763,8 +762,11 @@ fn parse_markdown_blocks(
             let option_language = has_options
                 .then(|| fences::quarto_option_language(text))
                 .flatten();
-            let local_skip =
-                code_fence_local_skip(text) || prefix_end.is_none() || compact_markdown;
+            // A rule can be a YAML delimiter, or become one during formatting.
+            let local_skip = code_fence_local_skip(text)
+                || prefix_end.is_none()
+                || (compact_markdown
+                    && (i + 1..closing).any(|line| nested_markdown_rule(source.line_text(line))));
             let language_has_formatter = language.as_deref().is_some_and(|language| {
                 crate::plugins::PluginRegistry::is_known_formatter(config, language)
             });
@@ -790,7 +792,8 @@ fn parse_markdown_blocks(
             let state = engine.state_for_node(&mut doc, true);
             let state_value = doc.state(state).clone();
             let nested_options = state_value.markdown_options(options);
-            let mut normalized_opening = (!local_skip)
+            // Adding #| lines to compact Markdown can change a leading directive's scope.
+            let mut normalized_opening = (!local_skip && !compact_markdown)
                 .then(|| {
                     normalized_code_fence_opening(
                         source.line_full(i),
@@ -1705,6 +1708,39 @@ fn heading_ranges(source: &SourceBuffer, line_index: usize) -> Option<(Span, Spa
             line.text.start() + content_end,
         ),
     ))
+}
+
+// Only remove container prefixes. Inline emphasis can end a wrapped line
+// immediately before a nested document that must still be verified.
+fn nested_markdown_rule(mut text: &str) -> bool {
+    // Find the start of the run once. Rechecking a long line of spaced
+    // bullets for a thematic break after every bullet would be quadratic.
+    let Some(marker @ ('-' | '*' | '_')) = text.trim_end().chars().next_back() else {
+        return false;
+    };
+    let prefix = text.trim_end_matches(|c: char| c == marker || c.is_whitespace());
+    let run_len = text.len() - prefix.len();
+    loop {
+        text = text.trim_start_matches(|c: char| {
+            c.is_whitespace() || matches!(c, '\u{feff}' | '>' | ':' | '~')
+        });
+        if text.len() <= run_len {
+            return thematic_break_at(text);
+        }
+        if let Some((_, body)) = markdown_list_marker(text) {
+            text = body.trim_start();
+            if let Some(checkbox) = list::task_checkbox(text) {
+                text = &text[checkbox.len()..];
+            }
+        } else if let Some((_, body)) = text
+            .strip_prefix("[^")
+            .and_then(|label| label.split_once("]:"))
+        {
+            text = body;
+        } else {
+            return false;
+        }
+    }
 }
 
 fn thematic_break_at(text: &str) -> bool {
