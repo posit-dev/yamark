@@ -1416,6 +1416,12 @@ fn block_plain_string_safe(value: &str) -> bool {
     !previous.is_whitespace() && previous != ':'
 }
 
+fn flow_character_requires_quotes(previous: Option<char>, ch: char) -> bool {
+    // Flow recognition treats a hash after any whitespace as a comment.
+    matches!(ch, ',' | '[' | ']' | '{' | '}' | '\'' | '"')
+        || ch == '#' && previous.is_some_and(char::is_whitespace)
+}
+
 pub(super) fn flow_plain_scalar_safe(value: &str) -> bool {
     if value.is_empty() || plain_scalar_unsafe_start_value(value) {
         return false;
@@ -1424,8 +1430,8 @@ pub(super) fn flow_plain_scalar_safe(value: &str) -> bool {
     for ch in value.chars() {
         if previous.is_none() && ch.is_whitespace()
             || yaml_scalar_character_requires_escape(ch)
-            || matches!(ch, ',' | '[' | ']' | '{' | '}' | '\'' | '"')
-            || matches!((previous, ch), (Some(':'), ' ') | (Some(' '), '#'))
+            || flow_character_requires_quotes(previous, ch)
+            || matches!((previous, ch), (Some(':'), ' '))
         {
             return false;
         }
@@ -1722,7 +1728,7 @@ impl DecodedStringWidthState {
             self.single_quote_count += 1;
         }
         if yaml_scalar_character_requires_escape(ch)
-            || self.flow_context && matches!(ch, ',' | '[' | ']' | '{' | '}' | '\'' | '"')
+            || self.flow_context && flow_character_requires_quotes(self.previous, ch)
             || matches!((self.previous, ch), (Some(':'), ' ') | (Some(' '), '#'))
         {
             self.plain_unsafe = true;
