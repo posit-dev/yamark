@@ -43,10 +43,16 @@ fn plain_scalar_comment_start(text: &str) -> Option<usize> {
         .find_map(|(index, _)| comment_can_start(text, 0, index).then_some(index))
 }
 
-pub(super) fn config_for_directive_state(config: &Config, state: &DirectiveState) -> Config {
+pub(super) fn config_for_directive_state<'a>(
+    config: &'a Config,
+    state: &DirectiveState,
+) -> std::borrow::Cow<'a, Config> {
+    if state.template_delimiters == config.template_delimiters {
+        return std::borrow::Cow::Borrowed(config);
+    }
     let mut config = config.clone();
     config.template_delimiters = state.template_delimiters.clone();
-    config
+    std::borrow::Cow::Owned(config)
 }
 
 impl<'src, 'cfg> YamlParser<'src, 'cfg> {
