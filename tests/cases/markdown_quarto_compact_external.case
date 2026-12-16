@@ -66,6 +66,12 @@ x=1
 x=1
 ```
 
+~~~~mdformat
+
+    #| echo: false
+    print(1)
+~~~~
+
 - Item.
 
   ~~~~yaml
@@ -152,6 +158,11 @@ x=1
 ```{js, echo=FALSE}
 x = 1;
 ```
+
+~~~~mdformat
+    #| echo: false
+    print(1)
+~~~~
 
 - Item.
 

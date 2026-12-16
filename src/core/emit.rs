@@ -2,7 +2,7 @@ use crate::core::document::{
     CodeFenceSafety, Document, DocumentEmitMode, DocumentKind, EmitPlan, FormatOptions,
     MarkdownNodeKind, Node, NodeKind, PreparedDocument, PreparedTree,
 };
-use crate::core::markdown::QuartoOptions;
+use crate::core::markdown::{QuartoOptions, supports_quarto_comments};
 use crate::core::source::{SourceBuffer, Span};
 use crate::diagnostic::{Result, YamarkError};
 use crate::plugins::PluginRegistry;
@@ -450,7 +450,7 @@ fn emit_document_inner(
                     (body_text, "", "")
                 };
                 let (preamble, code) = split_renderer_preamble(formatter_source);
-                let (comments, code) = if fence_safety.is_some() {
+                let (comments, code) = if fence_safety.is_some() && supports_quarto_comments(name) {
                     split_fenced_comments(code)
                 } else {
                     ("", code)

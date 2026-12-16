@@ -114,11 +114,11 @@ must start with a YAML key such as `#| fig-cap:`. Keys promoted from a long
 fence opening count as the first options. If Yamark cannot identify the
 chunk language from the opening it emits, it leaves the options alone.
 
-Yamark keeps the original blank lines before a leading code comment such
-as `#| eval: false` or `# | eval: false`. Quarto can drop one initial
-empty line before reading Jupyter cell options. When adding option lines
-above the comment could change how Quarto reads it, Yamark keeps the
-options in the opening.
+In R and Python fences, Yamark keeps the original blank lines before a
+leading code comment such as `#| eval: false` or `# | eval: false`.
+Quarto can drop one initial empty line before reading Jupyter cell
+options. When adding option lines above the comment could change
+how Quarto reads it, Yamark keeps the options in the opening.
 
 When the first option immediately follows the comma, as in
 `{r,echo=FALSE}`, Yamark formats only compact R and Python chunks

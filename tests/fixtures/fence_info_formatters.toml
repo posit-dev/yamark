@@ -8,3 +8,6 @@ formatter = { command = ["python", "-c", 'import sys; sys.stdout.buffer.write(sy
 
 [embedded.js]
 formatter = { command = ["python", "-c", 'import sys; sys.stdout.buffer.write(sys.stdin.buffer.read().lstrip(b"\r\n").replace(b"x=1", b"x = 1;"))', "{path}"], path_suffix = ".js" }
+
+[embedded.mdformat]
+formatter = { command = ["python", "-c", 'import sys; sys.stdout.buffer.write(sys.stdin.buffer.read().lstrip(b"\r\n"))', "{path}"], path_suffix = ".md" }

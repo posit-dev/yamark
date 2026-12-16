@@ -43,6 +43,12 @@ use planning::{
 };
 pub(crate) use planning::{document_emit_options, finalize_document, release_planning};
 
+// Other languages can use different markers. A leading `#|` in a Markdown
+// example can even be part of an indented code block.
+pub(super) fn supports_quarto_comments(language: &str) -> bool {
+    matches!(language, "r" | "python")
+}
+
 pub(crate) fn parse_markdown(
     source: &SourceBuffer,
     range: Span,
@@ -750,15 +756,14 @@ fn parse_markdown_blocks(
                 continue;
             }
             let compact = fences::compact_quarto_language(text);
+            // Container fragments lack the caller's formatter registry.
+            let preserve_compact = compact.as_deref().is_some_and(|name| {
+                in_container
+                    || !supports_quarto_comments(name)
+                    || fences::may_override_engine(text, source.slice(content))
+            });
             let is_compact = compact.is_some();
             let language = compact.or_else(|| code_fence_language(text));
-            // Both R and Python use the #| prefix handled by the emitter.
-            // Other engines may use e.g. //|, and container fragments
-            // lack the caller's formatter registry.
-            let preserve_compact = is_compact
-                && (in_container
-                    || !matches!(language.as_deref(), Some("r" | "python"))
-                    || fences::may_override_engine(text, source.slice(content)));
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
             let prefix_end = quarto_options_end(source, i + 1, closing);
