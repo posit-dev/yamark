@@ -18,9 +18,26 @@ use crate::diagnostic::Result;
 #[derive(Debug, Clone, Default)]
 pub(crate) struct MarkdownPlans {
     by_node: Vec<Option<std::num::NonZeroUsize>>,
+    pub(crate) quarto_options: std::collections::BTreeMap<usize, QuartoOptions>,
     // Both vectors share each slot through finalization; emission reads only plans.
     plans: Vec<RetainedMarkdown>,
     planning: Vec<MarkdownPlanning>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct QuartoOptions {
+    pub(crate) span: Span,
+    pub(super) layout: QuartoLayout,
+    pub(super) knitr: bool,
+    pub(crate) rendered: Option<String>,
+    pub(crate) promoted: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum QuartoLayout {
+    Preserve,
+    PromotedOnly,
+    Authored,
 }
 
 impl MarkdownPlans {
@@ -360,6 +377,38 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                 planning.template_spans = None;
             }
             continue;
+        }
+        if let Some(chunk) = doc.markdown.quarto_options.get_mut(&index)
+            && chunk.layout != QuartoLayout::Preserve
+            && !matches!(node.emit, EmitPlan::MarkdownCodeFence { nested: Some(id), .. } if doc.nested[id].skip_file)
+        {
+            let authored = source.slice(chunk.span);
+            let opening = match &node.emit {
+                EmitPlan::MarkdownCodeFence {
+                    normalized_opening, ..
+                }
+                | EmitPlan::ExternalPlugin {
+                    normalized_opening, ..
+                } => normalized_opening.as_deref(),
+                _ => None,
+            };
+            // A promoted header and authored options form one YAML mapping.
+            // Only a successful code formatter uses that header for a plugin.
+            if let Some((header, promoted)) =
+                opening.and_then(super::fences::promoted_quarto_opening)
+            {
+                let combined = format!("{promoted}{authored}");
+                let body = super::fences::format_quarto_options(&combined, chunk, options, state)
+                    .unwrap_or(combined);
+                chunk.promoted = Some(format!("{header}{body}"));
+            }
+            if chunk.layout == QuartoLayout::Authored
+                && (chunk.promoted.is_none()
+                    || matches!(node.emit, EmitPlan::ExternalPlugin { .. }))
+            {
+                chunk.rendered =
+                    super::fences::format_quarto_options(authored, chunk, options, state);
+            }
         }
         if let Some(kind) = markdown_block_kind(&node.emit) {
             let effective = state.markdown_options(options);

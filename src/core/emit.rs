@@ -2,6 +2,7 @@ use crate::core::document::{
     CodeFenceSafety, Document, DocumentEmitMode, DocumentKind, EmitPlan, FormatOptions,
     MarkdownNodeKind, Node, NodeKind, PreparedDocument, PreparedTree,
 };
+use crate::core::markdown::QuartoOptions;
 use crate::core::source::{SourceBuffer, Span};
 use crate::diagnostic::{Result, YamarkError};
 use crate::plugins::PluginRegistry;
@@ -222,6 +223,7 @@ fn emit_document_inner(
             index += 1;
             continue;
         }
+        let quarto = document.markdown.quarto_options.get(&index);
         match &node.emit {
             EmitPlan::Copy | EmitPlan::Preserve => out.push_str(source.slice(node.span)),
             EmitPlan::MarkdownThematicBreak => {
@@ -290,7 +292,9 @@ fn emit_document_inner(
                         .text
                         .push_str(line_ending_for_span(source, *opening));
                 }
-                out.push_verbatim_lines(&nested_output.text);
+                // An enclosing Markdown document must also preserve the YAML
+                // bytes. Trailing spaces can be part of a literal scalar.
+                out.push_verbatim(&nested_output.text, false);
                 emit_front_matter_marker(&mut out, source, *closing, false);
             }
             EmitPlan::MarkdownCodeFence {
@@ -301,7 +305,13 @@ fn emit_document_inner(
                 safety,
                 ..
             } => {
-                emit_opening(&mut out, source, *opening, normalized_opening.as_deref());
+                let start = emit_opening(
+                    &mut out,
+                    source,
+                    *opening,
+                    normalized_opening.as_deref(),
+                    quarto,
+                );
                 if let Some(nested) = nested {
                     let mut nested_output = emit_document_inner(
                         source,
@@ -320,9 +330,11 @@ fn emit_document_inner(
                             .push_str(line_ending_for_span(source, *opening));
                     }
                     ensure_code_fence_safe(&nested_output.text, *safety, source, *opening)?;
-                    out.push_fragment(&nested_output);
+                    // The nested Markdown parser preserved the option prefix
+                    // while classifying blocks across this boundary.
+                    out.push_fragment_from(&nested_output, start - opening.end);
                 } else {
-                    out.push_str(source.slice(Span::new(opening.end, closing.start)));
+                    out.push_str(source.slice(Span::new(start, closing.start)));
                 }
                 out.push_str(source.slice(*closing));
             }
@@ -429,13 +441,7 @@ fn emit_document_inner(
                 fence_safety,
             } => {
                 if options.skip_embedded_formatters {
-                    emit_external_preserved(
-                        &mut out,
-                        source,
-                        node.span,
-                        *body,
-                        normalized_opening.as_deref(),
-                    );
+                    emit_external_preserved(&mut out, source, node.span, quarto);
                 } else {
                     let body_text = source.slice(*body);
                     let (formatter_source, body_suffix, indent) =
@@ -466,13 +472,14 @@ fn emit_document_inner(
                         if let Some(safety) = fence_safety {
                             ensure_code_fence_safe(&formatted, *safety, source, *body)?;
                         }
-                        emit_opening(
+                        let start = emit_opening(
                             &mut out,
                             source,
                             Span::new(node.span.start, body.start),
                             normalized_opening.as_deref(),
+                            quarto,
                         );
-                        out.push_str(preamble);
+                        out.push_str(&preamble[start - body.start..]);
                         if string_indent.is_some() {
                             formatted = crate::core::source_lang::reindent_markdown_body(
                                 &formatted, indent,
@@ -482,13 +489,7 @@ fn emit_document_inner(
                         out.push_str(body_suffix);
                         out.push_str(source.slice(Span::new(body.end, node.span.end)));
                     } else {
-                        emit_external_preserved(
-                            &mut out,
-                            source,
-                            node.span,
-                            *body,
-                            normalized_opening.as_deref(),
-                        );
+                        emit_external_preserved(&mut out, source, node.span, quarto);
                     }
                 }
             }
@@ -586,25 +587,23 @@ impl EmitOutput {
     }
 
     fn push_fragment(&mut self, fragment: &EmittedText) {
-        let mut cursor = 0;
+        self.push_fragment_from(fragment, 0);
+    }
+
+    fn push_fragment_from(&mut self, fragment: &EmittedText, mut cursor: usize) {
         for span in &fragment.verbatim {
-            self.push_str(&fragment.text[cursor..span.start]);
-            self.push_verbatim(&fragment.text[span.start..span.end], false);
+            if span.end <= cursor {
+                continue;
+            }
+            let start = span.start.max(cursor);
+            self.push_str(&fragment.text[cursor..start]);
+            self.push_verbatim(&fragment.text[start..span.end], false);
             cursor = span.end;
         }
         self.push_str(&fragment.text[cursor..]);
         if !fragment.text.is_empty() && fragment.preserve_eof_at == fragment.text.len() {
             self.preserve_eof_at = self.text.len();
         }
-    }
-
-    fn push_verbatim_lines(&mut self, text: &str) {
-        assert!(
-            text.is_empty() || text.ends_with('\n') || text.ends_with('\r'),
-            "verbatim line block must end at a line boundary"
-        );
-        self.text.push_str(text);
-        self.line_trim_end = self.text.len();
     }
 
     fn finish(mut self) -> EmittedText {
@@ -713,11 +712,30 @@ fn emit_opening(
     source: &SourceBuffer,
     opening: Span,
     normalized_opening: Option<&str>,
-) {
+    quarto: Option<&QuartoOptions>,
+) -> usize {
     if let Some(normalized_opening) = normalized_opening {
+        if let Some(chunk) = quarto
+            && let Some(promoted) = &chunk.promoted
+        {
+            out.push_verbatim(promoted, false);
+            return chunk.span.end;
+        }
         out.push_str(normalized_opening);
     } else {
         out.push_str(source.slice(opening));
+    }
+    if let Some(chunk) = quarto {
+        out.push_verbatim(
+            chunk
+                .rendered
+                .as_deref()
+                .unwrap_or_else(|| source.slice(chunk.span)),
+            false,
+        );
+        chunk.span.end
+    } else {
+        opening.end
     }
 }
 
@@ -739,10 +757,20 @@ fn emit_external_preserved(
     out: &mut EmitOutput,
     source: &SourceBuffer,
     span: Span,
-    _body: Span,
-    _normalized_opening: Option<&str>,
+    quarto: Option<&QuartoOptions>,
 ) {
-    out.push_str(source.slice(span));
+    if let Some(chunk) = quarto {
+        let start = emit_opening(
+            out,
+            source,
+            Span::new(span.start, chunk.span.start),
+            None,
+            quarto,
+        );
+        out.push_str(source.slice(Span::new(start, span.end)));
+    } else {
+        out.push_str(source.slice(span));
+    }
 }
 
 pub(crate) fn split_renderer_preamble(source: &str) -> (&str, &str) {

@@ -123,6 +123,23 @@ This is __strong__ text.
 }
 
 #[test]
+fn skipped_nested_markdown_keeps_its_quarto_options() {
+    let input = "```{md}\n#| classes: [a,b]\n#   Heading\n```\n";
+    let options = FormatOptions::default();
+    let mut document = parse_source(
+        SourceBuffer::new(input.to_owned()),
+        Span::new(0, input.len()),
+        DocumentKind::Markdown,
+        options,
+        &Config::default(),
+    )
+    .unwrap();
+    document.skip_nested(0);
+    let output = emit_document(&document.finalize(options), &PluginRegistry::default()).unwrap();
+    assert_eq!(output, input);
+}
+
+#[test]
 fn embedded_markdown_string_emit_consumes_nested_document_plan() {
     let input = "# fmt: markdown\nDOC = \"\"\"\n#   Title ##\n\"\"\"\n";
     let source = SourceBuffer::new(input.to_owned());

@@ -1,0 +1,137 @@
+-- args
+format --stdin-file-path post.qmd --verify --compact --wrap 32 --line-width 32 --prose-width 27 --skip-embedded-formatters
+-- stdin
+```{julia, echo=FALSE, warning=FALSE}
+#| label: intro
+#| fig-width: 5
+x
+```
+
+```{python}
+#| description: This figure shows the average daily temperature for each month of the year.
+#| fig-width: [3,4]
+x
+```
+
+```{r}
+#| fig-cap: "example\n"
+plot(x)
+```
+
+```{title="Example" .python}
+#| values: [a,b]
+x
+```
+
+```{r,echo=FALSE,warning=FALSE,eval=FALSE}
+#| fig-cap: Average daily temperatures in June
+plot(x)
+```
+
+```{r}
+#| fig-cap: "1,000"
+plot(x)
+```
+
+```{r}
+#| fig.cap: NULL
+plot(x)
+```
+
+```{r}
+#| fig-cap: "A lengthy caption with a line\u2028break"
+plot(x)
+```
+
+```{julia, echo=FALSE, warning=FALSE}
+#| # Notebook tags
+#| tags: [a,b]
+x
+```
+
+```{python, echo=FALSE, warning=FALSE}
+#| # Notebook tags
+#| tags: [a,b]
+x=1
+```
+
+```{r}
+#| fig-cap: A line  with extra text here.
+plot(x)
+```
+
+```{yaml,echo=FALSE}
+#| values: [a,b]
+```
+-- stdout
+```{julia}
+#| echo: false
+#| warning: false
+#| label: intro
+#| fig-width: 5
+x
+```
+
+```{python}
+#| description: This figure shows the average daily temperature for each month of the year.
+#| fig-width: [3, 4]
+x
+```
+
+```{r}
+#| fig-cap: "example\n"
+plot(x)
+```
+
+```{title="Example" .python}
+#| values: [a,b]
+x
+```
+
+```{r,echo=FALSE,warning=FALSE,eval=FALSE}
+#| fig-cap: >-
+#|   Average daily temperatures
+#|   in June
+plot(x)
+```
+
+```{r}
+#| fig-cap: "1,000"
+plot(x)
+```
+
+```{r}
+#| fig.cap: NULL
+plot(x)
+```
+
+```{r}
+#| fig-cap: "A lengthy caption with a line\u2028break"
+plot(x)
+```
+
+```{julia}
+#| echo: false
+#| warning: false
+#| # Notebook tags
+#| tags: [a, b]
+x
+```
+
+```{python, echo=FALSE, warning=FALSE}
+#| # Notebook tags
+#| tags: [a,b]
+x=1
+```
+
+```{r}
+#| fig-cap: A line  with extra text here.
+plot(x)
+```
+
+```{yaml,echo=FALSE}
+#| values: [a,b]
+```
+-- stderr
+-- status
+0

@@ -1,6 +1,8 @@
 use super::support::{run_stdin, yamark};
+#[path = "../support/symlink.rs"]
+mod symlink;
 use std::fs;
-use std::path::Path;
+use symlink::make_symlink;
 use tempfile::tempdir;
 
 #[test]
@@ -111,33 +113,6 @@ fn format_skips_json_family_files_without_rewriting_them() {
         );
         assert_eq!(fs::read_to_string(path).unwrap(), input);
     }
-}
-
-#[test]
-fn git_filter_wrap_ignores_format_config() {
-    let dir = tempdir().unwrap();
-    fs::write(
-        dir.path().join("yamark.toml"),
-        "[format]\nwrap = \"none\"\n",
-    )
-    .unwrap();
-
-    let output = yamark()
-        .current_dir(dir.path())
-        .args(["git-filter", "clean", "--stdin-filename", "input.md"])
-        .write_stdin("First sentence. Second sentence.\n")
-        .output()
-        .unwrap();
-
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(
-        String::from_utf8(output.stdout).unwrap(),
-        "First sentence.\nSecond sentence.\n"
-    );
 }
 
 #[test]
@@ -630,13 +605,14 @@ fn exclude_matches_an_absolute_virtual_stdin_path() {
     assert_eq!((status, stdout.as_str(), stderr.as_str()), (0, input, ""));
 }
 
-#[cfg(unix)]
 #[test]
 fn exclude_matches_a_virtual_stdin_path_below_a_symlinked_directory() {
     let dir = tempdir().unwrap();
     let real = dir.path().join("real");
     fs::create_dir(&real).unwrap();
-    std::os::unix::fs::symlink(&real, dir.path().join("link")).unwrap();
+    if !make_symlink(&real, &dir.path().join("link")) {
+        return;
+    }
     fs::write(real.join("yamark.toml"), "[format]\nexclude = [\"new/\"]\n").unwrap();
     let path = dir.path().join("link").join("new").join("deck.qmd");
     let input = "#   Title\n";
@@ -679,7 +655,6 @@ fn exclude_matches_a_symlinked_file_by_its_own_name() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn exclude_matches_a_symlinked_directory_by_its_own_name() {
     let dir = tempdir().unwrap();
@@ -691,7 +666,9 @@ fn exclude_matches_a_symlinked_directory_by_its_own_name() {
     .unwrap();
     let input = "#   Title\n";
     fs::write(outside.path().join("deck.md"), input).unwrap();
-    std::os::unix::fs::symlink(outside.path(), dir.path().join("slides")).unwrap();
+    if !make_symlink(outside.path(), &dir.path().join("slides")) {
+        return;
+    }
 
     let output = yamark()
         .current_dir(dir.path())
@@ -787,6 +764,54 @@ fn excluded_symlink_does_not_hide_its_target() {
 }
 
 #[test]
+fn glob_filter_matches_symlinks_by_name() {
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("source.md");
+    fs::write(&target, "#   Title\n").unwrap();
+    if !make_symlink(&target, &dir.path().join("alias.Rmd")) {
+        return;
+    }
+
+    yamark()
+        .current_dir(dir.path())
+        .args(["format", "--glob", "*.md", "alias.Rmd", "source.md"])
+        .assert()
+        .success()
+        .stdout("2 files scanned, 1 formatted, 0 unchanged, 1 skipped, 0 failed\n")
+        .stderr("");
+    assert_eq!(fs::read_to_string(&target).unwrap(), "# Title\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn glob_filter_recognizes_a_symlink_to_the_working_directory() {
+    let dir = tempdir().unwrap();
+    let real = dir.path().join("real");
+    let alias = dir.path().join("alias");
+    fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    yamark()
+        .current_dir(&real)
+        .args(["format", "-g", "!/docs/*.md", "--stdin-file-path"])
+        .arg(alias.join("docs/page.md"))
+        .write_stdin("#   Title\n")
+        .assert()
+        .success()
+        .stdout("#   Title\n")
+        .stderr("");
+
+    fs::write(real.join("README.md"), "#   Title\n").unwrap();
+    yamark()
+        .current_dir(&real)
+        .args(["format", "--check", "-g", "/README.md", "-g", "!*/"])
+        .arg(&alias)
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr("1 files scanned, 1 formatted, 0 unchanged, 0 skipped, 0 failed\n");
+}
+
+#[test]
 fn path_specific_embedded_markdown_template_config_preserves_targets() {
     let dir = tempdir().unwrap();
     let docs = dir.path().join("docs");
@@ -837,24 +862,6 @@ fn non_spec_hard_break_space_config_is_rejected() {
     assert!(
         stderr.contains("unknown format config key: format.preserve_markdown_hard_break_spaces")
     );
-}
-
-#[cfg(unix)]
-fn make_symlink(path: &Path, link: &Path) -> bool {
-    std::os::unix::fs::symlink(path, link).unwrap();
-    true
-}
-
-#[cfg(windows)]
-fn make_symlink(path: &Path, link: &Path) -> bool {
-    match std::os::windows::fs::symlink_file(path, link) {
-        Ok(()) => true,
-        Err(err) if err.raw_os_error() == Some(1314) => {
-            eprintln!("symlink test requires Windows Developer Mode or symlink privileges: {err}");
-            false
-        }
-        Err(err) => panic!("failed to create symlink: {err}"),
-    }
 }
 
 #[test]

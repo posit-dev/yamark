@@ -1,5 +1,5 @@
 -- args
-format --stdin-file-path post.qmd --wrap sentence:24 --skip-embedded-formatters
+format --stdin-file-path post.qmd --wrap sentence:24 --skip-embedded-formatters --verify
 -- stdin
 ```{yaml,echo=FALSE,warning=FALSE}
 tags: [a,b]

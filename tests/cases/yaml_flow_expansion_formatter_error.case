@@ -1,0 +1,14 @@
+-- args
+format --stdin-file-path lorem.yaml --config tests/fixtures/external_formatter_empty.toml --verify --line-width 16 --indent-width 4
+-- stdin
+a: # chart
+ [title: legend,height: 400]
+# fmt: embedded lorem
+lorem: |
+    Lorem ipsum.
+  # Dolor sit amet.
+-- stdout
+-- stderr
+lorem.yaml:4:8: error: blank embedded output would absorb a following YAML comment
+-- status
+1

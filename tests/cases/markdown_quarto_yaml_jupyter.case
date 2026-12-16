@@ -1,0 +1,39 @@
+-- args
+format --stdin-file-path post.qmd --verify --wrap none --prose-width 27 --skip-embedded-formatters
+-- stdin
+---
+jupyter: ir
+...
+
+```{r}
+#| description: This figure shows the average daily temperature for each month of the year.
+#| fig-width: [3,4]
+plot(x)
+```
+
+- Item
+
+  ```{r}
+  #| description: This figure shows the average daily temperature for each month of the year.
+  plot(x)
+  ```
+-- stdout
+---
+jupyter: ir
+...
+
+```{r}
+#| description: This figure shows the average daily temperature for each month of the year.
+#| fig-width: [3, 4]
+plot(x)
+```
+
+- Item
+
+  ```{r}
+  #| description: This figure shows the average daily temperature for each month of the year.
+  plot(x)
+  ```
+-- stderr
+-- status
+0

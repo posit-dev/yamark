@@ -4,6 +4,7 @@ use crate::core::document::{
 };
 use crate::core::emit::emit_prepared_tree;
 use crate::core::source::{MAX_SOURCE_SPAN_OFFSET, SourceBuffer, Span};
+use crate::core::yaml_equivalence::YamlValidation;
 use crate::diagnostic::{Result, YamarkError};
 use crate::plugins::PluginRegistry;
 
@@ -78,6 +79,11 @@ fn parse_source_for_formatting(
         DocumentKind::Markdown => {
             crate::core::markdown::parse_markdown_for_formatting(source, range, options, config)
         }
+        DocumentKind::Yaml if yaml_has_line_leading_template_opener(source, config) => {
+            let mut document = Document::new(kind, range);
+            document.skip_file = true;
+            Ok(document)
+        }
         DocumentKind::Yaml if collect_trace => {
             crate::core::yaml::parse_yaml_for_formatting_with_trace(source, range, options, config)
         }
@@ -99,6 +105,28 @@ fn parse_source_for_formatting(
             config,
         ),
     }
+}
+
+// Only the start of an opener is constrained to the line. The opener itself
+// can include indentation or a line break, so match against the full source.
+fn yaml_has_line_leading_template_opener(source: &SourceBuffer, config: &Config) -> bool {
+    let content_start = source.bom.map_or(0, Span::end);
+    for line in &source.lines {
+        let tail = &source.as_str()[line.text.start().max(content_start)..];
+        for (offset, ch) in tail.char_indices() {
+            if config
+                .template_delimiters
+                .iter()
+                .any(|d| tail[offset..].starts_with(&d.open))
+            {
+                return true;
+            }
+            if matches!(ch, '\r' | '\n') || !ch.is_whitespace() {
+                break;
+            }
+        }
+    }
+    false
 }
 
 fn parse_source_for_validation(
@@ -164,7 +192,7 @@ pub fn format_source_report(
     config: &Config,
     plugins: &PluginRegistry,
 ) -> Result<FormattedDocument> {
-    format_source_report_with_policy(path_kind, input, options, config, plugins, false, false)
+    format_source_report_with_policy(path_kind, input, options, config, plugins, false, None)
 }
 
 pub fn format_source_report_with_trace(
@@ -174,7 +202,7 @@ pub fn format_source_report_with_trace(
     config: &Config,
     plugins: &PluginRegistry,
 ) -> Result<FormattedDocument> {
-    format_source_report_with_policy(path_kind, input, options, config, plugins, true, false)
+    format_source_report_with_policy(path_kind, input, options, config, plugins, true, None)
 }
 
 pub(crate) fn format_source_report_with_policy(
@@ -184,7 +212,7 @@ pub(crate) fn format_source_report_with_policy(
     config: &Config,
     plugins: &PluginRegistry,
     collect_trace: bool,
-    verify_output: bool,
+    verification: Option<YamlValidation>,
 ) -> Result<FormattedDocument> {
     let Some(kind) = DocumentKind::from_file_kind(path_kind) else {
         return Err(YamarkError::new("unsupported file type"));
@@ -194,6 +222,11 @@ pub(crate) fn format_source_report_with_policy(
     let range = Span::new(0, source.as_str().len());
     let document =
         parse_source_for_formatting(&source, range, kind, options, config, collect_trace)?;
+    if let Some(YamlValidation::Quarto | YamlValidation::QuartoKnitr) = verification
+        && !crate::core::markdown::simple_quarto_options(&source, &document)
+    {
+        return Err(YamarkError::new("unsupported Quarto option mapping"));
+    }
     let input_trace = document.trace;
     let source_lines = source.lines.len();
     let mode = match kind {
@@ -215,7 +248,7 @@ pub(crate) fn format_source_report_with_policy(
         emit_prepared_tree(prepared.source(), prepared.tree(), plugins)?;
     let changed = output != prepared.source().as_str();
     let mut output_parse_passes = 0;
-    if verify_output
+    if let Some(validation) = verification
         && changed
         && output_requires_yaml_validation(kind, prepared.tree().document(), &output)
     {
@@ -223,6 +256,7 @@ pub(crate) fn format_source_report_with_policy(
         let before = crate::core::yaml_equivalence::capture_yaml_validation_snapshot(
             source.into_string(),
             document,
+            validation,
         );
         let yaml_node_capacity_hint = before.node_capacity_hint_for_root_yaml().unwrap_or(0);
         let output_source = SourceBuffer::new(output);

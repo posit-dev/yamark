@@ -1,0 +1,18 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "[format]\nexclude = ['#notes.md']\n",
+    "#notes.md": "#   Keep\n"
+  }
+}
+-- args
+format --config yamark.toml #notes.md
+-- stdin
+-- stdout
+-- stderr
+yamark.toml:1:1: error: format.exclude: error parsing glob '#notes.md': escape the leading # as \#
+-- git-worktree
+{"#notes.md": "#   Keep\n"}
+-- status
+1

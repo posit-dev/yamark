@@ -3,14 +3,16 @@
 mod diff;
 mod paths;
 
+pub(crate) use paths::GlobFilter;
 use paths::{format_single_explicit_file, format_streaming_candidates};
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::config::{Config, discover_config_path};
+use crate::config::{Config, discover_config_path, discover_format_config_path};
 use crate::core::document::{FileKind, FormatOptions, MarkdownTableWidths, MarkdownWrap};
 use crate::core::parser::format_source_report_with_policy;
+use crate::core::yaml_equivalence::YamlValidation;
 use crate::diagnostic::{Diagnostic, Result, YamarkError};
 use crate::json_to_yaml::{JsonSourceKind, json_to_yaml_source};
 use crate::plugins::PluginRegistry;
@@ -140,7 +142,8 @@ pub fn project_source_to_yaml(
         )
         .with_path(path));
     };
-    let mut config = load_config_for_formatted_path(path, config_path)?;
+    let explicit = Config::from_optional_path(config_path)?;
+    let mut config = load_config(path, explicit.as_ref(), discover_config_path)?;
     // JSON-family input cannot contain active YAML templates. Delimiter text
     // in the generated YAML is data and must not preserve a flow collection.
     config.template_delimiters.clear();
@@ -169,10 +172,10 @@ pub(crate) fn format_source_for_path_with_overrides(
     config_path: Option<&Path>,
     execution: FormatExecutionOptions,
 ) -> Result<FormattedSource> {
-    let config = load_config_for_formatted_path(path, config_path)?;
+    let explicit = Config::from_optional_path(config_path)?;
+    let config = load_config_for_formatted_path(path, explicit.as_ref())?;
     if config.excludes(path) {
-        // Editors and Git filters use the output, so return excluded input
-        // unchanged.
+        // Editors use the output, so return excluded input unchanged.
         return Ok(FormattedSource {
             output: input,
             changed: false,
@@ -216,7 +219,9 @@ fn format_source_with_config_as(
         config,
         &plugins,
         execution.collect_trace,
-        execution.verify_output,
+        execution
+            .verify_output
+            .then_some(YamlValidation::Equivalent),
     )
     .map_err(|err| err.with_path(path))?;
     #[cfg(feature = "format-trace")]
@@ -271,27 +276,29 @@ pub fn format_paths_with_trace(
     config_path: Option<PathBuf>,
     collect_trace: bool,
 ) -> Result<FormatRun> {
-    format_paths_with_trace_and_overrides(
+    format_paths_with_options(
         paths,
         options,
         mode,
-        config_path,
+        Config::from_optional_path(config_path.as_deref())?,
         FormatExecutionOptions {
             collect_trace,
             ..FormatExecutionOptions::default()
         },
+        &GlobFilter::default(),
     )
 }
 
-pub(crate) fn format_paths_with_trace_and_overrides(
+pub(crate) fn format_paths_with_options(
     paths: Vec<PathBuf>,
     options: FormatOptions,
     mode: FormatMode,
-    config_path: Option<PathBuf>,
+    config: Option<Config>,
     execution: FormatExecutionOptions,
+    globs: &GlobFilter,
 ) -> Result<FormatRun> {
     if let Some(result) =
-        format_single_explicit_file(&paths, options, mode, config_path.as_deref(), execution)
+        format_single_explicit_file(&paths, options, mode, config.as_ref(), execution, globs)
     {
         let outcome = result?;
         let mut run = FormatRun::default();
@@ -302,7 +309,7 @@ pub(crate) fn format_paths_with_trace_and_overrides(
     }
 
     let (mut outcomes, scanned) =
-        format_streaming_candidates(paths, options, mode, config_path.as_deref(), execution)?;
+        format_streaming_candidates(paths, options, mode, config, execution, globs)?;
     outcomes.sort_by_key(|outcome| outcome.index);
 
     let mut run = FormatRun::default();
@@ -368,12 +375,20 @@ fn sort_diagnostics(diagnostics: &mut [Diagnostic]) {
 
 pub(crate) fn load_config_for_formatted_path(
     path: &Path,
-    explicit: Option<&Path>,
+    explicit: Option<&Config>,
 ) -> Result<Config> {
-    if let Some(config_path) = explicit {
-        return Config::from_path(config_path).map(|config| config.for_formatted_path(path));
+    load_config(path, explicit, discover_format_config_path)
+}
+
+fn load_config(
+    path: &Path,
+    explicit: Option<&Config>,
+    discover: fn(&Path) -> Option<PathBuf>,
+) -> Result<Config> {
+    if let Some(config) = explicit {
+        return Ok(config.for_formatted_path(path));
     }
-    if let Some(config_path) = discover_config_path(path) {
+    if let Some(config_path) = discover(path) {
         return Config::from_path(&config_path).map(|config| config.for_formatted_path(path));
     }
     Ok(Config::default())
