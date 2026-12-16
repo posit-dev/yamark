@@ -123,7 +123,7 @@ pub(super) fn code_fence_language(text: &str) -> Option<String> {
 
 // In {yaml,echo=FALSE} the language and first option share a token.
 // Read the language before a quoted option can be mistaken for a class.
-pub(super) fn compact_quarto_language(text: &str) -> Option<String> {
+pub(crate) fn compact_quarto_language(text: &str) -> Option<String> {
     let inner = braced_code_fence_inner(code_fence_info(text)?)?;
     let (name, options) = inner.trim_start().split_once(',')?;
     if name.contains(char::is_whitespace)

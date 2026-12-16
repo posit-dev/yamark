@@ -9,6 +9,15 @@ format --stdin-file-path post.qmd --wrap sentence:24 --verify
 ```{yaml,echo=FALSE}
 text: "first\n---\nsecond"
 ```
+
+```{yaml,echo=FALSE}
+text: "first\x20\nsecond"
+```
+
+> ```{yml,echo=FALSE,warning=FALSE}
+> #| label: example
+> text: !!str "first\nsecond\t"
+> ```
 -- stdout
 > ```{yml,echo=FALSE,warning=FALSE}
 > --- [one,
@@ -21,6 +30,15 @@ text: |-
   ---
   second
 ```
+
+```{yaml,echo=FALSE}
+text: "first\x20\nsecond"
+```
+
+> ```{yml,echo=FALSE,warning=FALSE}
+> #| label: example
+> text: !!str "first\nsecond\t"
+> ```
 -- stderr
 -- status
 0

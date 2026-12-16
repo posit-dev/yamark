@@ -305,22 +305,30 @@ fn emit_document_inner(
                 safety,
                 ..
             } => {
-                let start = emit_opening(
-                    &mut out,
-                    source,
-                    *opening,
-                    normalized_opening.as_deref(),
-                    quarto,
-                );
-                if let Some(nested) = nested {
+                let body = if let Some(nested) = nested {
+                    let nested = &document.nested[*nested];
                     let mut nested_output = emit_document_inner(
                         source,
-                        &document.nested[*nested],
+                        nested,
                         state.markdown_options(options),
                         plugins,
                         context,
                         false,
                     )?;
+                    // Markdown cleanup would strip significant spaces or tabs
+                    // exposed by converting a quoted value to a literal block.
+                    if nested.kind == DocumentKind::Yaml
+                        && crate::core::markdown::compact_quarto_language(source.slice(*opening))
+                            .is_some()
+                        && crate::core::lines::text_lines(&nested_output.text)
+                            .any(|line| line.body.ends_with([' ', '\t']))
+                    {
+                        out.push_verbatim(source.slice(node.span), true);
+                        cursor = node.span.end;
+                        previous_adjacent_div = false;
+                        index += 1;
+                        continue;
+                    }
                     if !nested_output.text.is_empty()
                         && !nested_output.text.ends_with('\n')
                         && !nested_output.text.ends_with('\r')
@@ -330,6 +338,18 @@ fn emit_document_inner(
                             .push_str(line_ending_for_span(source, *opening));
                     }
                     ensure_code_fence_safe(&nested_output.text, *safety, source, *opening)?;
+                    Some(nested_output)
+                } else {
+                    None
+                };
+                let start = emit_opening(
+                    &mut out,
+                    source,
+                    *opening,
+                    normalized_opening.as_deref(),
+                    quarto,
+                );
+                if let Some(nested_output) = body {
                     // The nested Markdown parser preserved the option prefix
                     // while classifying blocks across this boundary.
                     out.push_fragment_from(&nested_output, start - opening.end);

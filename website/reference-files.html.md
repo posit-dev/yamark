@@ -168,6 +168,11 @@ parser skips the body or it recognizes a document marker (`---` or
 `...`). These markers can change meaning when reindented. Marker text
 inside a literal scalar still formats as part of the scalar.
 
+Yamark also preserves a compact YAML chunk when converting a string to
+a block scalar would leave significant spaces or tabs at the end of a
+line. For example, `text: "first\x20\nsecond"` keeps its quotes so
+Markdown cleanup cannot strip the space after `first`.
+
 For `md` and `markdown`, Yamark leaves the entire chunk unchanged when
 the first option immediately follows the comma, as in `{md,echo=FALSE}`.
 Use a space after the comma, as in `{md, echo=FALSE}`, to format the body.
