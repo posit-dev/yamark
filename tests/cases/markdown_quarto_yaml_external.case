@@ -13,6 +13,13 @@ x=1
 x=1
 ```
 
+```python
+
+
+  #| eval: false
+x=1
+```
+
 > ```{python}
 > #| values: [a,b]
 > #| fmt: skip
@@ -30,6 +37,13 @@ x = 1
 
 ```python
 #| values: [a,b]
+x = 1
+```
+
+```python
+
+
+  #| eval: false
 x = 1
 ```
 

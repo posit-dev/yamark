@@ -12,7 +12,7 @@ use crate::config::Config;
 use crate::core::directives::{
     Directive, DirectiveDelta, DirectiveEngine, DirectiveState, Scope, TemplateDelimiter,
     contains_markdown_template_span, file_scope_delta, parse_markdown_html_directive,
-    parse_markdown_html_directive_checked, parse_yaml_hash_directive,
+    parse_markdown_html_directive_checked,
 };
 use crate::core::document::{
     Document, DocumentKind, EmitPlan, FormatOptions, MarkdownNodeKind, Node, NodeKind,
@@ -25,7 +25,6 @@ use containers::{
     definition_list_supported, footnote_block_end, footnote_definition_at, list_block_end,
     list_block_supported, list_item_at,
 };
-pub(crate) use fences::simple_quarto_options;
 use fences::{
     backtick_fence_has_trailing_info, code_cell_formatter_body, code_fence_at,
     code_fence_code_cell_without_language, code_fence_info, code_fence_is_code_cell,
@@ -33,6 +32,7 @@ use fences::{
     code_fence_raw_format, find_code_fence_closing, normalized_code_fence_opening,
     quarto_options_end,
 };
+pub(crate) use fences::{promoted_quarto_opening, simple_quarto_options};
 use frontmatter::{find_front_matter_closing, front_matter_markdown_delta, front_matter_opening};
 pub(crate) use list::{
     ListBlockKind, ListItem, ListStructure, leading_spaces as leading_list_spaces,
@@ -43,6 +43,12 @@ use planning::{
     push_structural_markdown_format_node, validate_markdown_format_target,
 };
 pub(crate) use planning::{document_emit_options, finalize_document, release_planning};
+
+// Other languages can use different markers. A leading `#|` in a Markdown
+// example can even be part of an indented code block.
+pub(super) fn supports_quarto_comments(language: &str) -> bool {
+    matches!(language, "r" | "python")
+}
 
 pub(crate) fn parse_markdown(
     source: &SourceBuffer,
@@ -752,8 +758,19 @@ fn parse_markdown_blocks(
             }
             let compact = fences::compact_quarto_language(text);
             let compact_markdown = matches!(compact.as_deref(), Some("md" | "markdown"));
-            let preserve_unsupported_yaml =
-                !document || matches!(compact.as_deref(), Some("yaml" | "yml"));
+            let preserve_compact = compact.as_deref().is_some_and(|name| {
+                if fences::may_override_engine(text, source.slice(content)) {
+                    return true;
+                }
+                if compact_markdown {
+                    // A rule can be a YAML delimiter, or become one during formatting.
+                    (i + 1..closing).any(|line| nested_markdown_rule(source.line_text(line)))
+                } else {
+                    // Container fragments lack the caller's formatter registry.
+                    in_container || !supports_quarto_comments(name)
+                }
+            });
+            let is_compact = compact.is_some();
             let language = compact.or_else(|| code_fence_language(text));
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
@@ -764,11 +781,8 @@ fn parse_markdown_blocks(
             let option_language = has_options
                 .then(|| fences::quarto_option_language(text))
                 .flatten();
-            // A rule can be a YAML delimiter, or become one during formatting.
-            let local_skip = code_fence_local_skip(text)
-                || prefix_end.is_none()
-                || (compact_markdown
-                    && (i + 1..closing).any(|line| nested_markdown_rule(source.line_text(line))));
+            let local_skip =
+                code_fence_local_skip(text) || prefix_end.is_none() || preserve_compact;
             let language_has_formatter = language.as_deref().is_some_and(|language| {
                 crate::plugins::PluginRegistry::is_known_formatter(config, language)
             });
@@ -785,7 +799,8 @@ fn parse_markdown_blocks(
                 || raw_format
                 || code_cell_without_language;
             if local_skip
-                && (matches!(language.as_deref(), Some("markdown" | "md"))
+                && (is_compact
+                    || matches!(language.as_deref(), Some("markdown" | "md"))
                     || option_language.is_some())
             {
                 // Keep the fence plan so enclosing fragments retain verbatim spans.
@@ -795,7 +810,7 @@ fn parse_markdown_blocks(
             let state_value = doc.state(state).clone();
             let nested_options = state_value.markdown_options(options);
             // Adding #| lines to compact Markdown can change a leading directive's scope.
-            let mut normalized_opening = (!local_skip && !compact_markdown)
+            let normalized_opening = (!local_skip && !compact_markdown)
                 .then(|| {
                     normalized_code_fence_opening(
                         source.line_full(i),
@@ -829,31 +844,13 @@ fn parse_markdown_blocks(
                 None
             } else {
                 match language.as_deref().or(promoted_language.as_deref()) {
-                    Some("yaml" | "yml") => {
-                        let yaml = parse_nested_yaml_fence(
-                            source,
-                            content,
-                            nested_options,
-                            &nested_config,
-                            mode,
-                            preserve_unsupported_yaml,
-                        )?;
-                        // Adding options would change a skipped body or move
-                        // a first-line directive that infers its scope.
-                        if normalized_opening
-                            .as_deref()
-                            .and_then(fences::promoted_quarto_opening)
-                            .is_some()
-                            && (yaml.skip_file
-                                || !matches!(
-                                    parse_yaml_hash_directive(source.line_text(i + 1)),
-                                    Ok(None)
-                                ))
-                        {
-                            normalized_opening = None;
-                        }
-                        Some(doc.push_nested(yaml))
-                    }
+                    Some("yaml" | "yml") => Some(doc.push_nested(parse_nested_yaml_fence(
+                        source,
+                        content,
+                        nested_options,
+                        &nested_config,
+                        mode,
+                    )?)),
                     Some("markdown" | "md") => Some(doc.push_nested(parse_markdown_blocks(
                         source,
                         content,
@@ -999,19 +996,7 @@ fn parse_nested_yaml_fence(
     options: FormatOptions,
     config: &Config,
     mode: MarkdownParseMode,
-    preserve_unsupported_yaml: bool,
 ) -> Result<Document> {
-    // Concrete plans also emit nested Markdown fragments. Rewriting an
-    // unsupported YAML fence there can strip block scalar indentation.
-    let parse = |source: &SourceBuffer, range| match mode {
-        MarkdownParseMode::Concrete if preserve_unsupported_yaml => {
-            crate::core::yaml::parse_yaml_for_formatting_with_trace(source, range, options, config)
-        }
-        MarkdownParseMode::ConcreteValidation if preserve_unsupported_yaml => {
-            crate::core::yaml::parse_yaml_for_validation(source, range, options, config, 0)
-        }
-        _ => parse_nested_yaml(source, range, options, config, mode),
-    };
     // Fence bodies contain whole source lines. Inspect their indexed endpoints
     // first so already-clean bodies keep borrowing the original source.
     let lines = &source.lines[source.line_at_byte(range.start)..source.line_at_byte(range.end)];
@@ -1021,7 +1006,7 @@ fn parse_nested_yaml_fence(
             Some(b' ' | b'\t')
         )
     }) {
-        return parse(source, range);
+        return parse_nested_yaml(source, range, options, config, mode);
     }
 
     // Markdown removes code-body trailing whitespace. Do it before YAML chooses
@@ -1036,7 +1021,7 @@ fn parse_nested_yaml_fence(
     let (line, column) = source.line_column_at_byte(range.start);
     let cleaned = SourceBuffer::nested(cleaned).with_diagnostic_origin(line, column);
     let cleaned_range = Span::new(0, cleaned.as_str().len());
-    let mut nested = parse(&cleaned, cleaned_range)?;
+    let mut nested = parse_nested_yaml(&cleaned, cleaned_range, options, config, mode)?;
     nested.source = Some(cleaned);
     Ok(nested)
 }

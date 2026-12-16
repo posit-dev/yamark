@@ -18,6 +18,76 @@ x=1
 #| eval: false
 x=1
 ```
+
+```{python,echo=FALSE}
+#| label: original
+
+# | eval: false
+x=1
+```
+
+```{python,echo=FALSE}
+
+
+#| tags: [hide-cell]
+x=1
+```
+
+```{r,engine="python"}
+x=1
+```
+
+```{r,echo=FALSE}
+#| engine: python
+x=1
+```
+
+```{r,echo=FALSE}
+#| "\u0065ngine": python
+x=1
+```
+
+> ```{r,echo=FALSE}
+> x=1
+> ```
+
+```{js,echo=FALSE}
+//| engine: python
+x=1 // 2
+```
+
+```{js,echo=FALSE}
+
+//| eval: false
+x=1
+```
+
+```{js, echo=FALSE}
+x=1
+```
+
+~~~~mdformat
+
+    #| echo: false
+    print(1)
+~~~~
+
+- Item.
+
+  ~~~~yaml
+  body: !markdown |
+    ```{r,echo=FALSE}
+    x=1
+    ```
+  ~~~~
+
+~~~~yaml
+body: !markdown "~~~{r,echo=FALSE}\nx=1\n~~~\n"
+also: !md |
+  ~~~{r,echo=FALSE}
+  x=1
+  ~~~
+~~~~
 -- stdout
 ```{r}
 #| echo: false
@@ -36,13 +106,83 @@ x = 1
 x = 1
 ```
 
-```{python}
-#| echo: false
-#| warning: false
+```{python,echo=FALSE,warning=FALSE}
 
 #| eval: false
 x = 1
 ```
+
+```{python,echo=FALSE}
+#| label: original
+
+# | eval: false
+x = 1
+```
+
+```{python,echo=FALSE}
+
+
+#| tags: [hide-cell]
+x = 1
+```
+
+```{r,engine="python"}
+x=1
+```
+
+```{r,echo=FALSE}
+#| engine: python
+x=1
+```
+
+```{r,echo=FALSE}
+#| "\u0065ngine": python
+x=1
+```
+
+> ```{r,echo=FALSE}
+> x=1
+> ```
+
+```{js,echo=FALSE}
+//| engine: python
+x=1 // 2
+```
+
+```{js,echo=FALSE}
+
+//| eval: false
+x=1
+```
+
+```{js, echo=FALSE}
+x = 1;
+```
+
+~~~~mdformat
+    #| echo: false
+    print(1)
+~~~~
+
+- Item.
+
+  ~~~~yaml
+  body: !markdown |
+    ```{r,echo=FALSE}
+    x=1
+    ```
+  ~~~~
+
+~~~~yaml
+body: !markdown |
+  ~~~{r,echo=FALSE}
+  x=1
+  ~~~
+also: !md |
+  ~~~{r,echo=FALSE}
+  x=1
+  ~~~
+~~~~
 -- stderr
 -- status
 0

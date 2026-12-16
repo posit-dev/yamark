@@ -158,38 +158,62 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         leading: Vec<YamlTrivia>,
         content_start: usize,
     ) -> Result<YamlNodeId> {
-        if let Some(scan) = flow_collection_block_from_value(
-            self.source,
-            self.line,
-            self.end,
-            content_start,
-            self.source.lines[self.line].text.start() + content_start,
-        ) {
+        let line = self.source.lines[self.line];
+        let start = line.text.start() + content_start;
+        if let Some(scan) =
+            flow_collection_block_from_value(self.source, self.line, self.end, content_start, start)
+        {
             match scan {
                 FlowCollectionScan::Complete(block) => {
                     return self.parse_flow_collection_block(block, leading);
                 }
                 FlowCollectionScan::Incomplete => {
-                    let line = self.source.lines[self.line];
-                    return self.parse_opaque_flow_node(
-                        Span::new(line.text.start() + content_start, line.full.end()),
-                        leading,
-                    );
+                    return self.parse_opaque_flow_node(Span::new(start, line.full.end()), leading);
                 }
             }
         }
 
-        let line = self.source.lines[self.line];
         let text = self.source.line_text(self.line);
-        let line_value = split_line_value_comment(text, content_start, line.text.start());
-        self.reject_populated_same_line_yaml_directive(line_value)?;
-        self.line += 1;
-        let id = self.push_scalar_line_with_comment(
-            Span::new(line.text.start() + content_start, line.full.end()),
-            line_value.value,
-            line_value.trailing_comment,
-            PlainScalarContinuation::None,
-        )?;
+        let id = if let Some(block) = block_scalar_at(self.source, self.line, self.end)
+            && block.value.start == start
+        {
+            self.reject_same_line_yaml_directive(block.trailing_comment)?;
+            let state = self
+                .engine
+                .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlScalar);
+            self.validate_inline_scalar_directive_target(state, block.value)?;
+            // Preserve the whole scalar. The marker already belongs to leading trivia.
+            self.line = self.source.line_at_byte(block.full.end.saturating_sub(1)) + 1;
+            self.push_planned_yaml_node(YamlAstNode::semantic(
+                YamlAstKind::Opaque(YamlOpaque {
+                    reason: YamlOpaqueReason::UnsupportedLine,
+                }),
+                Span::new(start, block.full.end),
+                Vec::new(),
+                state,
+            ))
+        } else {
+            let line_value = split_line_value_comment(text, content_start, line.text.start());
+            self.reject_populated_same_line_yaml_directive(line_value)?;
+            self.line += 1;
+            self.push_scalar_line_with_comment(
+                Span::new(start, line.full.end()),
+                line_value.value,
+                line_value.trailing_comment,
+                PlainScalarContinuation::None,
+            )?
+        };
+        // Inline Markdown would also create a block header in this position.
+        if self.doc.state(self.ast.node(id).state).markdown_target
+            && text.starts_with("---")
+            && text[content_start..].starts_with(['!', '&'])
+        {
+            return Err(yaml_error_at(
+                self.source,
+                start,
+                "fmt: markdown cannot target a tagged or anchored scalar on a document marker line",
+            ));
+        }
         self.ast.node_mut(id).leading_trivia = leading.into();
         Ok(id)
     }

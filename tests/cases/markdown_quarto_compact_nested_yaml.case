@@ -4,14 +4,12 @@ format --stdin-file-path input.yaml --verify
 # fmt: markdown
 body: |
   ~~~~{md,echo=FALSE}
-  ```yaml
-  --- |
-    one
-    two
+  ```{yaml,echo=FALSE}
+  tags: [a,b]
   ```
 
   > ```yaml
-  > --- |
+  > --- !!str |
   >   one
   >   two
   > ```
@@ -24,14 +22,12 @@ body: |
 # fmt: markdown
 body: |
   ~~~~{md,echo=FALSE}
-  ```yaml
-  --- |
-    one
-    two
+  ```{yaml,echo=FALSE}
+  tags: [a,b]
   ```
 
   > ```yaml
-  > --- |
+  > --- !!str |
   >   one
   >   two
   > ```

@@ -1,0 +1,49 @@
+-- args
+format --stdin-file-path post.qmd --wrap sentence:24 --verify
+-- stdin
+```{yaml,echo=FALSE}
+summary: It's sunny # note
+```
+
+~~~{yml,echo=FALSE,warning=FALSE}  
+#| values: [a,b]  
+tags: [a,b]  
+~~~  
+
+```{yaml,label}
+tags: [a,b]
+```
+
+> ```{yaml,caption="An .md example"}
+> # fmt: off
+> tags: [a,b]
+> ```
+
+```{yaml, echo=FALSE}
+tags: [a,b]
+```
+-- stdout
+```{yaml,echo=FALSE}
+summary: It's sunny # note
+```
+
+~~~{yml,echo=FALSE,warning=FALSE}  
+#| values: [a,b]  
+tags: [a,b]  
+~~~  
+
+```{yaml,label}
+tags: [a,b]
+```
+
+> ```{yaml,caption="An .md example"}
+> # fmt: off
+> tags: [a,b]
+> ```
+
+```{yaml, echo=FALSE}
+tags: [a, b]
+```
+-- stderr
+-- status
+0

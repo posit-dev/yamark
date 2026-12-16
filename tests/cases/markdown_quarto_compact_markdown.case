@@ -18,6 +18,11 @@ This line is longer than the limit.
 tags: [a,b]
 ```
 
+```{md,echo=FALSE}
+#| engine: python
+This line is longer than the limit.
+```
+
 ```{md,echo=FALSE,warning=FALSE}
 <!-- fmt: template.delimiters "<<" ">>" -->
 
@@ -59,6 +64,11 @@ the limit.
 
 ```{md,caption="This .yaml title"}
 tags: [a,b]
+```
+
+```{md,echo=FALSE}
+#| engine: python
+This line is longer than the limit.
 ```
 
 ```{md,echo=FALSE,warning=FALSE}

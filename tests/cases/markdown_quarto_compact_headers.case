@@ -1,33 +1,14 @@
 -- args
 format --stdin-file-path post.qmd --wrap sentence:24 --skip-embedded-formatters --verify
 -- stdin
-```{yaml,echo=FALSE,warning=FALSE}
-tags: [a,b]
-```
-
-```{yaml,echo=TRUE,fmt=skip}
-tags: [a,b]
-```
-
-```{yaml,echo=FALSE,warning=FALSE}
-# fmt: template.delimiters "<<" ">>"
-
-tags: [a,b]
-```
-
-```{yaml,echo=FALSE,warning=FALSE}
-%YAML 1.2
----
-x: 1
-```
-
-```{yaml,echo=FALSE,warning=FALSE}
-# an example
-# fmt: skip file
-tags: [a,b]
+``` {.python .python}
+# | eval: false
+x=1
 ```
 
 ```{python,echo=FALSE,warning=FALSE}
+  
+#| tags: [hide-cell]
 x=  1
 ```
 
@@ -35,64 +16,35 @@ x=  1
 unchanged
 ```
 
+```{ojs,echo=TRUE,warning=FALSE}
+//| eval: false
+x=1
+```
+
+```{julia, echo=TRUE,fmt=skip}
+x=1
+```
+
 ```{title="Example: .python,echo=FALSE" .yaml}
 tags: [a,b]
 ```
 
 <!-- fmt: skip -->
-```{yaml,echo=FALSE}
+```{yaml, echo=FALSE}
 # fmt: off
 tags: [a,b]
 ```
 
 #    Next
-
-> ---
-> values: [x, # keep
->   y]
-> ---
->
-> #    Title
->
-> ```{yaml,echo=FALSE,warning=FALSE}
-> --- |
->   one
->   two
-> ```
->
-> ```{yaml,echo=FALSE}
-> tags: [a,b]
-> ```
 -- stdout
-```{yaml}
-#| echo: false
-#| warning: false
-tags: [a, b]
-```
-
-```{yaml,echo=TRUE,fmt=skip}
-tags: [a, b]
-```
-
-```{yaml,echo=FALSE,warning=FALSE}
-# fmt: template.delimiters "<<" ">>"
-
-tags: [a, b]
-```
-
-```{yaml,echo=FALSE,warning=FALSE}
-%YAML 1.2
----
-x: 1
-```
-
-```{yaml,echo=FALSE,warning=FALSE}
-# an example
-# fmt: skip file
-tags: [a,b]
+``` {.python .python}
+# | eval: false
+x=1
 ```
 
 ```{python,echo=FALSE,warning=FALSE}
+  
+#| tags: [hide-cell]
 x=  1
 ```
 
@@ -100,34 +52,26 @@ x=  1
 unchanged
 ```
 
+```{ojs,echo=TRUE,warning=FALSE}
+//| eval: false
+x=1
+```
+
+```{julia, echo=TRUE,fmt=skip}
+x=1
+```
+
 ```{title="Example: .python,echo=FALSE" .yaml}
 tags: [a, b]
 ```
 
 <!-- fmt: skip -->
-```{yaml,echo=FALSE}
+```{yaml, echo=FALSE}
 # fmt: off
 tags: [a,b]
 ```
 
 # Next
-
-> ---
-> values: [x, # keep
->   y]
-> ---
->
-> # Title
->
-> ```{yaml,echo=FALSE,warning=FALSE}
-> --- |
->   one
->   two
-> ```
->
-> ```{yaml,echo=FALSE}
-> tags: [a, b]
-> ```
 -- stderr
 -- status
 0

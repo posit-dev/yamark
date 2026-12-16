@@ -1,0 +1,39 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+--- !!str |
+  --- |
+  # fmt: off
+...
+--- !user's | # text
+  msg: [a,b]
+...
+--- !md |
+---not a marker
+...more text
+# fmt: nosuch
+---
+tags: [a,b]
+...
+---
+tags: [a,b]
+-- stdout
+--- !!str |
+  --- |
+  # fmt: off
+...
+--- !user's | # text
+  msg: [a,b]
+...
+--- !md |
+---not a marker
+...more text
+# fmt: nosuch
+---
+tags: [a,b]
+...
+---
+tags: [a, b]
+-- stderr
+-- status
+0

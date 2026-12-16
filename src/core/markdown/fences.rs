@@ -127,12 +127,24 @@ pub(super) fn compact_quarto_language(text: &str) -> Option<String> {
     let inner = braced_code_fence_inner(code_fence_info(text)?)?;
     let (name, options) = inner.trim_start().split_once(',')?;
     if name.contains(char::is_whitespace)
+        || options.is_empty()
         || options.starts_with(char::is_whitespace)
-        || !options.contains('=')
     {
         return None;
     }
-    code_fence_language_token(name)
+    let language = code_fence_language_token(name)?;
+    // An attached label alone also makes a YAML header compact.
+    (options.contains('=') || matches!(language.as_str(), "yaml" | "yml")).then_some(language)
+}
+
+// knitr can override the header language in either set of options.
+// A quoted key can use escapes, e.g. "\u0065ngine". Leave ambiguous
+// chunks intact instead of evaluating R expressions or decoding YAML.
+pub(super) fn may_override_engine(opening: &str, body: &str) -> bool {
+    let (preamble, _) = crate::core::emit::split_renderer_preamble(body);
+    [opening, preamble]
+        .iter()
+        .any(|text| text.contains("engine") || text.contains('\\'))
 }
 
 pub(super) fn code_fence_info(text: &str) -> Option<&str> {
@@ -341,7 +353,7 @@ pub(super) fn quarto_option_language(text: &str) -> Option<String> {
     code_fence_language_token(first).filter(|name| !matches!(name.as_str(), "yaml" | "yml"))
 }
 
-pub(super) fn promoted_quarto_opening(opening: &str) -> Option<(&str, &str)> {
+pub(crate) fn promoted_quarto_opening(opening: &str) -> Option<(&str, &str)> {
     let header = text_lines(opening).next()?.full;
     let options = &opening[header.len()..];
     (!options.is_empty()).then_some((header, options))
