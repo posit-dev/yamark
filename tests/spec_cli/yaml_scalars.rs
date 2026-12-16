@@ -687,9 +687,14 @@ fn yaml_strings_ending_in_colon_remain_quoted() {
 #[test]
 fn yaml_non_ascii_whitespace_is_scalar_content() {
     let nbsp = '\u{00a0}';
-    let input = format!("trailing: foo{nbsp}\nleading: {nbsp}foo\ncore_like: {nbsp}null{nbsp}\n");
-    let expected =
-        format!("trailing: 'foo{nbsp}'\nleading: '{nbsp}foo'\ncore_like: '{nbsp}null{nbsp}'\n");
+    let input = format!(
+        "trailing: foo{nbsp}\nleading: {nbsp}foo\ncore_like: {nbsp}null{nbsp}\n\
+         rank: It's sunny{nbsp}#1 # note\nspace: It's sunny{nbsp} # note\n"
+    );
+    let expected = format!(
+        "trailing: 'foo{nbsp}'\nleading: '{nbsp}foo'\ncore_like: '{nbsp}null{nbsp}'\n\
+         rank: It's sunny{nbsp}#1 # note\nspace: \"It's sunny{nbsp}\" # note\n"
+    );
     let (status, stdout, stderr) =
         run_stdin(&["format", "--stdin-file-path", "input.yaml"], &input);
     assert_eq!(status, 0, "{stderr}");

@@ -1,0 +1,15 @@
+-- args
+format --stdin-file-path input.md --verify
+-- stdin
+```yaml
+summary: It's sunny # note
+tags: [a,b]
+```
+-- stdout
+```yaml
+summary: It's sunny # note
+tags: [a, b]
+```
+-- stderr
+-- status
+0

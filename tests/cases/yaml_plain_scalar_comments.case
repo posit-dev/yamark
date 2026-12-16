@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+summary: It's sunny # note
+size: 6" tall # inches
+link: https://example.org/it's#top # section
+tagged: !!str &key It's fine # note
+title: 'It''s #1' # rank
+items: ["a \" # b",c] # list
+-- stdout
+summary: It's sunny # note
+size: 6" tall # inches
+link: https://example.org/it's#top # section
+tagged: !!str &key It's fine # note
+title: "It's #1" # rank
+items: ['a " # b', c] # list
+-- stderr
+-- status
+0

@@ -481,63 +481,51 @@ pub(super) fn split_line_value_comment(
 }
 
 pub(super) fn find_trailing_comment(text: &str, value_start: usize) -> Option<usize> {
-    if !text.as_bytes()[value_start..].contains(&b'#') {
+    let bytes = text.as_bytes();
+    if !bytes[value_start..].contains(&b'#') {
         return None;
     }
 
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut escaped = false;
+    // Callers can pass either a whole line or a value. In a plain scalar,
+    // quotes and brackets are content, so they cannot hide a following comment.
+    let mut node_start = node_properties_content_start(text, value_start);
+    if node_start == 0
+        && text.starts_with("---")
+        && bytes.get(3).is_some_and(u8::is_ascii_whitespace)
+    {
+        node_start = node_properties_content_start(text, 3);
+    }
+    let mut index = node_start;
     let mut flow_depth = 0usize;
-    let mut chars = text[value_start..].char_indices().peekable();
-
-    while let Some((relative, ch)) = chars.next() {
-        let index = value_start + relative;
-        if in_double {
-            if escaped {
-                escaped = false;
-                continue;
-            }
-            if ch == '\\' {
-                escaped = true;
-                continue;
-            }
-            if ch == '"' {
-                in_double = false;
-            }
-            continue;
-        }
-        if in_single {
-            if ch == '\'' {
-                if chars.peek().is_some_and(|(_, next)| *next == '\'') {
-                    chars.next();
-                } else {
-                    in_single = false;
-                }
-            }
-            continue;
-        }
-
-        match ch {
-            '\'' => in_single = true,
-            '"' => in_double = true,
-            '[' | '{' => flow_depth += 1,
-            ']' | '}' => flow_depth = flow_depth.saturating_sub(1),
-            '#' if flow_depth == 0 && comment_can_start(text, value_start, index) => {
+    while index < bytes.len() {
+        match bytes[index] {
+            b'#' if flow_depth == 0 && comment_can_start(text, value_start, index) => {
                 return Some(index);
+            }
+            quote @ (b'\'' | b'"') if index == node_start || flow_depth > 0 => {
+                index = quoted_scalar_close(text, index, quote)?;
+            }
+            b'[' | b'{' if index == node_start || flow_depth > 0 => flow_depth += 1,
+            b']' | b'}' => flow_depth = flow_depth.saturating_sub(1),
+            marker @ (b':' | b'?' | b'-')
+                if flow_depth == 0
+                    && (marker == b':' || index == node_start)
+                    && bytes.get(index + 1).is_some_and(u8::is_ascii_whitespace) =>
+            {
+                node_start = node_properties_content_start(text, index + 1);
+                index = node_start;
+                continue;
             }
             _ => {}
         }
+        index += 1;
     }
     None
 }
 
 pub(super) fn comment_can_start(text: &str, value_start: usize, index: usize) -> bool {
-    index == value_start
-        || text[..index]
-            .chars()
-            .next_back()
-            .is_some_and(char::is_whitespace)
+    // Non-breaking spaces belong to the YAML scalar.
+    index == value_start || text.as_bytes()[index - 1].is_ascii_whitespace()
 }
 
 pub(super) fn flow_colon_is_value_indicator(
@@ -554,17 +542,8 @@ pub(super) fn flow_colon_is_value_indicator(
     next.is_ascii_whitespace() || matches!(next, b',' | b']' | b'}')
 }
 
-fn trim_end_before(text: &str, start: usize, mut end: usize) -> usize {
-    while end > start {
-        let Some(ch) = text[..end].chars().next_back() else {
-            break;
-        };
-        if !ch.is_whitespace() {
-            break;
-        }
-        end -= ch.len_utf8();
-    }
-    end
+fn trim_end_before(text: &str, start: usize, end: usize) -> usize {
+    start + text[start..end].trim_ascii_end().len()
 }
 
 pub(super) fn scalar_metadata(source: &SourceBuffer, value: impl Into<Span>) -> ScalarMetadata {
