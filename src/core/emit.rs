@@ -2,7 +2,7 @@ use crate::core::document::{
     CodeFenceSafety, Document, DocumentEmitMode, DocumentKind, EmitPlan, FormatOptions,
     MarkdownNodeKind, Node, NodeKind, PreparedDocument, PreparedTree,
 };
-use crate::core::markdown::{QuartoOptions, supports_quarto_comments};
+use crate::core::markdown::{QuartoOptions, promoted_quarto_opening, supports_quarto_comments};
 use crate::core::source::{SourceBuffer, Span};
 use crate::diagnostic::{Result, YamarkError};
 use crate::plugins::PluginRegistry;
@@ -482,8 +482,10 @@ fn emit_document_inner(
                 }
                 // Quarto drops one empty line at the start of a cell.
                 // Promoting options ahead of it could hide a real option.
-                let opening = normalized_opening.as_deref().filter(|_| {
-                    formatted.is_some() && (!preamble.is_empty() || comments.is_empty())
+                let can_promote = !preamble.is_empty() || comments.is_empty();
+                let opening = normalized_opening.as_deref().filter(|opening| {
+                    formatted.is_some()
+                        && (can_promote || promoted_quarto_opening(opening).is_none())
                 });
                 let start = emit_opening(
                     &mut out,

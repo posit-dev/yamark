@@ -1,6 +1,11 @@
 -- args
 format --stdin-file-path post.qmd --wrap sentence:24 --skip-embedded-formatters --verify
 -- stdin
+``` {.python .python}
+# | eval: false
+x=1
+```
+
 ```{python,echo=FALSE,warning=FALSE}
   
 #| tags: [hide-cell]
@@ -32,6 +37,11 @@ tags: [a,b]
 
 #    Next
 -- stdout
+``` {.python .python}
+# | eval: false
+x=1
+```
+
 ```{python,echo=FALSE,warning=FALSE}
   
 #| tags: [hide-cell]

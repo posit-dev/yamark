@@ -353,7 +353,7 @@ pub(super) fn quarto_option_language(text: &str) -> Option<String> {
     code_fence_language_token(first).filter(|name| !matches!(name.as_str(), "yaml" | "yml"))
 }
 
-pub(super) fn promoted_quarto_opening(opening: &str) -> Option<(&str, &str)> {
+pub(crate) fn promoted_quarto_opening(opening: &str) -> Option<(&str, &str)> {
     let header = text_lines(opening).next()?.full;
     let options = &opening[header.len()..];
     (!options.is_empty()).then_some((header, options))
