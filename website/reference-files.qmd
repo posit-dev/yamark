@@ -180,6 +180,8 @@ languages Yamark preserves safely: `bash`, `sh`, `shell`, `zsh`, `ojs`, `text`,
 | UTF-8 BOM and line endings | Preserves | Preserves a UTF-8 BOM and the dominant CRLF or CR line ending. Rejects UTF-16 BOM input. |
 | Tab indentation | Preserves or rejects | Preserves tab-indented YAML when no active target requires interpreting it. Rejects targeted formatting that would need to parse the unsupported indentation. |
 
+Yamark preserves tagged or anchored block scalars that start on the document marker line, such as `--- !!str |` and `--- &note >-`. Even a `!md` tag leaves the body unchanged. A directive that requests Markdown or another embedded formatter for such a scalar reports an error.
+
 If a planned flow collection expansion cannot be written at its final
 indentation, Yamark leaves that YAML document unchanged. It still reports
 errors from embedded formatters and formats other documents it can separate

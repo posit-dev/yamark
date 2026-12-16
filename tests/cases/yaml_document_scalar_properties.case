@@ -5,6 +5,11 @@ format --stdin-file-path input.yaml --verify
   --- |
   # fmt: off
 ...
+--- !md |
+---not a marker
+...more text
+# fmt: nosuch
+tags: [a,b]
 ---
 tags: [a,b]
 -- stdout
@@ -12,6 +17,11 @@ tags: [a,b]
   --- |
   # fmt: off
 ...
+--- !md |
+---not a marker
+...more text
+# fmt: nosuch
+tags: [a,b]
 ---
 tags: [a, b]
 -- stderr

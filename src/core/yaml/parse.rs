@@ -158,15 +158,30 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         leading: Vec<YamlTrivia>,
         content_start: usize,
     ) -> Result<YamlNodeId> {
-        if let Some(mut block) =
-            block_scalar_at_value(self.source, self.line, self.end, content_start, 0)
-        {
-            // The document marker already belongs to the leading trivia.
-            block.full.start = block.value.start;
-            block.header.start = block.value.start;
-            let id = self.parse_block_scalar(block)?;
-            self.ast.node_mut(id).leading_trivia = leading.into();
-            return Ok(id);
+        if let Some(block) = block_scalar_at(self.source, self.line, self.end) {
+            self.reject_same_line_yaml_directive(block.trailing_comment)?;
+            let state = self
+                .engine
+                .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlScalar);
+            self.validate_inline_scalar_directive_target(state, block.value)?;
+            if self.doc.state(state).markdown_target {
+                return Err(yaml_error_at(
+                    self.source,
+                    block.value.start,
+                    "fmt: markdown cannot target a block scalar on a document marker line",
+                ));
+            }
+            // Preserve the value as one unit. The marker is already in leading
+            // trivia, and nested formatting assumes a separate scalar header.
+            self.line = self.source.line_at_byte(block.full.end.saturating_sub(1)) + 1;
+            return Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
+                YamlAstKind::Opaque(YamlOpaque {
+                    reason: YamlOpaqueReason::UnsupportedLine,
+                }),
+                Span::new(block.value.start, block.full.end),
+                leading,
+                state,
+            )));
         }
         if let Some(scan) = flow_collection_block_from_value(
             self.source,

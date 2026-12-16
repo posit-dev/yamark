@@ -1094,7 +1094,9 @@ fn block_scalar_at_impl(
         return None;
     }
     let mut header_info = block_scalar_header_info(&trimmed[marker_index + 1..])?;
-    let (value_start, base_indent) = match value_start {
+    let document_value =
+        document_marker_line_info(text).and_then(|marker| marker.inline_content_start);
+    let (value_start, base_indent) = match value_start.or(document_value.map(|start| (start, 0))) {
         Some((value_start, base_indent)) if value_start <= marker_index => {
             (value_start, base_indent)
         }
@@ -1116,9 +1118,15 @@ fn block_scalar_at_impl(
             continue;
         }
         let indent = candidate.bytes().take_while(|byte| *byte == b' ').count();
-        // Comments below the content indentation belong to YAML, even when
-        // they remain indented farther than the scalar's enclosing parent.
-        if indent <= base_indent
+        // A scalar on the document marker line can start in column zero.
+        // At that indentation only another document marker ends its body.
+        if document_value.is_some() && content_indent.unwrap_or(indent) == 0 {
+            if candidate.starts_with(['-', '.']) && document_marker(candidate) {
+                break;
+            }
+        } else if indent <= base_indent
+            // Comments below the content indentation belong to YAML, even when
+            // they remain indented farther than the scalar's enclosing parent.
             || candidate.as_bytes().get(indent) == Some(&b'#')
                 && content_indent.is_some_and(|content_indent| indent < content_indent)
         {
@@ -1173,11 +1181,6 @@ fn block_scalar_header_info(indicators: &str) -> Option<YamlBlockScalarHeader> {
 }
 
 fn block_scalar_value_start(text: &str, marker_index: usize) -> Option<(usize, usize)> {
-    if let Some(marker) = document_marker_line_info(text)
-        && let Some(start) = marker.inline_content_start
-    {
-        return Some((start, 0));
-    }
     let mut value_start = indentation(text);
     let mut base_indent = value_start;
     while let Some(marker) = compact_sequence_marker_at(text, value_start)
