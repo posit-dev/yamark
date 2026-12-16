@@ -32,7 +32,9 @@ use fences::{
     code_fence_raw_format, find_code_fence_closing, normalized_code_fence_opening,
     quarto_options_end,
 };
-use frontmatter::{find_front_matter_closing, front_matter_markdown_delta};
+use frontmatter::{
+    FenceMetadata, find_front_matter_closing, front_matter_markdown_delta, front_matter_opening,
+};
 pub(crate) use list::{
     ListBlockKind, ListItem, ListStructure, leading_spaces as leading_list_spaces,
 };
@@ -194,7 +196,10 @@ fn parse_markdown_blocks(
         } => (options_end, in_container),
     };
 
-    if let Some(closing) = find_front_matter_closing(source, i, end_line) {
+    if i < end_line
+        && front_matter_opening(source.line_text(i))
+        && let Some(closing) = find_front_matter_closing(source, i + 1, end_line)
+    {
         let opening = source.lines[i].full;
         let closing_span = source.lines[closing].full;
         let content = Span::new(opening.end(), source.lines[closing].full.start());
@@ -756,7 +761,15 @@ fn parse_markdown_blocks(
             let option_language = has_options
                 .then(|| fences::quarto_option_language(text))
                 .flatten();
-            let local_skip = code_fence_local_skip(text) || prefix_end.is_none();
+            let metadata = match (language.as_deref(), prefix_end) {
+                (Some("markdown" | "md"), Some(start)) => {
+                    frontmatter::fence_metadata(source, i + 1, start, closing)
+                }
+                _ => FenceMetadata::Absent,
+            };
+            let local_skip = code_fence_local_skip(text)
+                || prefix_end.is_none()
+                || matches!(metadata, FenceMetadata::PreserveFence);
             let language_has_formatter = language.as_deref().is_some_and(|language| {
                 crate::plugins::PluginRegistry::is_known_formatter(config, language)
             });
@@ -792,16 +805,6 @@ fn parse_markdown_blocks(
                     .map(String::into_boxed_str)
                 })
                 .flatten();
-            // Inserting #| lines ahead of front matter would hide it on the next pass.
-            if matches!(language.as_deref(), Some("markdown" | "md"))
-                && normalized_opening
-                    .as_deref()
-                    .and_then(fences::promoted_quarto_opening)
-                    .is_some()
-                && find_front_matter_closing(source, i + 1, closing).is_some()
-            {
-                normalized_opening = None;
-            }
             let span = Span::new(opening.start(), closing_span.end());
             validate_markdown_format_target(
                 source,
@@ -847,6 +850,20 @@ fn parse_markdown_blocks(
                     _ => None,
                 }
             };
+            // A #| prefix can hide Markdown front matter or change YAML
+            // that the verifier must compare byte for byte.
+            if (matches!(metadata, FenceMetadata::KeepOpening)
+                || nested.is_some_and(|id| {
+                    let body = &doc.nested[id];
+                    body.kind == DocumentKind::Yaml && body.yaml.is_none()
+                }))
+                && normalized_opening
+                    .as_deref()
+                    .and_then(fences::promoted_quarto_opening)
+                    .is_some()
+            {
+                normalized_opening = None;
+            }
             if has_options
                 && !local_skip
                 && let Some(end) = prefix_end

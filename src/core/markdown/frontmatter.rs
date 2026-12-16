@@ -10,23 +10,64 @@ use crate::core::yaml_model::{
 };
 use crate::core::yaml_scalar::{DecodePolicy, decode_quoted};
 
+pub(super) fn front_matter_opening(text: &str) -> bool {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    front_matter_marker_line(text)
+}
+
 pub(super) fn find_front_matter_closing(
     source: &SourceBuffer,
-    start: usize,
+    mut i: usize,
     end: usize,
 ) -> Option<usize> {
-    if start >= end {
-        return None;
+    while i < end {
+        if front_matter_marker_line(source.line_text(i)) {
+            return Some(i);
+        }
+        i += 1;
     }
-    let text = source.line_text(start);
-    if !front_matter_marker_line(text.strip_prefix('\u{feff}').unwrap_or(text)) {
-        return None;
-    }
-    (start + 1..end).find(|&i| front_matter_marker_line(source.line_text(i)))
+    None
 }
 
 fn front_matter_marker_line(text: &str) -> bool {
     text.trim_end_matches([' ', '\t']) == "---"
+}
+
+pub(super) enum FenceMetadata {
+    Absent,
+    KeepOpening,
+    PreserveFence,
+}
+
+// The nested Markdown parser recognizes only a leading --- pair. Other
+// metadata must not reach paragraph wrapping or Setext heading conversion.
+pub(super) fn fence_metadata(
+    source: &SourceBuffer,
+    start: usize,
+    after_options: usize,
+    end: usize,
+) -> FenceMetadata {
+    let Some(first) = (after_options..end).find(|&i| !super::line_is_blank(source, i)) else {
+        return FenceMetadata::Absent;
+    };
+    let opening = source.line_text(first);
+    if !front_matter_opening(opening.trim_start()) {
+        return FenceMetadata::Absent;
+    }
+    for i in first + 1..end {
+        let line = source.line_text(i);
+        if matches!(line.trim(), "---" | "...") {
+            return if first == start
+                && front_matter_opening(opening)
+                && front_matter_marker_line(line)
+            {
+                FenceMetadata::KeepOpening
+            } else {
+                FenceMetadata::PreserveFence
+            };
+        }
+    }
+    FenceMetadata::Absent
 }
 
 pub(super) fn front_matter_markdown_delta(

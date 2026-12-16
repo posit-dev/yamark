@@ -1,0 +1,33 @@
+-- args
+format --stdin-file-path post.qmd --wrap paragraph --verify
+-- stdin
+```{md,echo=FALSE}
+#| label: demo
+---
+title: Example
+---
+```
+
+```{md,echo=FALSE}
+---
+title: Example
+tags: [a,b]
+...
+```
+-- stdout
+```{md,echo=FALSE}
+#| label: demo
+---
+title: Example
+---
+```
+
+```{md,echo=FALSE}
+---
+title: Example
+tags: [a,b]
+...
+```
+-- stderr
+-- status
+0

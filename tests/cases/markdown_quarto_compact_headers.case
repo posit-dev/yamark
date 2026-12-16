@@ -5,6 +5,12 @@ format --stdin-file-path post.qmd --wrap sentence:24 --skip-embedded-formatters 
 tags: [a,b]
 ```
 
+```{yaml,echo=FALSE,warning=FALSE}
+%YAML 1.2
+---
+x: 1
+```
+
 ```{md,echo=FALSE}
 First sentence. Next sentence.
 ```
@@ -31,6 +37,12 @@ tags: [a,b]
 #| echo: false
 #| warning: false
 tags: [a, b]
+```
+
+```{yaml,echo=FALSE,warning=FALSE}
+%YAML 1.2
+---
+x: 1
 ```
 
 ```{md,echo=FALSE}
