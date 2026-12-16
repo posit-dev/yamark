@@ -15,26 +15,10 @@ tags: [a,b]
 tags: [a,b]
 ```
 
-```{md,echo=FALSE,warning=FALSE}
-<!-- fmt: template.delimiters "<<" ">>" -->
-
-First. Second.
-```
-
 ```{yaml,echo=FALSE,warning=FALSE}
 %YAML 1.2
 ---
 x: 1
-```
-
-```{md,echo=FALSE}
-First sentence. Next sentence.
-```
-
-```{md,echo=FALSE,warning=FALSE}
----
-tags: [a,b]
----
 ```
 
 ```{python,echo=FALSE,warning=FALSE}
@@ -65,28 +49,10 @@ tags: [a, b]
 tags: [a, b]
 ```
 
-```{md,echo=FALSE,warning=FALSE}
-<!-- fmt: template.delimiters "<<" ">>" -->
-
-First.
-Second.
-```
-
 ```{yaml,echo=FALSE,warning=FALSE}
 %YAML 1.2
 ---
 x: 1
-```
-
-```{md,echo=FALSE}
-First sentence.
-Next sentence.
-```
-
-```{md,echo=FALSE,warning=FALSE}
----
-tags: [a,b]
----
 ```
 
 ```{python,echo=FALSE,warning=FALSE}

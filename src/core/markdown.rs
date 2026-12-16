@@ -749,7 +749,11 @@ fn parse_markdown_blocks(
                 i = closing + 1;
                 continue;
             }
-            let language = code_fence_language(text);
+            let compact = fences::compact_quarto_language(text);
+            // Keep compact Markdown chunks verbatim on both passes, even
+            // when wrapping could change how a nested fence is parsed.
+            let compact_markdown = matches!(compact.as_deref(), Some("md" | "markdown"));
+            let language = compact.or_else(|| code_fence_language(text));
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
             let prefix_end = quarto_options_end(source, i + 1, closing);
@@ -759,13 +763,8 @@ fn parse_markdown_blocks(
             let option_language = has_options
                 .then(|| fences::quarto_option_language(text))
                 .flatten();
-            // In compact Markdown chunks a rule can be read or rewritten as
-            // a YAML delimiter, turning visible prose into metadata.
-            let ambiguous_markdown = matches!(language.as_deref(), Some("markdown" | "md"))
-                && fences::has_compact_quarto_options(text)
-                && (i + 1..closing).any(|line| possible_nested_rule(source.line_text(line)));
             let local_skip =
-                code_fence_local_skip(text) || prefix_end.is_none() || ambiguous_markdown;
+                code_fence_local_skip(text) || prefix_end.is_none() || compact_markdown;
             let language_has_formatter = language.as_deref().is_some_and(|language| {
                 crate::plugins::PluginRegistry::is_known_formatter(config, language)
             });
@@ -825,13 +824,30 @@ fn parse_markdown_blocks(
                 None
             } else {
                 match language.as_deref().or(promoted_language.as_deref()) {
-                    Some("yaml" | "yml") => Some(doc.push_nested(parse_nested_yaml_fence(
-                        source,
-                        content,
-                        nested_options,
-                        &nested_config,
-                        mode,
-                    )?)),
+                    Some("yaml" | "yml") => {
+                        let yaml = parse_nested_yaml_fence(
+                            source,
+                            content,
+                            nested_options,
+                            &nested_config,
+                            mode,
+                        )?;
+                        // Unparsed YAML is verified byte for byte. A directive
+                        // can infer its scope from being the first line.
+                        if normalized_opening
+                            .as_deref()
+                            .and_then(fences::promoted_quarto_opening)
+                            .is_some()
+                            && (yaml.yaml.is_none()
+                                || !matches!(
+                                    parse_yaml_hash_directive(source.line_text(i + 1)),
+                                    Ok(None)
+                                ))
+                        {
+                            normalized_opening = None;
+                        }
+                        Some(doc.push_nested(yaml))
+                    }
                     Some("markdown" | "md") => Some(doc.push_nested(parse_markdown_blocks(
                         source,
                         content,
@@ -846,16 +862,6 @@ fn parse_markdown_blocks(
                     _ => None,
                 }
             };
-            // Moving options must not change the meaning of the first body line.
-            if let Some(id) = nested
-                && normalized_opening
-                    .as_deref()
-                    .and_then(fences::promoted_quarto_opening)
-                    .is_some()
-                && !accepts_quarto_prefix(&doc.nested[id], source.line_text(i + 1))
-            {
-                normalized_opening = None;
-            }
             if has_options
                 && !local_skip
                 && let Some(end) = prefix_end
@@ -979,20 +985,6 @@ fn parse_markdown_blocks(
     }
 
     Ok(doc)
-}
-
-// A directive can infer its scope from the start of the document. Front
-// matter must also stay first, and unparsed YAML is verified byte for byte.
-fn accepts_quarto_prefix(body: &Document, first_line: &str) -> bool {
-    if body.kind == DocumentKind::Yaml {
-        return body.yaml.is_some() && matches!(parse_yaml_hash_directive(first_line), Ok(None));
-    }
-    !matches!(
-        body.nodes.first().map(|node| &node.kind),
-        Some(NodeKind::Markdown(
-            MarkdownNodeKind::FrontMatter | MarkdownNodeKind::Directive
-        ))
-    )
 }
 
 fn parse_nested_yaml_fence(
@@ -1713,16 +1705,6 @@ fn heading_ranges(source: &SourceBuffer, line_index: usize) -> Option<(Span, Spa
             line.text.start() + content_end,
         ),
     ))
-}
-
-// Recursive formatting strips container prefixes. Check the suffix so that
-// rules in quotes, lists and other containers stay protected as well.
-fn possible_nested_rule(text: &str) -> bool {
-    let mut chars = text.chars().rev().filter(|ch| !ch.is_whitespace());
-    let Some(marker @ ('-' | '*' | '_')) = chars.next() else {
-        return false;
-    };
-    chars.next() == Some(marker) && chars.next() == Some(marker)
 }
 
 fn thematic_break_at(text: &str) -> bool {

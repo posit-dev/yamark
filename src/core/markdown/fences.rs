@@ -121,6 +121,20 @@ pub(super) fn code_fence_language(text: &str) -> Option<String> {
     code_fence_info(text).and_then(code_fence_language_from_info)
 }
 
+// In {yaml,echo=FALSE} the language and first option share a token.
+// Read the language before a quoted option can be mistaken for a class.
+pub(super) fn compact_quarto_language(text: &str) -> Option<String> {
+    let inner = braced_code_fence_inner(code_fence_info(text)?)?;
+    let (name, options) = inner.trim_start().split_once(',')?;
+    if name.contains(char::is_whitespace)
+        || options.starts_with(char::is_whitespace)
+        || !options.contains('=')
+    {
+        return None;
+    }
+    code_fence_language_token(name)
+}
+
 pub(super) fn code_fence_info(text: &str) -> Option<&str> {
     let fence = code_fence_at(text)?;
     Some(text.trim_start()[fence.len..].trim())
@@ -148,10 +162,8 @@ fn code_cell_language_from_info(info: &str) -> Option<String> {
 
 fn pandoc_attribute_language(inner: &str) -> Option<String> {
     let mut bare_language = None::<String>;
-    for (index, token) in inner.split_whitespace().enumerate() {
-        // Only the first token can start a compact header like {yaml,echo=FALSE}.
-        // Later tokens containing '=' may be part of a quoted attribute.
-        if index != 0 && token.contains('=') {
+    for token in inner.split_whitespace() {
+        if token.starts_with('#') || token.contains('=') {
             continue;
         }
         if let Some(language) = token.strip_prefix('.').and_then(code_fence_language_token) {
@@ -317,16 +329,6 @@ fn braced_code_fence_info_supported(info: &str) -> bool {
 fn braced_code_fence_inner(info: &str) -> Option<&str> {
     info.strip_prefix('{')
         .and_then(|value| value.strip_suffix('}'))
-}
-
-pub(super) fn has_compact_quarto_options(text: &str) -> bool {
-    code_fence_info(text)
-        .and_then(braced_code_fence_inner)
-        .and_then(|inner| inner.split_whitespace().next())
-        .and_then(|first| first.split_once(','))
-        .is_some_and(|(name, options)| {
-            options.contains('=') && code_fence_language_token(name).is_some()
-        })
 }
 
 pub(super) fn quarto_option_language(text: &str) -> Option<String> {
