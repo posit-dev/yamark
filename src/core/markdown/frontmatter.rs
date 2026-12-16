@@ -39,35 +39,28 @@ pub(super) enum FenceMetadata {
     PreserveFence,
 }
 
-// The nested Markdown parser recognizes only a leading --- pair. Other
-// metadata must not reach paragraph wrapping or Setext heading conversion.
-pub(super) fn fence_metadata(
-    source: &SourceBuffer,
-    start: usize,
-    after_options: usize,
-    end: usize,
-) -> FenceMetadata {
-    let Some(first) = (after_options..end).find(|&i| !super::line_is_blank(source, i)) else {
-        return FenceMetadata::Absent;
-    };
-    let opening = source.line_text(first);
-    if !front_matter_opening(opening.trim_start()) {
-        return FenceMetadata::Absent;
-    }
-    for i in first + 1..end {
-        let line = source.line_text(i);
-        if matches!(line.trim(), "---" | "...") {
-            return if first == start
-                && front_matter_opening(opening)
-                && front_matter_marker_line(line)
-            {
-                FenceMetadata::KeepOpening
-            } else {
-                FenceMetadata::PreserveFence
-            };
+// The parser owns a leading --- pair. Outside it, two thematic breaks
+// can become metadata delimiters after normalization. Preserve ambiguous
+// chunks instead of trying to interpret Pandoc metadata as prose.
+pub(super) fn fence_metadata(source: &SourceBuffer, start: usize, end: usize) -> FenceMetadata {
+    let (body, metadata) = if start < end
+        && front_matter_opening(source.line_text(start))
+        && let Some(closing) = find_front_matter_closing(source, start + 1, end)
+    {
+        if (start + 1..closing).any(|i| source.line_text(i).trim_end() == "...") {
+            return FenceMetadata::PreserveFence;
         }
+        (closing + 1, FenceMetadata::KeepOpening)
+    } else {
+        (start, FenceMetadata::Absent)
+    };
+    let mut lines = (body..end).map(|i| source.line_text(i).trim_start_matches('\u{feff}'));
+    if lines.any(super::thematic_break_at)
+        && lines.any(|line| super::thematic_break_at(line) || line.trim() == "...")
+    {
+        return FenceMetadata::PreserveFence;
     }
-    FenceMetadata::Absent
+    metadata
 }
 
 pub(super) fn front_matter_markdown_delta(

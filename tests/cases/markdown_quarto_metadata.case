@@ -9,10 +9,27 @@ title: Example
 ```
 
 ```{md,echo=FALSE}
+<!-- License -->
+
 ---
 title: Example
 tags: [a,b]
 ...
+```
+
+```{md,echo=FALSE}
+***
+title: Inner
+
+***
+```
+
+```md
+---
+abstract: |
+  ---
+tags: [a,b]
+---
 ```
 -- stdout
 ```{md,echo=FALSE}
@@ -23,10 +40,27 @@ title: Example
 ```
 
 ```{md,echo=FALSE}
+<!-- License -->
+
 ---
 title: Example
 tags: [a,b]
 ...
+```
+
+```{md,echo=FALSE}
+***
+title: Inner
+
+***
+```
+
+```md
+---
+abstract: |
+  ---
+tags: [a, b]
+---
 ```
 -- stderr
 -- status

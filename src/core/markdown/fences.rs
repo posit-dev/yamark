@@ -319,6 +319,12 @@ fn braced_code_fence_inner(info: &str) -> Option<&str> {
         .and_then(|value| value.strip_suffix('}'))
 }
 
+pub(super) fn quarto_header_language(text: &str) -> Option<&str> {
+    let inner = braced_code_fence_inner(code_fence_info(text)?)?;
+    let (name, _) = inner.split_once(',')?;
+    Some(name.trim().trim_start_matches('.'))
+}
+
 pub(super) fn quarto_option_language(text: &str) -> Option<String> {
     let inner = braced_code_fence_inner(code_fence_info(text)?)?;
     let first = inner.split_whitespace().next()?;

@@ -761,11 +761,13 @@ fn parse_markdown_blocks(
             let option_language = has_options
                 .then(|| fences::quarto_option_language(text))
                 .flatten();
-            let metadata = match (language.as_deref(), prefix_end) {
-                (Some("markdown" | "md"), Some(start)) => {
-                    frontmatter::fence_metadata(source, i + 1, start, closing)
-                }
-                _ => FenceMetadata::Absent,
+            let metadata = if let Some(name @ ("markdown" | "md")) = language.as_deref()
+                && fences::quarto_header_language(text)
+                    .is_some_and(|header| header.eq_ignore_ascii_case(name))
+            {
+                frontmatter::fence_metadata(source, i + 1, closing)
+            } else {
+                FenceMetadata::Absent
             };
             let local_skip = code_fence_local_skip(text)
                 || prefix_end.is_none()
