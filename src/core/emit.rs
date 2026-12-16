@@ -465,9 +465,10 @@ fn emit_document_inner(
                     if let Some(mut formatted) =
                         plugins.run(name.as_ref(), formatter_input, line)?
                     {
-                        let newline =
-                            external_plugin_line_ending(source, node.span, *body, options);
-                        append_trailing_line_ending_if_missing(&mut formatted, newline);
+                        append_trailing_line_ending_if_missing(
+                            &mut formatted,
+                            external_plugin_line_ending(source, node.span, *body, options),
+                        );
                         if let Some(safety) = fence_safety {
                             ensure_code_fence_safe(&formatted, *safety, source, *body)?;
                         }
@@ -479,19 +480,25 @@ fn emit_document_inner(
                             quarto,
                         );
                         out.push_str(&preamble[start - body.start..]);
-                        // A formatter can remove a leading blank line and turn
-                        // a code comment such as `#| eval: false` into an option.
-                        if fence_safety.is_some()
-                            && !split_renderer_preamble(&formatted).0.is_empty()
-                        {
-                            out.push_str(newline);
-                        }
                         if string_indent.is_some() {
                             formatted = crate::core::source_lang::reindent_markdown_body(
                                 &formatted, indent,
                             );
                         }
-                        out.push_str(&formatted);
+                        // Keep code comments such as `#| eval: false` outside
+                        // the options, even if a formatter trims blank lines.
+                        // Repeat the last emitted ending so CR and LF cannot
+                        // combine into a single line break.
+                        let mut code = formatted.as_str();
+                        if fence_safety.is_some()
+                            && let Some(first) = crate::core::lines::text_lines(code)
+                                .find(|line| !line.body.trim_matches([' ', '\t']).is_empty())
+                            && renderer_preamble_line(first.body)
+                        {
+                            out.push_str(trailing_line_ending(out.as_str()));
+                            code = &code[first.body_start..];
+                        }
+                        out.push_str(code);
                         out.push_str(body_suffix);
                         out.push_str(source.slice(Span::new(body.end, node.span.end)));
                     } else {
@@ -779,6 +786,11 @@ fn emit_external_preserved(
     }
 }
 
+fn renderer_preamble_line(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    trimmed.starts_with("#|") || trimmed.starts_with("#@")
+}
+
 pub(crate) fn split_renderer_preamble(source: &str) -> (&str, &str) {
     let mut split = 0usize;
     let bytes = source.as_bytes();
@@ -798,8 +810,7 @@ pub(crate) fn split_renderer_preamble(source: &str) -> (&str, &str) {
         } else {
             body_end + 1
         };
-        let trimmed = source[line_start..body_end].trim_start();
-        if trimmed.starts_with("#|") || trimmed.starts_with("#@") {
+        if renderer_preamble_line(&source[line_start..body_end]) {
             split = line_end;
         } else {
             break;
@@ -888,7 +899,10 @@ fn closes_code_fence(line: &str, safety: CodeFenceSafety) -> bool {
 }
 
 pub(crate) fn line_ending_for_span(source: &SourceBuffer, span: Span) -> &'static str {
-    let text = source.slice(span);
+    trailing_line_ending(source.slice(span))
+}
+
+fn trailing_line_ending(text: &str) -> &'static str {
     if text.ends_with("\r\n") {
         "\r\n"
     } else if text.ends_with('\n') {

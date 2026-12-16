@@ -37,6 +37,32 @@ fn external_formatter_keeps_fences_and_yaml_scalars_line_delimited() {
 }
 
 #[test]
+fn quarto_separator_matches_the_emitted_option_line_ending() {
+    let expected = "```{r,echo=FALSE}\n#| label: first\r\r#| eval: false\nx = 1\n```\n";
+    for input in [
+        "```{r,echo=FALSE}\n#| label: first\r\r#| eval: false\nx=1\n```\n",
+        "```{r,echo=FALSE}\n#| label: first\r  \n#| eval: false\nx=1\n```\n",
+        expected,
+    ] {
+        Command::cargo_bin("yamark")
+            .unwrap()
+            .args([
+                "format",
+                "--stdin-file-path",
+                "post.qmd",
+                "--config",
+                "tests/fixtures/fence_info_formatters.toml",
+                "--verify",
+            ])
+            .write_stdin(input)
+            .assert()
+            .success()
+            .stderr("")
+            .stdout(expected);
+    }
+}
+
+#[test]
 fn external_formatter_line_ending_fixtures_keep_exact_bytes() {
     for (source, path) in [
         (
