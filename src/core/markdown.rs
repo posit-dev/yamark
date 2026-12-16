@@ -750,11 +750,17 @@ fn parse_markdown_blocks(
                 continue;
             }
             let compact = fences::compact_quarto_language(text);
+            let is_compact = compact.is_some();
             let compact_yaml = matches!(compact.as_deref(), Some("yaml" | "yml"));
-            // Wrapping can change how nested Markdown fences are parsed.
-            // YAML receives the physical body, including fence indentation.
-            let preserve_compact = matches!(compact.as_deref(), Some("md" | "markdown"))
-                || (compact_yaml && text.starts_with(' '));
+            let preserve_compact = match compact.as_deref() {
+                // Wrapping can change how nested Markdown fences are parsed.
+                Some("md" | "markdown") => true,
+                // YAML receives the physical body, including fence indentation.
+                Some("yaml" | "yml") => text.starts_with(' '),
+                // Container fragments lack the caller's formatter registry.
+                Some(_) => in_container,
+                None => false,
+            };
             let language = compact.or_else(|| code_fence_language(text));
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
@@ -783,7 +789,7 @@ fn parse_markdown_blocks(
                 || raw_format
                 || code_cell_without_language;
             if local_skip
-                && (preserve_compact
+                && (is_compact
                     || matches!(language.as_deref(), Some("markdown" | "md"))
                     || option_language.is_some())
             {

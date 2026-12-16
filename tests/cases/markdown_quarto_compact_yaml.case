@@ -30,6 +30,18 @@ empty:
 {id: 1, name: Ada}
 {id: 2, name: Grace}
 ```
+
+```{yaml,caption="An .md example"}
+#| fmt: skip
+text: |
+  value  
+```
+
+```{yaml,echo=FALSE}
+#| fmt: skip
+text: |
+  value  
+```
 -- stdout
 > ```{yml,echo=FALSE,warning=FALSE}
 > --- [one,
@@ -59,6 +71,18 @@ empty:
 ```{yaml,echo=FALSE}
 {id: 1, name: Ada}
 {id: 2, name: Grace}
+```
+
+```{yaml,caption="An .md example"}
+#| fmt: skip
+text: |
+  value  
+```
+
+```{yaml,echo=FALSE}
+#| fmt: skip
+text: |
+  value  
 ```
 -- stderr
 -- status

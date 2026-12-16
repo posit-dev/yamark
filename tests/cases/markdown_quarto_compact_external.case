@@ -18,6 +18,14 @@ x=1
 #| eval: false
 x=1
 ```
+
+> ```{r,echo=FALSE}
+> y=2
+> ```
+
+> ```{julia,echo=FALSE,warning=FALSE,eval=FALSE}
+> x=1
+> ```
 -- stdout
 ```{r}
 #| echo: false
@@ -43,6 +51,14 @@ x = 1
 #| eval: false
 x = 1
 ```
+
+> ```{r,echo=FALSE}
+> y=2
+> ```
+
+> ```{julia,echo=FALSE,warning=FALSE,eval=FALSE}
+> x=1
+> ```
 -- stderr
 -- status
 0

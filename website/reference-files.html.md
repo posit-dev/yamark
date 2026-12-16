@@ -118,6 +118,12 @@ Yamark keeps the blank lines an embedded formatter leaves before a leading
 code comment such as `#| eval: false`. If formatting would make the comment
 part of the chunk options, Yamark restores a blank line.
 
+In lists, block quotes and footnotes, Yamark leaves compact headers such
+as `{r,echo=FALSE}` and their bodies unchanged because those containers
+cannot use the configured code formatter. Compact YAML follows the
+rules below. A leading `#| fmt: skip` preserves the entire compact chunk,
+including trailing spaces.
+
 Yamark formats a single block mapping with simple keys (ASCII letters,
 digits, `-`, `_`, and `.`). Each key and its value must share one line.
 Values may be scalars or flat lists of scalars. For example,
