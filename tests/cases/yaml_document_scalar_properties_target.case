@@ -1,0 +1,12 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+# fmt: python
+--- &code > # use | instead
+  x=1
+  y=2
+-- stdout
+-- stderr
+input.yaml:2:5: error: fmt: python targets a literal block scalar
+-- status
+1

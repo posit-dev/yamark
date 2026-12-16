@@ -1080,7 +1080,14 @@ fn block_scalar_at_impl(
 ) -> Option<BlockScalar> {
     let text = source.line_text(line);
     memchr2(b'|', b'>', text.as_bytes())?;
-    let trailing_comment = find_trailing_comment(text, 0);
+    let document_value = if text.starts_with("---") {
+        document_marker_line_info(text).and_then(|marker| marker.inline_content_start)
+    } else {
+        None
+    };
+    // Quotes in tags and anchors do not open a quoted scalar.
+    let header_start = document_value.map_or(0, |start| node_properties_content_start(text, start));
+    let trailing_comment = find_trailing_comment(text, header_start);
     let content_end = trailing_comment
         .map(|comment_start| trim_end_before(text, 0, comment_start))
         .unwrap_or(text.len());
@@ -1094,14 +1101,18 @@ fn block_scalar_at_impl(
         return None;
     }
     let mut header_info = block_scalar_header_info(&trimmed[marker_index + 1..])?;
-    let (value_start, base_indent) = match value_start {
+    let (value_start, base_indent) = match value_start.or(document_value.map(|start| (start, 0))) {
         Some((value_start, base_indent)) if value_start <= marker_index => {
             (value_start, base_indent)
         }
         Some(_) => return None,
         None => block_scalar_value_start(text, marker_index)?,
     };
-    if !block_scalar_metadata_prefix(&text[value_start..marker_index]) {
+    if document_value.is_some() {
+        if header_start != marker_index {
+            return None;
+        }
+    } else if !block_scalar_metadata_prefix(&text[value_start..marker_index]) {
         return None;
     }
     header_info.base_indent = base_indent;
@@ -1116,9 +1127,15 @@ fn block_scalar_at_impl(
             continue;
         }
         let indent = candidate.bytes().take_while(|byte| *byte == b' ').count();
-        // Comments below the content indentation belong to YAML, even when
-        // they remain indented farther than the scalar's enclosing parent.
-        if indent <= base_indent
+        // At column zero, yaml12 reads even a bare `---` as scalar content.
+        // Preserve that ambiguous suffix up to an explicit document end.
+        if document_value.is_some() && content_indent.unwrap_or(indent) == 0 {
+            if candidate.starts_with("...") && document_marker(candidate) {
+                break;
+            }
+        } else if indent <= base_indent
+            // Comments below the content indentation belong to YAML, even when
+            // they remain indented farther than the scalar's enclosing parent.
             || candidate.as_bytes().get(indent) == Some(&b'#')
                 && content_indent.is_some_and(|content_indent| indent < content_indent)
         {
