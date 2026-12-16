@@ -5,6 +5,9 @@ format --stdin-file-path input.yaml --verify
   --- |
   # fmt: off
 ...
+--- !user's | # text
+  msg: [a,b]
+...
 --- !md |
 ---not a marker
 ...more text
@@ -18,6 +21,9 @@ tags: [a,b]
 --- !!str |
   --- |
   # fmt: off
+...
+--- !user's | # text
+  msg: [a,b]
 ...
 --- !md |
 ---not a marker

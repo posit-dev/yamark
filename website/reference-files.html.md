@@ -180,7 +180,7 @@ languages Yamark preserves safely: `bash`, `sh`, `shell`, `zsh`, `ojs`, `text`,
 | UTF-8 BOM and line endings | Preserves | Preserves a UTF-8 BOM and the dominant CRLF or CR line ending. Rejects UTF-16 BOM input. |
 | Tab indentation | Preserves or rejects | Preserves tab-indented YAML when no active target requires interpreting it. Rejects targeted formatting that would need to parse the unsupported indentation. |
 
-Yamark preserves tagged or anchored block scalars that start on the document marker line, such as `--- !!str |` and `--- &note >-`. Even a `!md` tag leaves the body unchanged. A directive that requests Markdown or another embedded formatter for such a scalar reports an error.
+Yamark preserves tagged or anchored block scalars that start on the document marker line, such as `--- !!str |` and `--- &note >-`. Even a `!md` tag leaves the body unchanged. Directives that request Markdown or another embedded formatter report an error for tagged or anchored scalars on this line, including inline values such as `--- &note hello`.
 
 If the scalar body starts without indentation, some YAML readers treat a later `---` as part of the value. Yamark preserves the text until an explicit `...` end marker or the end of the input. Use `...` before `---` to let Yamark format the next document.
 
