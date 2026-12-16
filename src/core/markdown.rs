@@ -779,7 +779,8 @@ fn parse_markdown_blocks(
                     || matches!(
                         language.as_deref(),
                         Some("yaml" | "yml" | "md" | "markdown")
-                    ));
+                    )
+                    || fences::may_override_engine(text, source.slice(content)));
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
             let prefix_end = quarto_options_end(source, i + 1, closing);

@@ -19,6 +19,20 @@ x=1
 x=1
 ```
 
+```{r,engine="python"}
+x=1
+```
+
+```{r,echo=FALSE}
+#| engine: python
+x=1
+```
+
+```{r,echo=FALSE}
+#| "\u0065ngine": python
+x=1
+```
+
 > ```{r,echo=FALSE}
 > y=2
 > ```
@@ -70,6 +84,20 @@ x = 1
 
 #| eval: false
 x = 1
+```
+
+```{r,engine="python"}
+x=1
+```
+
+```{r,echo=FALSE}
+#| engine: python
+x=1
+```
+
+```{r,echo=FALSE}
+#| "\u0065ngine": python
+x=1
 ```
 
 > ```{r,echo=FALSE}

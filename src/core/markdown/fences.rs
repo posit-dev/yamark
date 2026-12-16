@@ -137,6 +137,16 @@ pub(super) fn compact_quarto_language(text: &str) -> Option<String> {
     (options.contains('=') || matches!(language.as_str(), "yaml" | "yml")).then_some(language)
 }
 
+// knitr can override the header language in either set of options.
+// A quoted key can use escapes, e.g. "\u0065ngine". Leave ambiguous
+// chunks intact instead of evaluating R expressions or decoding YAML.
+pub(super) fn may_override_engine(opening: &str, body: &str) -> bool {
+    let (preamble, _) = crate::core::emit::split_renderer_preamble(body);
+    [opening, preamble]
+        .iter()
+        .any(|text| text.contains("engine") || text.contains('\\'))
+}
+
 pub(super) fn code_fence_info(text: &str) -> Option<&str> {
     let fence = code_fence_at(text)?;
     Some(text.trim_start()[fence.len..].trim())
