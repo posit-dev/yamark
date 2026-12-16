@@ -2,8 +2,16 @@
 format --stdin-file-path input.yaml --verify
 -- stdin
 ﻿--- ["hi # fmt: skip"]
+...
+﻿- "item #1"
+---
+list: [a,b]
 -- stdout
 ﻿--- ["hi # fmt: skip"]
+...
+﻿- "item #1"
+---
+list: [a, b]
 -- stderr
 -- status
 0

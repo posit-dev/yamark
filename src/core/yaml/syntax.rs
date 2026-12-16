@@ -1,7 +1,7 @@
 //! Source-level YAML indicators, scalar boundaries, properties, and preservation checks.
 
 use super::simple::{simple_mapping_colon, strip_newline};
-use crate::core::directives::{DirectiveTargetKind, TemplateDelimiter};
+use crate::core::directives::DirectiveTargetKind;
 use crate::core::source::{SourceBuffer, Span};
 use crate::core::yaml_model::{YamlBlockChomp, YamlBlockScalarHeader, YamlScalarStyle};
 use crate::core::yaml_scan::YamlLineScan;
@@ -11,7 +11,6 @@ use memchr::{memchr, memchr2};
 pub(super) fn yaml_scan_has_active_fmt_directive(
     source: &SourceBuffer,
     scan: &YamlLineScan,
-    delimiters: &[TemplateDelimiter],
 ) -> bool {
     let mut block_scalar_indent = None::<usize>;
     for line in &scan.lines {
@@ -22,7 +21,7 @@ pub(super) fn yaml_scan_has_active_fmt_directive(
             }
             block_scalar_indent = None;
         }
-        if yaml_line_has_fmt_directive_comment(text, delimiters) {
+        if yaml_line_has_fmt_directive_comment(text) {
             return true;
         }
         if line.scalar.is_some_and(|scalar| {
@@ -374,10 +373,10 @@ fn yaml_line_is_block_scalar_body(text: &str, indent: usize, block_scalar_indent
     text.trim_ascii().is_empty() || text.starts_with('\t') || indent > block_scalar_indent
 }
 
-fn yaml_line_has_fmt_directive_comment(text: &str, delimiters: &[TemplateDelimiter]) -> bool {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let Some(comment_start) = find_trailing_comment_with_templates(text, 0, delimiters.iter())
-    else {
+fn yaml_line_has_fmt_directive_comment(text: &str) -> bool {
+    let trimmed = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let value_start = text.len() - trimmed.len();
+    let Some(comment_start) = find_trailing_comment(text, value_start) else {
         return false;
     };
     text[comment_start..]
@@ -465,13 +464,12 @@ pub(super) fn plain_scalar_continuation_line(
     }
 }
 
-pub(super) fn split_line_value_comment<'a>(
+pub(super) fn split_line_value_comment(
     text: &str,
     value_start: usize,
     line_start: usize,
-    delimiters: impl Iterator<Item = &'a TemplateDelimiter>,
 ) -> LineValue {
-    let comment_start = find_trailing_comment_with_templates(text, value_start, delimiters);
+    let comment_start = find_trailing_comment(text, value_start);
     let value_end = comment_start
         .map(|comment_start| trim_end_before(text, value_start, comment_start))
         .unwrap_or(text.len());
@@ -483,87 +481,55 @@ pub(super) fn split_line_value_comment<'a>(
 }
 
 pub(super) fn find_trailing_comment(text: &str, value_start: usize) -> Option<usize> {
-    find_trailing_comment_with_templates(text, value_start, std::iter::empty())
-}
-
-fn find_trailing_comment_with_templates<'a>(
-    text: &str,
-    value_start: usize,
-    delimiters: impl Iterator<Item = &'a TemplateDelimiter>,
-) -> Option<usize> {
-    let bytes = text.as_bytes();
-    if !bytes[value_start..].contains(&b'#') {
+    if !text.as_bytes()[value_start..].contains(&b'#') {
         return None;
     }
 
-    // Callers can pass either a whole line or a value. In a plain scalar,
-    // quotes and brackets are content, so they cannot hide a following comment.
-    let mut node_start = node_properties_content_start(text, value_start);
-    if node_start == 0
-        && text.starts_with("---")
-        && bytes.get(3).is_some_and(u8::is_ascii_whitespace)
-    {
-        node_start = node_properties_content_start(text, 3);
-    }
-    // Bound failed searches on a line with many unmatched template openers.
-    let templates = delimiters
-        .filter_map(|delimiter| {
-            let last_close = text.rfind(&delimiter.close)?;
-            Some((delimiter, last_close.checked_sub(delimiter.open.len())?))
-        })
-        .collect::<Vec<_>>();
-    let mut index = node_start;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
     let mut flow_depth = 0usize;
-    while index < bytes.len() {
-        let possible = templates
-            .iter()
-            .filter_map(|&(delimiter, last_open)| (index <= last_open).then_some(delimiter));
-        if let Some(end) = template_span_end_at(text, index, possible) {
-            index = end;
+    let mut chars = text[value_start..].char_indices().peekable();
+
+    while let Some((relative, ch)) = chars.next() {
+        let index = value_start + relative;
+        if in_double {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if ch == '\\' {
+                escaped = true;
+                continue;
+            }
+            if ch == '"' {
+                in_double = false;
+            }
             continue;
         }
-        match bytes[index] {
-            b'#' if flow_depth == 0 && comment_can_start(text, value_start, index) => {
+        if in_single {
+            if ch == '\'' {
+                if chars.peek().is_some_and(|(_, next)| *next == '\'') {
+                    chars.next();
+                } else {
+                    in_single = false;
+                }
+            }
+            continue;
+        }
+
+        match ch {
+            '\'' => in_single = true,
+            '"' => in_double = true,
+            '[' | '{' => flow_depth += 1,
+            ']' | '}' => flow_depth = flow_depth.saturating_sub(1),
+            '#' if flow_depth == 0 && comment_can_start(text, value_start, index) => {
                 return Some(index);
-            }
-            quote @ (b'\'' | b'"') if index == node_start || flow_depth > 0 => {
-                index = quoted_scalar_close(text, index, quote)?;
-            }
-            b'[' | b'{' if index == node_start || flow_depth > 0 => flow_depth += 1,
-            b']' | b'}' => flow_depth = flow_depth.saturating_sub(1),
-            marker @ (b':' | b'?' | b'-')
-                if flow_depth == 0
-                    && (marker == b':' || index == node_start)
-                    && bytes.get(index + 1).is_some_and(u8::is_ascii_whitespace) =>
-            {
-                node_start = node_properties_content_start(text, index + 1);
-                index = node_start;
-                continue;
             }
             _ => {}
         }
-        index += 1;
     }
     None
-}
-
-pub(super) fn template_span_end_at<'a>(
-    text: &str,
-    pos: usize,
-    mut delimiters: impl Iterator<Item = &'a TemplateDelimiter>,
-) -> Option<usize> {
-    let rest = text.as_bytes().get(pos..)?;
-    delimiters.find_map(|delimiter| {
-        if delimiter.open.is_empty()
-            || delimiter.close.is_empty()
-            || !rest.starts_with(delimiter.open.as_bytes())
-        {
-            return None;
-        }
-        let content_start = pos + delimiter.open.len();
-        let close = text[content_start..].find(&delimiter.close)?;
-        Some(content_start + close + delimiter.close.len())
-    })
 }
 
 pub(super) fn comment_can_start(text: &str, value_start: usize, index: usize) -> bool {
@@ -1007,12 +973,7 @@ pub(super) fn quoted_scalar_block_from_value(
 ) -> Option<QuotedScalarBlock> {
     let line_info = source.lines.get(line)?;
     let text = source.line_text(line);
-    let line_value = split_line_value_comment(
-        text,
-        value_start,
-        line_info.text.start(),
-        std::iter::empty(),
-    );
+    let line_value = split_line_value_comment(text, value_start, line_info.text.start());
     let metadata = scalar_metadata(source, line_value.value);
     let content = trim_span_ascii(source, metadata.content);
     let first = source.as_str().as_bytes().get(content.start).copied()?;
@@ -1527,12 +1488,7 @@ pub(super) fn flow_collection_block_from_value(
         byte if byte.is_ascii_whitespace() => {}
         _ => return None,
     }
-    let line_value = split_line_value_comment(
-        text,
-        value_start,
-        line_info.text.start(),
-        std::iter::empty(),
-    );
+    let line_value = split_line_value_comment(text, value_start, line_info.text.start());
     let metadata = scalar_metadata(source, line_value.value);
     let collection_start = metadata.content.start.checked_sub(line_info.text.start())?;
     let scan = flow_collection_block_at(source, line, end, collection_start, span_start)?;

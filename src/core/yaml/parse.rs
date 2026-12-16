@@ -7,17 +7,17 @@ use super::flow_parse::{parse_flow_collection, recognize_flow_collection};
 use super::scalar::{scalar_semantic_with_tag, scalar_semantic_with_tag_and_style};
 use super::syntax::{
     BlockScalar, FlowCollapseHint, FlowCollapseRest, FlowCollectionBlock, FlowCollectionScan,
-    LineValue, PlainScalarContinuation, PlainScalarExtension, QuotedScalarBlock, alias_scalar,
-    block_scalar_at, block_scalar_at_value, block_scalar_style, compact_nested_document_index,
-    compact_sequence_marker_at, document_marker_line_info, explicit_indicator_at,
-    explicit_key_line, explicit_value_line, flow_collapse_hint_from_standalone_opener,
-    flow_collapse_hint_from_value, flow_collection_block_from_value,
-    flow_collection_directive_target, indentation, line_has_flow_collapse_hint_value,
-    mapping_colon_at, mapping_colon_from, plain_scalar_continuation_line,
-    quoted_scalar_block_from_value, scalar_content_flow_collection_target, scalar_metadata,
-    scalar_style, sequence_line, skip_ascii_whitespace, split_line_value_comment,
-    tab_in_indentation, tab_indented_block_at, trim_span_ascii, unsupported_flow_block_at,
-    yaml_error_at, yaml_scan_has_active_fmt_directive,
+    PlainScalarContinuation, PlainScalarExtension, QuotedScalarBlock, alias_scalar,
+    block_scalar_at, block_scalar_at_value, block_scalar_style, comment_can_start,
+    compact_nested_document_index, compact_sequence_marker_at, document_marker_line_info,
+    explicit_indicator_at, explicit_key_line, explicit_value_line,
+    flow_collapse_hint_from_standalone_opener, flow_collapse_hint_from_value,
+    flow_collection_block_from_value, flow_collection_directive_target, indentation,
+    line_has_flow_collapse_hint_value, mapping_colon_at, mapping_colon_from,
+    plain_scalar_continuation_line, preserves_yaml_template_span, quoted_scalar_block_from_value,
+    scalar_content_flow_collection_target, scalar_metadata, scalar_style, sequence_line,
+    skip_ascii_whitespace, split_line_value_comment, tab_in_indentation, tab_indented_block_at,
+    trim_span_ascii, unsupported_flow_block_at, yaml_error_at, yaml_scan_has_active_fmt_directive,
 };
 use crate::config::Config;
 use crate::core::directives::{DirectiveState, DirectiveTargetKind, StateId};
@@ -36,6 +36,13 @@ fn trivia_has_document_marker(trivia: &[YamlTrivia]) -> bool {
         .any(|trivia| trivia.kind == YamlTriviaKind::DocumentMarker)
 }
 
+// Once the parser has identified a plain scalar, quotes and brackets are
+// text. Only a space or tab can separate its content from a comment.
+fn plain_scalar_comment_start(text: &str) -> Option<usize> {
+    text.match_indices('#')
+        .find_map(|(index, _)| comment_can_start(text, 0, index).then_some(index))
+}
+
 pub(super) fn config_for_directive_state(config: &Config, state: &DirectiveState) -> Config {
     let mut config = config.clone();
     config.template_delimiters = state.template_delimiters.clone();
@@ -43,15 +50,6 @@ pub(super) fn config_for_directive_state(config: &Config, state: &DirectiveState
 }
 
 impl<'src, 'cfg> YamlParser<'src, 'cfg> {
-    fn line_value(&self, text: &str, value_start: usize, line_start: usize) -> LineValue {
-        split_line_value_comment(
-            text,
-            value_start,
-            line_start,
-            self.engine.next_template_delimiters(),
-        )
-    }
-
     pub(super) fn parse_block(
         &mut self,
         indent: usize,
@@ -202,7 +200,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 state,
             ))
         } else {
-            let line_value = self.line_value(text, content_start, line.text.start());
+            let line_value = split_line_value_comment(text, content_start, line.text.start());
             self.reject_populated_same_line_yaml_directive(line_value)?;
             self.line += 1;
             self.push_scalar_line_with_comment(
@@ -439,7 +437,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             value_line.text.start() + colon + 1,
         );
         let value_start = skip_ascii_whitespace(value_text, colon + 1);
-        let line_value = self.line_value(value_text, value_start, value_line.text.start());
+        let line_value = split_line_value_comment(value_text, value_start, value_line.text.start());
         self.reject_populated_same_line_yaml_directive(line_value)?;
 
         let mut pair_trailing_comment = None;
@@ -607,7 +605,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
     ) -> Result<(Span, Option<YamlNodeId>)> {
         let line = self.source.lines[self.line];
         let text = self.source.line_text(self.line);
-        let key_value = self.line_value(text, key_start, line.text.start());
+        let key_value = split_line_value_comment(text, key_start, line.text.start());
         self.reject_same_line_yaml_directive(key_value.trailing_comment)?;
         let key = trim_span_ascii(self.source, key_value.value);
 
@@ -691,7 +689,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 .bytes()
                 .take_while(|byte| byte.is_ascii_whitespace())
                 .count();
-        let line_value = self.line_value(text, value_start, line.text.start());
+        let line_value = split_line_value_comment(text, value_start, line.text.start());
         self.reject_populated_same_line_yaml_directive(line_value)?;
 
         let mut pair_trailing_comment = None;
@@ -1186,7 +1184,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 .bytes()
                 .take_while(|byte| byte.is_ascii_whitespace())
                 .count();
-        let line_value = self.line_value(text, value_start, line.text.start());
+        let line_value = split_line_value_comment(text, value_start, line.text.start());
         self.reject_populated_same_line_yaml_directive(line_value)?;
 
         let mut item_trailing_comment = None;
@@ -1478,7 +1476,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             return Ok(id);
         }
 
-        let line_value = self.line_value(text, value_start, line.text.start());
+        let line_value = split_line_value_comment(text, value_start, line.text.start());
         self.line += 1;
         let id = self.push_scalar_line_with_comment(
             line.full.into(),
@@ -1594,11 +1592,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         if state_value.markdown_target
             || state_value.embedded_formatter.is_some()
             || state_value.table_compact.is_some()
-            || yaml_scan_has_active_fmt_directive(
-                self.source,
-                &scan,
-                &state_value.template_delimiters,
-            )
+            || yaml_scan_has_active_fmt_directive(self.source, &scan)
         {
             return Err(yaml_error_at(
                 self.source,
@@ -1887,7 +1881,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         if metadata.content.is_empty() && (metadata.tag.is_some() || metadata.anchor.is_some()) {
             value = metadata.content;
         }
-        let source = self.source.slice(metadata.content).trim_ascii();
+        let content = self.source.slice(metadata.content);
+        let source = content.trim_ascii();
         if alias_scalar(source) {
             self.validate_non_scalar_value_directive_target(state, metadata.content)?;
             return Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
@@ -1900,15 +1895,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 state,
             )));
         }
-        // A YAML comment cannot be followed by a plain continuation. If a
-        // quoted argument straddles the hash, keep its indented lines together
-        // so a later file-scoped template policy can preserve the whole value.
-        let possible_template = trailing_comment.is_some_and(|comment| {
-            ['\'', '"']
-                .into_iter()
-                .any(|quote| source.contains(quote) && self.source.slice(comment).contains(quote))
-        });
-        if (trailing_comment.is_none() || possible_template)
+        if trailing_comment.is_none()
             && scalar_style(source) == YamlScalarStyle::Plain
             && !source.is_empty()
             && let Some(extension) = self.take_plain_scalar_continuation(continuation)
@@ -1918,6 +1905,21 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             metadata.content.end = extension.value_end;
             trailing_comment = extension.trailing_comment;
             self.reject_same_line_yaml_directive(trailing_comment)?;
+        } else if scalar_style(source) == YamlScalarStyle::Plain
+            && let Some(offset) = plain_scalar_comment_start(content)
+            && !preserves_yaml_template_span(
+                self.source.slice(span),
+                &self.doc.state(state).template_delimiters,
+            )
+        {
+            let start = metadata.content.start + offset;
+            let end = trailing_comment.map_or(value.end, |comment| comment.end);
+            trailing_comment = Some(Span::new(start, end));
+            value.end = metadata.content.start + content[..offset].trim_ascii_end().len();
+            metadata.content.end = value.end;
+            if let Err(error) = self.reject_same_line_yaml_directive(trailing_comment) {
+                self.plain_comment_errors.push((span, error));
+            }
         }
         let source = self.source.slice(metadata.content).trim_ascii();
         Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
@@ -1970,14 +1972,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
 
             final_line = scan + 1;
             span_end = Some(line.full.end());
-            // Quotes and flow delimiters inside a plain continuation are text;
-            // a separated hash still starts a comment and ends the scalar.
-            if let Some(comment_start) = text
-                .as_bytes()
-                .windows(2)
-                .position(|pair| matches!(pair[0], b' ' | b'\t') && pair[1] == b'#')
-                .map(|offset| offset + 1)
-            {
+            if let Some(comment_start) = plain_scalar_comment_start(text) {
                 value_end = Some(line.text.start() + text[..comment_start].trim_ascii_end().len());
                 trailing_comment = Some(Span::new(
                     line.text.start() + comment_start,

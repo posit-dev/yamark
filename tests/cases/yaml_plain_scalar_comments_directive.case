@@ -1,0 +1,9 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+summary: It's sunny # fmt: skip
+-- stdout
+-- stderr
+input.yaml:1:21: error: fmt directive is not supported in this position
+-- status
+1

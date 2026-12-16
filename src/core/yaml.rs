@@ -24,7 +24,7 @@ use crate::core::yaml_model::{
     YamlAstKind, YamlAstNode, YamlDocumentAst, YamlNodeId, YamlRoot, YamlTrivia, YamlTriviaKind,
 };
 use crate::core::yaml_scan::{YamlLineScan, scan_yaml_lines, scan_yaml_lines_basic};
-use crate::diagnostic::Result;
+use crate::diagnostic::{Result, YamarkError};
 pub(crate) use block_scalar::{InlineMarkdownPlan, resolve_inline_markdown_plan};
 pub use emit::YamlEmissionStats;
 pub(crate) use emit::emit_planned_yaml_document_with_stats;
@@ -163,13 +163,13 @@ fn parse_yaml_impl(
     {
         scan = scan_yaml_lines(source, range);
         scan.source_scans += 1;
-        if !yaml_scan_has_active_fmt_directive(source, &scan, &config.template_delimiters) {
+        if !yaml_scan_has_active_fmt_directive(source, &scan) {
             return Ok(preserved_yaml_document(range, options, &scan));
         }
     }
     if mode.preserve_unsupported_for_formatting
         && yaml_scan_has_unsupported_preserve_syntax(source, &scan)
-        && !yaml_scan_has_active_fmt_directive(source, &scan, &config.template_delimiters)
+        && !yaml_scan_has_active_fmt_directive(source, &scan)
     {
         return Ok(preserved_yaml_document(range, options, &scan));
     }
@@ -333,6 +333,7 @@ struct YamlParser<'src, 'cfg> {
     ast: YamlDocumentAst,
     engine: DirectiveEngine,
     file_scope_delta: DirectiveDelta,
+    plain_comment_errors: Vec<(Span, YamarkError)>,
     start: usize,
     line: usize,
     end: usize,
@@ -376,6 +377,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 config.template_delimiters.clone(),
             ),
             file_scope_delta: DirectiveDelta::default(),
+            plain_comment_errors: Vec::new(),
             start: start_line,
             line: start_line,
             end: end_line,
@@ -410,6 +412,16 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.finish_ast();
             self.doc.yaml = Some(self.ast);
             return Ok(self.doc);
+        }
+        // A later file-scoped delimiter can make an apparent inline directive
+        // part of an opaque template. Check only those ambiguous comments.
+        for (span, error) in std::mem::take(&mut self.plain_comment_errors) {
+            if !syntax::preserves_yaml_template_span(
+                self.source.slice(span),
+                &self.file_scope_delta.add_template_delimiters,
+            ) {
+                return Err(error);
+            }
         }
         if self.engine.formatting_disabled() {
             return Err(yaml_error_at(

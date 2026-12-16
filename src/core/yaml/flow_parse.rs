@@ -4,7 +4,7 @@ use super::scalar::{empty_scalar_semantic_with_tag, scalar_semantic_with_tag_and
 use super::syntax::{
     alias_scalar, comment_can_start, flow_collection_block_from_value,
     flow_colon_is_value_indicator, line_flow_value_start, quoted_scalar_close, scalar_metadata,
-    scalar_style, template_span_end_at,
+    scalar_style,
 };
 use crate::core::directives::{StateId, TemplateDelimiter};
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
@@ -545,8 +545,7 @@ impl<'src, 'ast, 'cfg> FlowParser<'src, 'ast, 'cfg> {
                 continue;
             }
             if self.template_spans_possible
-                && let Some(end) =
-                    template_span_end_at(self.text, self.pos, self.template_delimiters.iter())
+                && let Some(end) = self.template_span_end_at(self.pos)
             {
                 self.pos = end;
                 continue;
@@ -776,6 +775,27 @@ impl<'src, 'ast, 'cfg> FlowParser<'src, 'ast, 'cfg> {
         &self.text[span.start - self.base..span.end - self.base]
     }
 
+    fn template_span_end_at(&self, pos: usize) -> Option<usize> {
+        if !self.template_spans_possible {
+            return None;
+        }
+        let byte = *self.text.as_bytes().get(pos)?;
+        for delimiter in self.template_delimiters {
+            let open = delimiter.open.as_bytes();
+            if open.is_empty() || delimiter.close.is_empty() || open[0] != byte {
+                continue;
+            }
+            if !self.text[pos..].starts_with(&delimiter.open) {
+                continue;
+            }
+            let content_start = pos + delimiter.open.len();
+            if let Some(close) = self.text[content_start..].find(&delimiter.close) {
+                return Some(content_start + close + delimiter.close.len());
+            }
+        }
+        None
+    }
+
     fn skip_ws_from(&self, mut pos: usize) -> usize {
         while self
             .text
@@ -843,8 +863,7 @@ impl<'src, 'ast, 'cfg> FlowParser<'src, 'ast, 'cfg> {
             }
 
             if self.template_spans_possible
-                && let Some(end) =
-                    template_span_end_at(self.text, pos, self.template_delimiters.iter())
+                && let Some(end) = self.template_span_end_at(pos)
             {
                 pos = end;
                 continue;
