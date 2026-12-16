@@ -154,7 +154,9 @@ with the options, Yamark preserves the body of the paragraph.
 Yamark removes trailing ASCII spaces and tabs from YAML fences before formatting the body. The [template opener rule](reference-config.qmd#template) applies only to standalone YAML files. A line starting with a template opener inside a fence still allows Yamark to format surrounding YAML. Standalone YAML preserves trailing spaces that belong to scalar values. Markdown `fmt: skip` and `fmt: off` controls retain the original fenced bytes.
 
 Yamark recognizes the same language in `{yaml,echo=FALSE}` and
-`{yaml, echo=FALSE}`.
+`{yaml, echo=FALSE}`. In Markdown chunks that begin with YAML front
+matter, Yamark keeps options in the header so the front matter stays
+at the start of the body.
 
 For Quarto header promotion, a supported fence is a YAML or Markdown fence, a
 language with a built-in or configured formatter, or one of the opaque

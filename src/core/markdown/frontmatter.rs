@@ -10,23 +10,19 @@ use crate::core::yaml_model::{
 };
 use crate::core::yaml_scalar::{DecodePolicy, decode_quoted};
 
-pub(super) fn front_matter_opening(text: &str) -> bool {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    front_matter_marker_line(text)
-}
-
 pub(super) fn find_front_matter_closing(
     source: &SourceBuffer,
-    mut i: usize,
+    start: usize,
     end: usize,
 ) -> Option<usize> {
-    while i < end {
-        if front_matter_marker_line(source.line_text(i)) {
-            return Some(i);
-        }
-        i += 1;
+    if start >= end {
+        return None;
     }
-    None
+    let text = source.line_text(start);
+    if !front_matter_marker_line(text.strip_prefix('\u{feff}').unwrap_or(text)) {
+        return None;
+    }
+    (start + 1..end).find(|&i| front_matter_marker_line(source.line_text(i)))
 }
 
 fn front_matter_marker_line(text: &str) -> bool {

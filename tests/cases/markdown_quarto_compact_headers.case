@@ -9,6 +9,12 @@ tags: [a,b]
 First sentence. Next sentence.
 ```
 
+```{md,echo=FALSE,warning=FALSE}
+---
+tags: [a,b]
+---
+```
+
 ```{python,echo=FALSE,warning=FALSE}
 x=  1
 ```
@@ -30,6 +36,12 @@ tags: [a, b]
 ```{md,echo=FALSE}
 First sentence.
 Next sentence.
+```
+
+```{md,echo=FALSE,warning=FALSE}
+---
+tags: [a, b]
+---
 ```
 
 ```{python,echo=FALSE,warning=FALSE}

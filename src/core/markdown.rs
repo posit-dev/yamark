@@ -32,7 +32,7 @@ use fences::{
     code_fence_raw_format, find_code_fence_closing, normalized_code_fence_opening,
     quarto_options_end,
 };
-use frontmatter::{find_front_matter_closing, front_matter_markdown_delta, front_matter_opening};
+use frontmatter::{find_front_matter_closing, front_matter_markdown_delta};
 pub(crate) use list::{
     ListBlockKind, ListItem, ListStructure, leading_spaces as leading_list_spaces,
 };
@@ -194,10 +194,7 @@ fn parse_markdown_blocks(
         } => (options_end, in_container),
     };
 
-    if i < end_line
-        && front_matter_opening(source.line_text(i))
-        && let Some(closing) = find_front_matter_closing(source, i + 1, end_line)
-    {
+    if let Some(closing) = find_front_matter_closing(source, i, end_line) {
         let opening = source.lines[i].full;
         let closing_span = source.lines[closing].full;
         let content = Span::new(opening.end(), source.lines[closing].full.start());
@@ -785,7 +782,7 @@ fn parse_markdown_blocks(
             let state = engine.state_for_node(&mut doc, true);
             let state_value = doc.state(state).clone();
             let nested_options = state_value.markdown_options(options);
-            let normalized_opening = (!local_skip)
+            let mut normalized_opening = (!local_skip)
                 .then(|| {
                     normalized_code_fence_opening(
                         source.line_full(i),
@@ -795,6 +792,16 @@ fn parse_markdown_blocks(
                     .map(String::into_boxed_str)
                 })
                 .flatten();
+            // Inserting #| lines ahead of front matter would hide it on the next pass.
+            if matches!(language.as_deref(), Some("markdown" | "md"))
+                && normalized_opening
+                    .as_deref()
+                    .and_then(fences::promoted_quarto_opening)
+                    .is_some()
+                && find_front_matter_closing(source, i + 1, closing).is_some()
+            {
+                normalized_opening = None;
+            }
             let span = Span::new(opening.start(), closing_span.end());
             validate_markdown_format_target(
                 source,
