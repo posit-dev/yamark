@@ -123,7 +123,7 @@ pub(super) fn code_fence_language(text: &str) -> Option<String> {
 
 // In {yaml,echo=FALSE} the language and first option share a token.
 // Read the language before a quoted option can be mistaken for a class.
-pub(crate) fn compact_quarto_language(text: &str) -> Option<String> {
+pub(super) fn compact_quarto_language(text: &str) -> Option<String> {
     let inner = braced_code_fence_inner(code_fence_info(text)?)?;
     let (name, options) = inner.trim_start().split_once(',')?;
     if name.contains(char::is_whitespace)
@@ -135,17 +135,28 @@ pub(crate) fn compact_quarto_language(text: &str) -> Option<String> {
     code_fence_language_token(name)
 }
 
-// A document marker after an empty mapping value can attach to a child.
-// Check parsed trivia so marker text inside a literal scalar stays ordinary text.
+// Only format a single unmarked document with plain scalars. Changing
+// scalar styles can expose significant whitespace to Markdown cleanup.
 pub(super) fn preserve_compact_yaml(document: &Document) -> bool {
+    let Some(ast) = &document.yaml else {
+        return true;
+    };
     document.skip_file
-        || document.yaml.as_ref().is_some_and(|ast| {
-            ast.nodes
-                .iter()
-                .flat_map(|node| node.leading_trivia.iter())
-                .chain(&ast.trailing_trivia)
-                .any(|trivia| trivia.kind == YamlTriviaKind::DocumentMarker)
+        || ast.roots.len() != 1
+        || ast.nodes.iter().any(|node| match &node.kind {
+            YamlAstKind::Scalar(scalar) => scalar.style != YamlScalarStyle::Plain,
+            YamlAstKind::Opaque(_) => true,
+            YamlAstKind::Empty
+            | YamlAstKind::Alias(_)
+            | YamlAstKind::Mapping(_)
+            | YamlAstKind::Sequence(_)
+            | YamlAstKind::FlowMapping(_)
+            | YamlAstKind::FlowSequence(_) => false,
         })
+        // A marker after an empty mapping value can attach to a child.
+        || ast.nodes.iter().flat_map(|node| node.leading_trivia.iter())
+            .chain(&ast.trailing_trivia)
+            .any(|trivia| trivia.kind == YamlTriviaKind::DocumentMarker)
 }
 
 pub(super) fn code_fence_info(text: &str) -> Option<&str> {

@@ -5,23 +5,14 @@ format --stdin-file-path post.qmd --wrap sentence:24 --skip-embedded-formatters 
 tags: [a,b]
 ```
 
-  ```{yaml,echo=FALSE}
-  --- !!str |
-    one
-    two
-  ```
-
   ~~~{yml,echo=FALSE,warning=FALSE}
- --- &note >-
-   one
-   two
+  tags: [a,b]
   ~~~
 
 ```{yaml,echo=FALSE}
----
-  --- !!str |
-    one
-    two
+text: |
+  hello
+tags: [a,b]
 ```
 
 ```{yaml,echo=FALSE}
@@ -100,23 +91,14 @@ tags: [a,b]
 tags: [a, b]
 ```
 
-  ```{yaml,echo=FALSE}
-  --- !!str |
-    one
-    two
-  ```
-
   ~~~{yml,echo=FALSE,warning=FALSE}
- --- &note >-
-   one
-   two
+  tags: [a,b]
   ~~~
 
 ```{yaml,echo=FALSE}
----
-  --- !!str |
-    one
-    two
+text: |
+  hello
+tags: [a,b]
 ```
 
 ```{yaml,echo=FALSE}

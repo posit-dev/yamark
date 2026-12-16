@@ -24,6 +24,7 @@ use containers::{
     definition_list_supported, footnote_block_end, footnote_definition_at, list_block_end,
     list_block_supported, list_item_at,
 };
+pub(crate) use fences::simple_quarto_options;
 use fences::{
     backtick_fence_has_trailing_info, code_cell_formatter_body, code_fence_at,
     code_fence_code_cell_without_language, code_fence_info, code_fence_is_code_cell,
@@ -31,7 +32,6 @@ use fences::{
     code_fence_raw_format, find_code_fence_closing, normalized_code_fence_opening,
     quarto_options_end,
 };
-pub(crate) use fences::{compact_quarto_language, simple_quarto_options};
 use frontmatter::{find_front_matter_closing, front_matter_markdown_delta, front_matter_opening};
 pub(crate) use list::{
     ListBlockKind, ListItem, ListStructure, leading_spaces as leading_list_spaces,
@@ -749,7 +749,7 @@ fn parse_markdown_blocks(
                 i = closing + 1;
                 continue;
             }
-            let compact = compact_quarto_language(text);
+            let compact = fences::compact_quarto_language(text);
             let compact_yaml = matches!(compact.as_deref(), Some("yaml" | "yml"));
             // Wrapping can change how nested Markdown fences are parsed.
             // YAML receives the physical body, including fence indentation.

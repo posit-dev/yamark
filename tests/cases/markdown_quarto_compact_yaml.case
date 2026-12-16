@@ -1,5 +1,5 @@
 -- args
-format --stdin-file-path post.qmd --wrap sentence:24 --verify
+format --stdin-file-path post.qmd --wrap sentence:24 --line-width 16 --verify
 -- stdin
 > ```{yml,echo=FALSE,warning=FALSE}
 > --- [one,
@@ -8,10 +8,11 @@ format --stdin-file-path post.qmd --wrap sentence:24 --verify
 
 ```{yaml,echo=FALSE}
 text: "first\n---\nsecond"
+tags: [a,b]
 ```
 
 ```{yaml,echo=FALSE}
-text: "first\x20\nsecond"
+tags: ["a,b", "second"]
 ```
 
 > ```{yml,echo=FALSE,warning=FALSE}
@@ -22,8 +23,12 @@ text: "first\x20\nsecond"
 ```{yaml,echo=FALSE}
 empty:
 ---
-  !md |
-    hello
+  [x,y]
+```
+
+```{yaml,echo=FALSE}
+{id: 1, name: Ada}
+{id: 2, name: Grace}
 ```
 -- stdout
 > ```{yml,echo=FALSE,warning=FALSE}
@@ -32,14 +37,12 @@ empty:
 > ```
 
 ```{yaml,echo=FALSE}
-text: |-
-  first
-  ---
-  second
+text: "first\n---\nsecond"
+tags: [a,b]
 ```
 
 ```{yaml,echo=FALSE}
-text: "first\x20\nsecond"
+tags: ["a,b", "second"]
 ```
 
 > ```{yml,echo=FALSE,warning=FALSE}
@@ -50,8 +53,12 @@ text: "first\x20\nsecond"
 ```{yaml,echo=FALSE}
 empty:
 ---
-  !md |
-    hello
+  [x,y]
+```
+
+```{yaml,echo=FALSE}
+{id: 1, name: Ada}
+{id: 2, name: Grace}
 ```
 -- stderr
 -- status

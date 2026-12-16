@@ -162,16 +162,13 @@ Yamark recognizes the same language in `{yaml,echo=FALSE}` and
 requires byte preservation or when adding `#|` lines would displace a
 leading YAML formatter directive.
 
-In a compact `yaml` or `yml` chunk, Yamark preserves the entire chunk,
-including trailing spaces, if the opening fence is indented, the YAML
-parser skips the body or it recognizes a document marker (`---` or
-`...`). These markers can change meaning when reindented. Marker text
-inside a literal scalar still formats as part of the scalar.
-
-Yamark also preserves a compact YAML chunk when converting a string to
-a block scalar would leave significant spaces or tabs at the end of a
-line. For example, `text: "first\x20\nsecond"` keeps its quotes so
-Markdown cleanup cannot strip the space after `first`.
+For compact `yaml` and `yml` headers such as `{yaml,echo=FALSE}`, Yamark
+formats a single document with plain scalars and no document markers
+(`---` or `...`). For example, `tags: [a,b]` becomes `tags: [a, b]`,
+including inside nested mappings. If the opening fence is indented or
+the body contains multiple documents, quoted strings, block scalars or
+unsupported YAML, Yamark preserves the whole chunk, including trailing
+spaces. Use `{yaml, echo=FALSE}` for ordinary YAML fence formatting.
 
 For `md` and `markdown`, Yamark leaves the entire chunk unchanged when
 the first option immediately follows the comma, as in `{md,echo=FALSE}`.
