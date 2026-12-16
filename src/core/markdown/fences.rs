@@ -6,7 +6,7 @@ use crate::core::document::{CodeFenceSafety, Document, FileKind, FormatOptions, 
 use crate::core::lines::text_lines;
 use crate::core::source::{SourceBuffer, Span};
 use crate::core::yaml_equivalence::YamlValidation;
-use crate::core::yaml_model::{YamlAstKind, YamlScalarStyle};
+use crate::core::yaml_model::{YamlAstKind, YamlScalarStyle, YamlTriviaKind};
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Fence {
@@ -135,14 +135,16 @@ pub(crate) fn compact_quarto_language(text: &str) -> Option<String> {
     code_fence_language_token(name)
 }
 
-// Reindenting a marker-line value can change its meaning. Check the
-// parsed roots so marker text inside a literal scalar stays ordinary text.
+// A document marker after an empty mapping value can attach to a child.
+// Check parsed trivia so marker text inside a literal scalar stays ordinary text.
 pub(super) fn preserve_compact_yaml(document: &Document) -> bool {
     document.skip_file
         || document.yaml.as_ref().is_some_and(|ast| {
-            ast.roots
+            ast.nodes
                 .iter()
-                .any(|root| root.start_marker.is_some() || root.end_marker.is_some())
+                .flat_map(|node| node.leading_trivia.iter())
+                .chain(&ast.trailing_trivia)
+                .any(|trivia| trivia.kind == YamlTriviaKind::DocumentMarker)
         })
 }
 

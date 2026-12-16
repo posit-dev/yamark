@@ -18,6 +18,13 @@ text: "first\x20\nsecond"
 > #| label: example
 > text: !!str "first\nsecond\t"
 > ```
+
+```{yaml,echo=FALSE}
+empty:
+---
+  !md |
+    hello
+```
 -- stdout
 > ```{yml,echo=FALSE,warning=FALSE}
 > --- [one,
@@ -39,6 +46,13 @@ text: "first\x20\nsecond"
 > #| label: example
 > text: !!str "first\nsecond\t"
 > ```
+
+```{yaml,echo=FALSE}
+empty:
+---
+  !md |
+    hello
+```
 -- stderr
 -- status
 0
