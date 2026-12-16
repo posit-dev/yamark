@@ -823,7 +823,7 @@ fn parse_markdown_blocks(
             } else {
                 None
             };
-            let nested = if local_skip {
+            let nested = if local_skip || state_value.preserve {
                 None
             } else {
                 match language.as_deref().or(promoted_language.as_deref()) {

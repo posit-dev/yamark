@@ -32,6 +32,14 @@ unchanged
 ```{title="Example: .python,echo=FALSE" .yaml}
 tags: [a,b]
 ```
+
+<!-- fmt: skip -->
+```{yaml,echo=FALSE}
+# fmt: off
+tags: [a,b]
+```
+
+#    Next
 -- stdout
 ```{yaml}
 #| echo: false
@@ -66,6 +74,14 @@ unchanged
 ```{title="Example: .python,echo=FALSE" .yaml}
 tags: [a, b]
 ```
+
+<!-- fmt: skip -->
+```{yaml,echo=FALSE}
+# fmt: off
+tags: [a,b]
+```
+
+# Next
 -- stderr
 -- status
 0
