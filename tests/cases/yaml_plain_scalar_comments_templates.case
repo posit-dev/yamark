@@ -8,6 +8,11 @@ message: See {{ "item #1
 quoted: See {{ "item }} # fmt: skip" | length }}
 # fmt: template.delimiters "<<" ">>" scope=next
 custom: See << "item # fmt: skip" >>
+# fmt: template.delimiters "<<" ">>" scope=next
+body: !markdown |
+  ---
+  title: See << "item # fmt: skip" >>
+  ---
 late: See [[ item #3 ]]
   for details
 delayed: See [[ "item # fmt: skip" ]]
@@ -21,6 +26,11 @@ message: See {{ "item #1
 quoted: See {{ "item }} # fmt: skip" | length }}
 # fmt: template.delimiters "<<" ">>" scope=next
 custom: See << "item # fmt: skip" >>
+# fmt: template.delimiters "<<" ">>" scope=next
+body: !markdown |
+  ---
+  title: See << "item # fmt: skip" >>
+  ---
 late: See [[ item #3 ]]
   for details
 delayed: See [[ "item # fmt: skip" ]]

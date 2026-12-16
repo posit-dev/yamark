@@ -28,6 +28,35 @@ fn parse_source_rejects_ranges_that_exceed_compact_source_span_limit() {
 }
 
 #[test]
+fn file_scoped_templates_keep_plain_scalar_value_and_comment_spans() {
+    let directive = "# fmt: template.delimiters \"<<\" \">>\" scope=file\n";
+    let line = "title: See << \"item #1\" >> # note\n";
+    for input in [format!("{directive}{line}"), format!("{line}{directive}")] {
+        let range = Span::new(0, input.len());
+        let doc = parse_source(
+            SourceBuffer::new(input),
+            range,
+            DocumentKind::Yaml,
+            FormatOptions::default(),
+            &Config::default(),
+        )
+        .unwrap();
+        let ast = doc.yaml.as_ref().unwrap();
+        let YamlAstKind::Mapping(mapping) = &ast.node(ast.roots[0].node.unwrap()).kind else {
+            panic!("expected a mapping");
+        };
+        let YamlAstKind::Scalar(value) = &ast.node(mapping.pairs[0].value.unwrap()).kind else {
+            panic!("expected a scalar");
+        };
+        assert_eq!(doc.source().slice(value.value), "See << \"item #1\" >>");
+        assert_eq!(
+            doc.source().slice(value.trailing_comment.unwrap()),
+            "# note"
+        );
+    }
+}
+
+#[test]
 fn multiline_json_flow_mapping_builds_yaml_ast() {
     let input = "\
 {

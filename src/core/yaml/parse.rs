@@ -1811,15 +1811,17 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let nested_source = SourceBuffer::new(reindent_block_lines(source_body, indent, 0))
             .with_diagnostic_origin(line, column + indent);
         let range = Span::new(0, nested_source.as_str().len());
-        let options = self.doc.state(state).markdown_options(self.options);
+        let state = self.doc.state(state);
+        let options = state.markdown_options(self.options);
+        let config = config_for_directive_state(self.config, state);
         let mut nested = if self.plan_emits {
-            crate::core::markdown::parse_markdown(&nested_source, range, options, self.config)?
+            crate::core::markdown::parse_markdown(&nested_source, range, options, &config)?
         } else {
             crate::core::markdown::parse_markdown_for_concrete_validation(
                 &nested_source,
                 range,
                 options,
-                self.config,
+                &config,
             )?
         };
         nested.source = Some(nested_source);
@@ -1895,7 +1897,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 state,
             )));
         }
-        let mut directive_error = None;
+        let mut original = None;
         if trailing_comment.is_none()
             && scalar_style(source) == YamlScalarStyle::Plain
             && !source.is_empty()
@@ -1913,12 +1915,15 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 &self.doc.state(state).template_delimiters,
             )
         {
+            original = Some(super::syntax::LineValue {
+                value,
+                trailing_comment,
+            });
             let start = metadata.content.start + offset;
             let end = trailing_comment.map_or(value.end, |comment| comment.end);
             trailing_comment = Some(Span::new(start, end));
             value.end = metadata.content.start + content[..offset].trim_ascii_end().len();
             metadata.content.end = value.end;
-            directive_error = self.reject_same_line_yaml_directive(trailing_comment).err();
         }
         let source = self.source.slice(metadata.content).trim_ascii();
         let id = self.push_planned_yaml_node(YamlAstNode::semantic(
@@ -1941,10 +1946,18 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             Vec::new(),
             state,
         ));
-        if let Some(error) = directive_error {
+        if let Some(original) = original {
+            let diagnostic = self
+                .reject_same_line_yaml_directive(trailing_comment)
+                .err()
+                .map(|error| Box::new(error.diagnostic));
             self.doc
-                .yaml_plain_comment_diagnostics
-                .push((id, error.diagnostic));
+                .yaml_plain_comments
+                .push(super::PendingPlainComment {
+                    node: id,
+                    original,
+                    diagnostic,
+                });
         }
         Ok(id)
     }

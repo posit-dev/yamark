@@ -39,7 +39,7 @@ pub fn parse_source(
     config: &Config,
 ) -> Result<ParsedDocument> {
     validate_compact_source_range(range)?;
-    let document = match kind {
+    let mut document = match kind {
         DocumentKind::Markdown => {
             crate::core::markdown::parse_markdown(&source, range, options, config)
         }
@@ -59,7 +59,7 @@ pub fn parse_source(
             config,
         ),
     }?;
-    crate::core::yaml::validate_plain_comments(&source, &document)?;
+    crate::core::yaml::finalize_plain_comments(&source, &mut document)?;
     Ok(ParsedDocument::new(
         source,
         document,
@@ -221,9 +221,9 @@ pub(crate) fn format_source_report_with_policy(
     validate_compact_source_range(Span::new(0, input.len()))?;
     let source = SourceBuffer::new(input);
     let range = Span::new(0, source.as_str().len());
-    let document =
+    let mut document =
         parse_source_for_formatting(&source, range, kind, options, config, collect_trace)?;
-    crate::core::yaml::validate_plain_comments(&source, &document)?;
+    crate::core::yaml::finalize_plain_comments(&source, &mut document)?;
     if let Some(YamlValidation::Quarto | YamlValidation::QuartoKnitr) = verification
         && !crate::core::markdown::simple_quarto_options(&source, &document)
     {
@@ -264,7 +264,7 @@ pub(crate) fn format_source_report_with_policy(
         let output_source = SourceBuffer::new(output);
         {
             let output_range = Span::new(0, output_source.as_str().len());
-            let output_document = parse_source_for_validation(
+            let mut output_document = parse_source_for_validation(
                 &output_source,
                 output_range,
                 kind,
@@ -272,7 +272,7 @@ pub(crate) fn format_source_report_with_policy(
                 config,
                 yaml_node_capacity_hint,
             )?;
-            crate::core::yaml::validate_plain_comments(&output_source, &output_document)?;
+            crate::core::yaml::finalize_plain_comments(&output_source, &mut output_document)?;
             crate::core::yaml_equivalence::validate_yaml_documents_equivalent(
                 &before,
                 &output_source,

@@ -325,26 +325,45 @@ impl YamlTemplatePresence {
     }
 }
 
-// File-scoped template delimiters in an enclosing document can still change
-// whether a hash in an earlier plain scalar is part of an opaque template.
-pub(crate) fn validate_plain_comments(source: &SourceBuffer, doc: &Document) -> Result<()> {
+#[derive(Clone, Debug)]
+pub(crate) struct PendingPlainComment {
+    node: YamlNodeId,
+    original: syntax::LineValue,
+    diagnostic: Option<Box<crate::diagnostic::Diagnostic>>,
+}
+
+// Planning needs the comment boundary immediately. A late file-scoped
+// delimiter can make the whole scalar opaque, including its apparent comment.
+// Restore its original spans before exposing the AST or verifying output.
+pub(crate) fn finalize_plain_comments(source: &SourceBuffer, doc: &mut Document) -> Result<()> {
     if doc.skip_file {
         return Ok(());
     }
     let source = doc.source.as_ref().unwrap_or(source);
-    if let Some(ast) = &doc.yaml {
-        for &(id, ref diagnostic) in &doc.yaml_plain_comment_diagnostics {
-            let node = ast.node(id);
-            if !syntax::preserves_yaml_template_span(
+    if let Some(ast) = &mut doc.yaml {
+        for pending in std::mem::take(&mut doc.yaml_plain_comments) {
+            let node = ast.node_mut(pending.node);
+            if syntax::preserves_yaml_template_span(
                 source.slice(node.span),
-                &doc.state(node.state).template_delimiters,
+                &doc.states.get(node.state).template_delimiters,
             ) {
-                return Err(diagnostic.clone().into());
+                let YamlAstKind::Scalar(scalar) = &mut node.kind else {
+                    unreachable!("only plain scalars have pending comments");
+                };
+                scalar.value = SourceSpan::new(pending.original.value);
+                scalar.trailing_comment = pending.original.trailing_comment.map(SourceSpan::new);
+                let metadata = syntax::scalar_metadata(source, scalar.value);
+                scalar.semantic = scalar::scalar_semantic_with_tag(
+                    source.slice(metadata.content).trim_ascii(),
+                    scalar.tag.map(|tag| source.slice(tag)),
+                );
+            } else if let Some(diagnostic) = pending.diagnostic {
+                return Err((*diagnostic).into());
             }
         }
     }
-    for nested in &doc.nested {
-        validate_plain_comments(source, nested)?;
+    for nested in &mut doc.nested {
+        finalize_plain_comments(source, nested)?;
     }
     Ok(())
 }

@@ -5,11 +5,21 @@ format --stdin-file-path input.md --verify
 summary: It's sunny # note
 tags: [a,b]
 ```
+
+> ```yaml
+> summary: It's sunny # fmt: skip
+> tags: [a,b]
+> ```
 -- stdout
 ```yaml
 summary: It's sunny # note
 tags: [a, b]
 ```
+
+> ```yaml
+> summary: It's sunny # fmt: skip
+> tags: [a,b]
+> ```
 -- stderr
 -- status
 0

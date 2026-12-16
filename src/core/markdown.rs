@@ -136,7 +136,7 @@ pub(crate) fn parse_markdown_fragment(
     options: FormatOptions,
     config: &Config,
 ) -> Result<Document> {
-    parse_markdown_blocks(
+    let mut doc = parse_markdown_blocks(
         source,
         range,
         options,
@@ -146,7 +146,9 @@ pub(crate) fn parse_markdown_fragment(
             options_end: None,
             in_container: true,
         },
-    )
+    )?;
+    crate::core::yaml::finalize_plain_comments(source, &mut doc)?;
+    Ok(doc)
 }
 
 enum MarkdownScope {
