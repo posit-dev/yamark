@@ -33,7 +33,7 @@ pub struct YamlEmissionStats {
 }
 
 #[derive(Default)]
-struct RootEmission {
+struct DocumentEmission {
     emitted_nodes: usize,
     preserve_source: bool,
 }
@@ -69,35 +69,40 @@ pub(crate) fn emit_planned_yaml_document_with_stats(
     let mut out = String::with_capacity(ast.range.len());
     let mut stats = YamlEmissionStats::default();
     let insert_document_markers = yaml_is_unmarked_flow_mapping_stream(source, ast);
-    for root in &ast.roots {
+    let context = YamlEmitContext {
+        source,
+        document,
+        ast,
+        options,
+        plugins,
+        compact_prefix: None,
+    };
+    // Directives can split one sequence into several parser roots. Only
+    // document markers (including the ones we insert) separate their layouts.
+    for roots in ast.roots.chunk_by(|left, right| {
+        !insert_document_markers && left.end_marker.is_none() && right.start_marker.is_none()
+    }) {
         if insert_document_markers {
             out.push_str("---");
             out.push_str(options.default_line_ending);
         }
-        if let Some(node) = root.node {
-            let context = YamlEmitContext {
-                source,
-                document,
-                ast,
-                options,
-                plugins,
-                compact_prefix: None,
-            };
-            let start = out.len();
-            let mut emission = RootEmission::default();
+        let start = out.len();
+        let mut emission = DocumentEmission::default();
+        for node in roots.iter().filter_map(|root| root.node) {
             emit_yaml_node(&mut out, context, node, None, true, &mut emission)?;
-            if emission.preserve_source {
-                // A nested flow expansion can fail at its final indentation.
-                // Finish the root first so sibling formatter errors still surface.
-                // Retain the whole root to keep its indentation consistent.
-                out.truncate(start);
+        }
+        if emission.preserve_source {
+            // Finish every sibling first so embedded formatter errors surface.
+            // Retain the entire document to keep its indentation consistent.
+            out.truncate(start);
+            for node in roots.iter().filter_map(|root| root.node) {
                 let root = ast.node(node);
                 emit_trivia(&mut out, source, &root.leading_trivia);
                 out.push_str(source.slice(root.span));
                 stats.emitted_nodes += 1;
-            } else {
-                stats.emitted_nodes += emission.emitted_nodes;
             }
+        } else {
+            stats.emitted_nodes += emission.emitted_nodes;
         }
     }
     emit_trivia(&mut out, source, &ast.trailing_trivia);
@@ -178,7 +183,7 @@ fn emit_yaml_node(
     id: YamlNodeId,
     forced_indent: Option<usize>,
     is_root: bool,
-    stats: &mut RootEmission,
+    stats: &mut DocumentEmission,
 ) -> Result<()> {
     stats.emitted_nodes += 1;
     let YamlEmitContext {
@@ -586,7 +591,7 @@ fn emit_yaml_inline_sequence_mapping(
     options: FormatOptions,
     plugins: &PluginRegistry,
     compact_prefix: Option<CompactSequencePrefix>,
-    stats: &mut RootEmission,
+    stats: &mut DocumentEmission,
 ) -> Result<()> {
     let Some((first, rest)) = mapping.pairs.split_first() else {
         emit_spaces(out, indent);
@@ -687,7 +692,7 @@ fn emit_yaml_scalar_with_parent_trivia(
     parent_line: SourceSpan,
     entry: Span,
     parent_comment: Option<SourceSpan>,
-    stats: &mut RootEmission,
+    stats: &mut DocumentEmission,
 ) -> Result<bool> {
     let YamlAstKind::Scalar(scalar) = &node.kind else {
         return Ok(false);
@@ -763,7 +768,7 @@ fn emit_yaml_mapping_pair(
     options: FormatOptions,
     plugins: &PluginRegistry,
     compact_prefix: Option<CompactSequencePrefix>,
-    stats: &mut RootEmission,
+    stats: &mut DocumentEmission,
 ) -> Result<()> {
     let context = YamlEmitContext {
         source,
@@ -914,7 +919,7 @@ fn emit_yaml_explicit_mapping_pair(
     options: FormatOptions,
     plugins: &PluginRegistry,
     compact_prefix: Option<CompactSequencePrefix>,
-    stats: &mut RootEmission,
+    stats: &mut DocumentEmission,
 ) -> Result<()> {
     let context = YamlEmitContext {
         source,
@@ -1059,7 +1064,7 @@ fn emit_yaml_mapping_value_after_colon(
     value: YamlNodeId,
     child_indent: usize,
     scalar_body_indent: usize,
-    stats: &mut RootEmission,
+    stats: &mut DocumentEmission,
 ) -> Result<()> {
     let YamlEmitContext {
         source,
