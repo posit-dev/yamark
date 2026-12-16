@@ -1,0 +1,12 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+# fmt: markdown
+--- !!str |
+  one
+  two
+-- stdout
+-- stderr
+input.yaml:2:5: error: fmt: markdown cannot target a tagged or anchored scalar on a document marker line
+-- status
+1

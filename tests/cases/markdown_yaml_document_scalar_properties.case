@@ -1,0 +1,37 @@
+-- args
+format --stdin-file-path input.md --verify
+-- stdin
+```yaml
+--- &note >-
+  one
+  two
+```
+
+```yaml
+--- !!str &note |2-
+  one
+  two
+```
+
+```yaml
+--- &note [a,b]
+```
+-- stdout
+```yaml
+--- &note >-
+  one
+  two
+```
+
+```yaml
+--- !!str &note |2-
+  one
+  two
+```
+
+```yaml
+--- &note [a, b]
+```
+-- stderr
+-- status
+0

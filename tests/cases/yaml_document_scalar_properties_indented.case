@@ -1,0 +1,12 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+foo:
+  --- !!str |
+# fmt: nosuch
+other: [a,b]
+-- stdout
+-- stderr
+input.yaml:3:1: error: unknown embedded formatter: nosuch
+-- status
+1
