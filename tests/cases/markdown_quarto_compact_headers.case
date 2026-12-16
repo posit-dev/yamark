@@ -21,6 +21,12 @@ tags: [a,b]
 x: 1
 ```
 
+```{yaml,echo=FALSE,warning=FALSE}
+# an example
+# fmt: skip file
+tags: [a,b]
+```
+
 ```{python,echo=FALSE,warning=FALSE}
 x=  1
 ```
@@ -41,6 +47,13 @@ tags: [a,b]
 
 #    Next
 
+> ---
+> values: [x, # keep
+>   y]
+> ---
+>
+> #    Title
+>
 > ```{yaml,echo=FALSE,warning=FALSE}
 > --- |
 >   one
@@ -73,6 +86,12 @@ tags: [a, b]
 x: 1
 ```
 
+```{yaml,echo=FALSE,warning=FALSE}
+# an example
+# fmt: skip file
+tags: [a,b]
+```
+
 ```{python,echo=FALSE,warning=FALSE}
 x=  1
 ```
@@ -93,6 +112,13 @@ tags: [a,b]
 
 # Next
 
+> ---
+> values: [x, # keep
+>   y]
+> ---
+>
+> # Title
+>
 > ```{yaml,echo=FALSE,warning=FALSE}
 > --- |
 >   one

@@ -123,6 +123,25 @@ This is __strong__ text.
 }
 
 #[test]
+fn markdown_plan_preserves_unsupported_yaml_fences() {
+    let input = "```{yaml,echo=FALSE}\n--- |\n  one\n  two\n```\n";
+    let options = FormatOptions::default();
+    let document = parse_source(
+        SourceBuffer::new(input.to_owned()),
+        Span::new(0, input.len()),
+        DocumentKind::Markdown,
+        options,
+        &Config::default(),
+    )
+    .unwrap();
+    let output = document
+        .finalize(options)
+        .emit(&PluginRegistry::default())
+        .unwrap();
+    assert_eq!(output, input);
+}
+
+#[test]
 fn skipped_nested_markdown_keeps_its_quarto_options() {
     let input = "```{md}\n#| classes: [a,b]\n#   Heading\n```\n";
     let options = FormatOptions::default();

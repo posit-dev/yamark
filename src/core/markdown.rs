@@ -130,8 +130,7 @@ fn parse_markdown_with_mode(
 }
 
 // A prose container has a fresh buffer and cannot infer the document's
-// execution engine from its own contents. Its plan emits formatted text,
-// so nested YAML needs the same preservation policy as a top-level fence.
+// execution engine from its own contents.
 pub(crate) fn parse_markdown_fragment(
     source: &SourceBuffer,
     range: Span,
@@ -143,7 +142,7 @@ pub(crate) fn parse_markdown_fragment(
         range,
         options,
         config,
-        MarkdownParseMode::SemanticOnly,
+        MarkdownParseMode::Concrete,
         MarkdownScope::Fragment {
             options_end: None,
             in_container: true,
@@ -203,7 +202,7 @@ fn parse_markdown_blocks(
         let opening = source.lines[i].full;
         let closing_span = source.lines[closing].full;
         let content = Span::new(opening.end(), source.lines[closing].full.start());
-        let nested_document = parse_nested_yaml(source, content, options, config, mode)?;
+        let nested_document = parse_front_matter_yaml(source, content, options, config, mode)?;
         infer_knitr = document && frontmatter::permits_knitr(source, &nested_document);
         if nested_document.skip_file {
             doc.skip_file = true;
@@ -836,13 +835,13 @@ fn parse_markdown_blocks(
                             &nested_config,
                             mode,
                         )?;
-                        // Unparsed YAML is verified byte for byte. A directive
-                        // can infer its scope from being the first line.
+                        // Adding options would change a skipped body or move
+                        // a first-line directive that infers its scope.
                         if normalized_opening
                             .as_deref()
                             .and_then(fences::promoted_quarto_opening)
                             .is_some()
-                            && (yaml.yaml.is_none()
+                            && (yaml.skip_file
                                 || !matches!(
                                     parse_yaml_hash_directive(source.line_text(i + 1)),
                                     Ok(None)
@@ -998,6 +997,19 @@ fn parse_nested_yaml_fence(
     config: &Config,
     mode: MarkdownParseMode,
 ) -> Result<Document> {
+    // Even a concrete Markdown plan can emit a fence. Keep unsupported
+    // YAML intact in every fence without changing how front matter parses.
+    let parse = |source: &SourceBuffer, range| match mode {
+        MarkdownParseMode::Concrete => {
+            crate::core::yaml::parse_yaml_for_formatting_with_trace(source, range, options, config)
+        }
+        MarkdownParseMode::SemanticOnly => {
+            crate::core::yaml::parse_yaml_for_formatting(source, range, options, config)
+        }
+        MarkdownParseMode::ConcreteValidation | MarkdownParseMode::SemanticOnlyValidation => {
+            crate::core::yaml::parse_yaml_for_validation(source, range, options, config, 0)
+        }
+    };
     // Fence bodies contain whole source lines. Inspect their indexed endpoints
     // first so already-clean bodies keep borrowing the original source.
     let lines = &source.lines[source.line_at_byte(range.start)..source.line_at_byte(range.end)];
@@ -1007,7 +1019,7 @@ fn parse_nested_yaml_fence(
             Some(b' ' | b'\t')
         )
     }) {
-        return parse_nested_yaml(source, range, options, config, mode);
+        return parse(source, range);
     }
 
     // Markdown removes code-body trailing whitespace. Do it before YAML chooses
@@ -1022,12 +1034,12 @@ fn parse_nested_yaml_fence(
     let (line, column) = source.line_column_at_byte(range.start);
     let cleaned = SourceBuffer::nested(cleaned).with_diagnostic_origin(line, column);
     let cleaned_range = Span::new(0, cleaned.as_str().len());
-    let mut nested = parse_nested_yaml(&cleaned, cleaned_range, options, config, mode)?;
+    let mut nested = parse(&cleaned, cleaned_range)?;
     nested.source = Some(cleaned);
     Ok(nested)
 }
 
-fn parse_nested_yaml(
+fn parse_front_matter_yaml(
     source: &SourceBuffer,
     range: Span,
     options: FormatOptions,
