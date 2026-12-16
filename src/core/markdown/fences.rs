@@ -319,10 +319,14 @@ fn braced_code_fence_inner(info: &str) -> Option<&str> {
         .and_then(|value| value.strip_suffix('}'))
 }
 
-pub(super) fn quarto_header_language(text: &str) -> Option<&str> {
-    let inner = braced_code_fence_inner(code_fence_info(text)?)?;
-    let (name, _) = inner.split_once(',')?;
-    Some(name.trim().trim_start_matches('.'))
+pub(super) fn has_compact_quarto_options(text: &str) -> bool {
+    code_fence_info(text)
+        .and_then(braced_code_fence_inner)
+        .and_then(|inner| inner.split_whitespace().next())
+        .and_then(|first| first.split_once(','))
+        .is_some_and(|(name, options)| {
+            options.contains('=') && code_fence_language_token(name).is_some()
+        })
 }
 
 pub(super) fn quarto_option_language(text: &str) -> Option<String> {

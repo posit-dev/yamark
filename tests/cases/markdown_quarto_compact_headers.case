@@ -52,7 +52,7 @@ Next sentence.
 
 ```{md,echo=FALSE,warning=FALSE}
 ---
-tags: [a, b]
+tags: [a,b]
 ---
 ```
 

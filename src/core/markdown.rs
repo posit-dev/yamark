@@ -32,9 +32,7 @@ use fences::{
     code_fence_raw_format, find_code_fence_closing, normalized_code_fence_opening,
     quarto_options_end,
 };
-use frontmatter::{
-    FenceMetadata, find_front_matter_closing, front_matter_markdown_delta, front_matter_opening,
-};
+use frontmatter::{find_front_matter_closing, front_matter_markdown_delta, front_matter_opening};
 pub(crate) use list::{
     ListBlockKind, ListItem, ListStructure, leading_spaces as leading_list_spaces,
 };
@@ -761,17 +759,15 @@ fn parse_markdown_blocks(
             let option_language = has_options
                 .then(|| fences::quarto_option_language(text))
                 .flatten();
-            let metadata = if let Some(name @ ("markdown" | "md")) = language.as_deref()
-                && fences::quarto_header_language(text)
-                    .is_some_and(|header| header.eq_ignore_ascii_case(name))
-            {
-                frontmatter::fence_metadata(source, i + 1, closing)
-            } else {
-                FenceMetadata::Absent
-            };
-            let local_skip = code_fence_local_skip(text)
-                || prefix_end.is_none()
-                || matches!(metadata, FenceMetadata::PreserveFence);
+            // In compact Markdown chunks a rule can be read or rewritten as
+            // a YAML delimiter, turning visible prose into metadata.
+            let ambiguous_markdown = matches!(language.as_deref(), Some("markdown" | "md"))
+                && fences::has_compact_quarto_options(text)
+                && (i + 1..closing).any(|line| {
+                    thematic_break_at(source.line_text(line).trim_start_matches('\u{feff}'))
+                });
+            let local_skip =
+                code_fence_local_skip(text) || prefix_end.is_none() || ambiguous_markdown;
             let language_has_formatter = language.as_deref().is_some_and(|language| {
                 crate::plugins::PluginRegistry::is_known_formatter(config, language)
             });
@@ -854,17 +850,20 @@ fn parse_markdown_blocks(
             };
             // A #| prefix can hide Markdown front matter or change YAML
             // that the verifier must compare byte for byte.
-            if (matches!(metadata, FenceMetadata::KeepOpening)
-                || nested.is_some_and(|id| {
-                    let body = &doc.nested[id];
-                    body.kind == DocumentKind::Yaml && body.yaml.is_none()
-                }))
+            if let Some(id) = nested
                 && normalized_opening
                     .as_deref()
                     .and_then(fences::promoted_quarto_opening)
                     .is_some()
             {
-                normalized_opening = None;
+                let body = &doc.nested[id];
+                if (body.kind == DocumentKind::Yaml && body.yaml.is_none())
+                    || body.nodes.first().is_some_and(|node| {
+                        node.kind == NodeKind::Markdown(MarkdownNodeKind::FrontMatter)
+                    })
+                {
+                    normalized_opening = None;
+                }
             }
             if has_options
                 && !local_skip

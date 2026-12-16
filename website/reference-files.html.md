@@ -156,12 +156,13 @@ Yamark removes trailing ASCII spaces and tabs from YAML fences before formatting
 Yamark recognizes the same language in `{yaml,echo=FALSE}` and
 `{yaml, echo=FALSE}`. It keeps options in the header when the YAML body
 requires byte preservation or when adding `#|` lines would displace
-Markdown front matter. For Markdown chunks with options in the header,
-Yamark leaves the whole chunk unchanged if it finds another possible
-metadata block, including one after a comment or `#|` lines or one that
-ends with `...`. This can also leave two horizontal rules unchanged
-because formatting them as `---` could turn the text between them
-into metadata.
+Markdown front matter.
+
+In a Markdown chunk with a compact header such as `{md,echo=FALSE}`,
+Yamark leaves the whole chunk unchanged if a line looks like a horizontal
+rule, including `---`, `***` or `___`. Rewriting a rule as `---` can
+turn visible prose into YAML metadata. This also preserves chunks with
+front matter.
 
 For Quarto header promotion, a supported fence is a YAML or Markdown fence, a
 language with a built-in or configured formatter, or one of the opaque

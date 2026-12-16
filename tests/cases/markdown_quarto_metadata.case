@@ -1,5 +1,5 @@
 -- args
-format --stdin-file-path post.qmd --wrap paragraph --verify
+format --stdin-file-path post.qmd --wrap sentence --verify
 -- stdin
 ```{md,echo=FALSE}
 #| label: demo
@@ -19,12 +19,18 @@ tags: [a,b]
 
 ```{md,echo=FALSE}
 ***
-title: Inner
-
-***
+Note: Look here. ...
 ```
 
-```md
+```{md,echo=FALSE}
+---
+
+"Hello world."
+
+---
+```
+
+```{md, echo=FALSE}
 ---
 abstract: |
   ---
@@ -50,12 +56,18 @@ tags: [a,b]
 
 ```{md,echo=FALSE}
 ***
-title: Inner
-
-***
+Note: Look here. ...
 ```
 
-```md
+```{md,echo=FALSE}
+---
+
+"Hello world."
+
+---
+```
+
+```{md, echo=FALSE}
 ---
 abstract: |
   ---
