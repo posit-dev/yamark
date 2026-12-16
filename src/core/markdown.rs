@@ -752,8 +752,9 @@ fn parse_markdown_blocks(
             let compact = fences::compact_quarto_language(text);
             let compact_yaml = matches!(compact.as_deref(), Some("yaml" | "yml"));
             // Wrapping can change how nested Markdown fences are parsed.
+            // YAML receives the physical body, including fence indentation.
             let preserve_compact = matches!(compact.as_deref(), Some("md" | "markdown"))
-                || (compact_yaml && fences::ambiguous_yaml_indentation(source, i, closing));
+                || (compact_yaml && text.starts_with(' '));
             let language = compact.or_else(|| code_fence_language(text));
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
@@ -789,7 +790,7 @@ fn parse_markdown_blocks(
                 // Keep the fence plan so enclosing fragments retain verbatim spans.
                 engine.apply_directive(&mut doc, Directive::Skip);
             }
-            let state = engine.state_for_node(&mut doc, true);
+            let mut state = engine.state_for_node(&mut doc, true);
             let state_value = doc.state(state).clone();
             let nested_options = state_value.markdown_options(options);
             let mut normalized_opening = (!local_skip)
@@ -835,6 +836,15 @@ fn parse_markdown_blocks(
                             mode,
                             compact_yaml,
                         )?;
+                        // Preserve the original fence bytes, including trailing
+                        // spaces, but keep the parsed tree for verification.
+                        if compact_yaml && fences::preserve_compact_yaml(&yaml) {
+                            state = doc.states.intern(DirectiveState {
+                                preserve: true,
+                                ..state_value
+                            });
+                            normalized_opening = None;
+                        }
                         // Adding options would change a skipped body or move
                         // a first-line directive that infers its scope.
                         if normalized_opening

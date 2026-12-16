@@ -135,18 +135,14 @@ pub(super) fn compact_quarto_language(text: &str) -> Option<String> {
     code_fence_language_token(name)
 }
 
-// YAML receives the physical fence body. An indented document marker
-// can be part of a scalar whose continuation must stay indented.
-pub(super) fn ambiguous_yaml_indentation(
-    source: &SourceBuffer,
-    opening: usize,
-    closing: usize,
-) -> bool {
-    source.line_text(opening).starts_with(' ')
-        || (opening + 1..closing).any(|line| {
-            let text = source.line_text(line);
-            let trimmed = text.trim_ascii_start();
-            trimmed.len() < text.len() && (trimmed.starts_with("---") || trimmed.starts_with("..."))
+// Reindenting a marker-line value can change its meaning. Check the
+// parsed roots so marker text inside a literal scalar stays ordinary text.
+pub(super) fn preserve_compact_yaml(document: &Document) -> bool {
+    document.skip_file
+        || document.yaml.as_ref().is_some_and(|ast| {
+            ast.roots
+                .iter()
+                .any(|root| root.start_marker.is_some() || root.end_marker.is_some())
         })
 }
 

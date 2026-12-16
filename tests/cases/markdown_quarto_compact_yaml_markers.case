@@ -1,0 +1,26 @@
+-- args
+format --stdin-file-path post.qmd --wrap sentence:24 --verify
+-- stdin
+> ```{yml,echo=FALSE,warning=FALSE}
+> --- [one,
+>   two]
+> ```
+
+```{yaml,echo=FALSE}
+text: "first\n---\nsecond"
+```
+-- stdout
+> ```{yml,echo=FALSE,warning=FALSE}
+> --- [one,
+>   two]
+> ```
+
+```{yaml,echo=FALSE}
+text: |-
+  first
+  ---
+  second
+```
+-- stderr
+-- status
+0
