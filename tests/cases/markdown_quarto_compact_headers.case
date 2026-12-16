@@ -10,6 +10,18 @@ tags: [a,b]
 ```
 
 ```{yaml,echo=FALSE,warning=FALSE}
+# fmt: template.delimiters "<<" ">>"
+
+tags: [a,b]
+```
+
+```{md,echo=FALSE,warning=FALSE}
+<!-- fmt: template.delimiters "<<" ">>" -->
+
+First. Second.
+```
+
+```{yaml,echo=FALSE,warning=FALSE}
 %YAML 1.2
 ---
 x: 1
@@ -45,6 +57,19 @@ tags: [a, b]
 
 ```{yaml,echo=TRUE,fmt=skip}
 tags: [a, b]
+```
+
+```{yaml,echo=FALSE,warning=FALSE}
+# fmt: template.delimiters "<<" ">>"
+
+tags: [a, b]
+```
+
+```{md,echo=FALSE,warning=FALSE}
+<!-- fmt: template.delimiters "<<" ">>" -->
+
+First.
+Second.
 ```
 
 ```{yaml,echo=FALSE,warning=FALSE}
