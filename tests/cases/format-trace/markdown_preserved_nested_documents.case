@@ -26,7 +26,6 @@ Outside   first. Outside   second.
 ````
 
 ```{yaml,echo=FALSE}
-text: "first\x20\nsecond"
 values: [a,b]
 ```
 -- stdout
@@ -56,7 +55,6 @@ Outside second.
 ````
 
 ```{yaml,echo=FALSE}
-text: "first\x20\nsecond"
 values: [a,b]
 ```
 -- stderr

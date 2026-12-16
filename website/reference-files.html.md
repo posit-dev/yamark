@@ -118,11 +118,11 @@ Yamark keeps the blank lines an embedded formatter leaves before a leading
 code comment such as `#| eval: false`. If formatting would make the comment
 part of the chunk options, Yamark restores a blank line.
 
-In lists, block quotes and footnotes, Yamark leaves compact headers such
-as `{r,echo=FALSE}` and their bodies unchanged because those containers
-cannot use the configured code formatter. Compact YAML follows the
-rules below. A leading `#| fmt: skip` preserves the entire compact chunk,
-including trailing spaces.
+When the first option immediately follows the comma, as in
+`{r,echo=FALSE}`, Yamark reads the language before moving any options.
+It preserves these compact chunks inside lists, block quotes and footnotes
+because those containers cannot use the configured code formatter.
+A leading `#| fmt: skip` also preserves the whole chunk.
 
 Yamark formats a single block mapping with simple keys (ASCII letters,
 digits, `-`, `_`, and `.`). Each key and its value must share one line.
@@ -163,22 +163,12 @@ with the options, Yamark preserves the body of the paragraph.
 
 Yamark removes trailing ASCII spaces and tabs from YAML fences before formatting the body. The [template opener rule](reference-config.qmd#template) applies only to standalone YAML files. A line starting with a template opener inside a fence still allows Yamark to format surrounding YAML. Standalone YAML preserves trailing spaces that belong to scalar values. Markdown `fmt: skip` and `fmt: off` controls retain the original fenced bytes.
 
-Yamark recognizes the same language in `{yaml,echo=FALSE}` and
-`{yaml, echo=FALSE}`. It keeps options in the header when the YAML body
-requires byte preservation or when adding `#|` lines would displace a
-leading YAML formatter directive.
-
-For compact `yaml` and `yml` headers such as `{yaml,echo=FALSE}`, Yamark
-formats a single document with plain scalars and no document markers
-(`---` or `...`). For example, `tags: [a,b]` becomes `tags: [a, b]`,
-including inside nested mappings. If the opening fence is indented or
-the body contains multiple documents, quoted strings, block scalars or
-unsupported YAML, Yamark preserves the whole chunk, including trailing
-spaces. Use `{yaml, echo=FALSE}` for ordinary YAML fence formatting.
-
-For `md` and `markdown`, Yamark leaves the entire chunk unchanged when
-the first option immediately follows the comma, as in `{md,echo=FALSE}`.
-Use a space after the comma, as in `{md, echo=FALSE}`, to format the body.
+Yamark leaves compact YAML and Markdown chunks unchanged, including
+both fences, any `#|` lines and trailing spaces. This applies to
+`{yaml,echo=FALSE}`, `{md,echo=FALSE}` and the `yml` and `markdown`
+aliases. An attached YAML label such as `{yaml,example}` also leaves
+the chunk unchanged. Use a space after the comma, as in
+`{yaml, echo=FALSE}` or `{md, echo=FALSE}`, to format the body.
 
 For Quarto header promotion, a supported fence is a YAML or Markdown fence, a
 language with a built-in or configured formatter, or one of the opaque

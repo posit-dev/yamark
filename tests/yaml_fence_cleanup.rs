@@ -52,17 +52,6 @@ fn yaml_fences_format_the_cleaned_body_once_and_keep_preserved_boundaries() {
 }
 
 #[test]
-fn compact_yaml_chunks_preserve_document_marker_bodies_before_cleanup() {
-    for body in ["--- |\n  value  \n", "--- [one,\n  two]  \n"] {
-        let fence = format!("```{{yaml,echo=FALSE}}\n{body}```\n");
-        assert_eq!(
-            format(FileKind::Markdown, &fence, FormatOptions::default()),
-            fence
-        );
-    }
-}
-
-#[test]
 fn late_markdown_policy_replans_the_cleaned_yaml_source() {
     let body = "body: !markdown |\n  Keep __strong__. \nitems: [a,b] \n";
     for newline in ["\n", "\r\n", "\r"] {

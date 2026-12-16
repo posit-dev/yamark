@@ -12,7 +12,7 @@ use crate::config::Config;
 use crate::core::directives::{
     Directive, DirectiveDelta, DirectiveEngine, DirectiveState, Scope, TemplateDelimiter,
     contains_markdown_template_span, file_scope_delta, parse_markdown_html_directive,
-    parse_markdown_html_directive_checked, parse_yaml_hash_directive,
+    parse_markdown_html_directive_checked,
 };
 use crate::core::document::{
     Document, DocumentKind, EmitPlan, FormatOptions, MarkdownNodeKind, Node, NodeKind,
@@ -751,17 +751,15 @@ fn parse_markdown_blocks(
             }
             let compact = fences::compact_quarto_language(text);
             let is_compact = compact.is_some();
-            let compact_yaml = matches!(compact.as_deref(), Some("yaml" | "yml"));
-            let preserve_compact = match compact.as_deref() {
-                // Wrapping can change how nested Markdown fences are parsed.
-                Some("md" | "markdown") => true,
-                // YAML receives the physical body, including fence indentation.
-                Some("yaml" | "yml") => text.starts_with(' '),
-                // Container fragments lack the caller's formatter registry.
-                Some(_) => in_container,
-                None => false,
-            };
             let language = compact.or_else(|| code_fence_language(text));
+            // Keep compact YAML and Markdown opaque. Container fragments
+            // also lack the caller's registry for delegated formatters.
+            let preserve_compact = is_compact
+                && (in_container
+                    || matches!(
+                        language.as_deref(),
+                        Some("yaml" | "yml" | "md" | "markdown")
+                    ));
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
             let prefix_end = quarto_options_end(source, i + 1, closing);
@@ -796,10 +794,10 @@ fn parse_markdown_blocks(
                 // Keep the fence plan so enclosing fragments retain verbatim spans.
                 engine.apply_directive(&mut doc, Directive::Skip);
             }
-            let mut state = engine.state_for_node(&mut doc, true);
+            let state = engine.state_for_node(&mut doc, true);
             let state_value = doc.state(state).clone();
             let nested_options = state_value.markdown_options(options);
-            let mut normalized_opening = (!local_skip)
+            let normalized_opening = (!local_skip)
                 .then(|| {
                     normalized_code_fence_opening(
                         source.line_full(i),
@@ -833,40 +831,13 @@ fn parse_markdown_blocks(
                 None
             } else {
                 match language.as_deref().or(promoted_language.as_deref()) {
-                    Some("yaml" | "yml") => {
-                        let yaml = parse_nested_yaml_fence(
-                            source,
-                            content,
-                            nested_options,
-                            &nested_config,
-                            mode,
-                            compact_yaml,
-                        )?;
-                        // Preserve the original fence bytes, including trailing
-                        // spaces, but keep the parsed tree for verification.
-                        if compact_yaml && fences::preserve_compact_yaml(&yaml) {
-                            state = doc.states.intern(DirectiveState {
-                                preserve: true,
-                                ..state_value
-                            });
-                            normalized_opening = None;
-                        }
-                        // Adding options would change a skipped body or move
-                        // a first-line directive that infers its scope.
-                        if normalized_opening
-                            .as_deref()
-                            .and_then(fences::promoted_quarto_opening)
-                            .is_some()
-                            && (yaml.skip_file
-                                || !matches!(
-                                    parse_yaml_hash_directive(source.line_text(i + 1)),
-                                    Ok(None)
-                                ))
-                        {
-                            normalized_opening = None;
-                        }
-                        Some(doc.push_nested(yaml))
-                    }
+                    Some("yaml" | "yml") => Some(doc.push_nested(parse_nested_yaml_fence(
+                        source,
+                        content,
+                        nested_options,
+                        &nested_config,
+                        mode,
+                    )?)),
                     Some("markdown" | "md") => Some(doc.push_nested(parse_markdown_blocks(
                         source,
                         content,
@@ -1012,19 +983,7 @@ fn parse_nested_yaml_fence(
     options: FormatOptions,
     config: &Config,
     mode: MarkdownParseMode,
-    compact_yaml: bool,
 ) -> Result<Document> {
-    // Compact chunks used to be opaque. Preserve unsupported YAML even
-    // when a concrete Markdown plan emits one inside a container.
-    let parse = |source: &SourceBuffer, range| match mode {
-        MarkdownParseMode::Concrete if compact_yaml => {
-            crate::core::yaml::parse_yaml_for_formatting_with_trace(source, range, options, config)
-        }
-        MarkdownParseMode::ConcreteValidation if compact_yaml => {
-            crate::core::yaml::parse_yaml_for_validation(source, range, options, config, 0)
-        }
-        _ => parse_nested_yaml(source, range, options, config, mode),
-    };
     // Fence bodies contain whole source lines. Inspect their indexed endpoints
     // first so already-clean bodies keep borrowing the original source.
     let lines = &source.lines[source.line_at_byte(range.start)..source.line_at_byte(range.end)];
@@ -1034,7 +993,7 @@ fn parse_nested_yaml_fence(
             Some(b' ' | b'\t')
         )
     }) {
-        return parse(source, range);
+        return parse_nested_yaml(source, range, options, config, mode);
     }
 
     // Markdown removes code-body trailing whitespace. Do it before YAML chooses
@@ -1049,7 +1008,7 @@ fn parse_nested_yaml_fence(
     let (line, column) = source.line_column_at_byte(range.start);
     let cleaned = SourceBuffer::nested(cleaned).with_diagnostic_origin(line, column);
     let cleaned_range = Span::new(0, cleaned.as_str().len());
-    let mut nested = parse(&cleaned, cleaned_range)?;
+    let mut nested = parse_nested_yaml(&cleaned, cleaned_range, options, config, mode)?;
     nested.source = Some(cleaned);
     Ok(nested)
 }

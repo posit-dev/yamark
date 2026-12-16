@@ -1,88 +1,48 @@
 -- args
-format --stdin-file-path post.qmd --wrap sentence:24 --line-width 16 --verify
+format --stdin-file-path post.qmd --wrap sentence:24 --verify
 -- stdin
-> ```{yml,echo=FALSE,warning=FALSE}
-> --- [one,
->   two]
-> ```
-
 ```{yaml,echo=FALSE}
-text: "first\n---\nsecond"
+summary: It's sunny # note
+```
+
+~~~{yml,echo=FALSE,warning=FALSE}  
+#| values: [a,b]  
+tags: [a,b]  
+~~~  
+
+```{yaml,label}
 tags: [a,b]
 ```
 
-```{yaml,echo=FALSE}
-tags: ["a,b", "second"]
-```
-
-> ```{yml,echo=FALSE,warning=FALSE}
-> #| label: example
-> text: !!str "first\nsecond\t"
+> ```{yaml,caption="An .md example"}
+> # fmt: off
+> tags: [a,b]
 > ```
 
-```{yaml,echo=FALSE}
-empty:
----
-  [x,y]
-```
-
-```{yaml,echo=FALSE}
-{id: 1, name: Ada}
-{id: 2, name: Grace}
-```
-
-```{yaml,caption="An .md example"}
-#| fmt: skip
-text: |
-  value  
-```
-
-```{yaml,echo=FALSE}
-#| fmt: skip
-text: |
-  value  
+```{yaml, echo=FALSE}
+tags: [a,b]
 ```
 -- stdout
-> ```{yml,echo=FALSE,warning=FALSE}
-> --- [one,
->   two]
-> ```
-
 ```{yaml,echo=FALSE}
-text: "first\n---\nsecond"
+summary: It's sunny # note
+```
+
+~~~{yml,echo=FALSE,warning=FALSE}  
+#| values: [a,b]  
+tags: [a,b]  
+~~~  
+
+```{yaml,label}
 tags: [a,b]
 ```
 
-```{yaml,echo=FALSE}
-tags: ["a,b", "second"]
-```
-
-> ```{yml,echo=FALSE,warning=FALSE}
-> #| label: example
-> text: !!str "first\nsecond\t"
+> ```{yaml,caption="An .md example"}
+> # fmt: off
+> tags: [a,b]
 > ```
 
-```{yaml,echo=FALSE}
-empty:
----
-  [x,y]
-```
-
-```{yaml,echo=FALSE}
-{id: 1, name: Ada}
-{id: 2, name: Grace}
-```
-
-```{yaml,caption="An .md example"}
-#| fmt: skip
-text: |
-  value  
-```
-
-```{yaml,echo=FALSE}
-#| fmt: skip
-text: |
-  value  
+```{yaml, echo=FALSE}
+tags: [a, b]
 ```
 -- stderr
 -- status
