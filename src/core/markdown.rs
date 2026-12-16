@@ -750,10 +750,10 @@ fn parse_markdown_blocks(
                 continue;
             }
             let compact = fences::compact_quarto_language(text);
-            // Keep compact Markdown chunks verbatim on both passes, even
-            // when wrapping could change how a nested fence is parsed.
-            let compact_markdown = matches!(compact.as_deref(), Some("md" | "markdown"));
             let compact_yaml = matches!(compact.as_deref(), Some("yaml" | "yml"));
+            // Wrapping can change how nested Markdown fences are parsed.
+            let preserve_compact = matches!(compact.as_deref(), Some("md" | "markdown"))
+                || (compact_yaml && fences::ambiguous_yaml_indentation(source, i, closing));
             let language = compact.or_else(|| code_fence_language(text));
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
@@ -765,7 +765,7 @@ fn parse_markdown_blocks(
                 .then(|| fences::quarto_option_language(text))
                 .flatten();
             let local_skip =
-                code_fence_local_skip(text) || prefix_end.is_none() || compact_markdown;
+                code_fence_local_skip(text) || prefix_end.is_none() || preserve_compact;
             let language_has_formatter = language.as_deref().is_some_and(|language| {
                 crate::plugins::PluginRegistry::is_known_formatter(config, language)
             });
@@ -782,7 +782,8 @@ fn parse_markdown_blocks(
                 || raw_format
                 || code_cell_without_language;
             if local_skip
-                && (matches!(language.as_deref(), Some("markdown" | "md"))
+                && (preserve_compact
+                    || matches!(language.as_deref(), Some("markdown" | "md"))
                     || option_language.is_some())
             {
                 // Keep the fence plan so enclosing fragments retain verbatim spans.

@@ -135,6 +135,21 @@ pub(super) fn compact_quarto_language(text: &str) -> Option<String> {
     code_fence_language_token(name)
 }
 
+// YAML receives the physical fence body. Indentation can make a line
+// such as `--- !!str |` look like a scalar instead of a document marker.
+pub(super) fn ambiguous_yaml_indentation(
+    source: &SourceBuffer,
+    opening: usize,
+    closing: usize,
+) -> bool {
+    source.line_text(opening).starts_with(' ')
+        || (opening + 1..closing).any(|line| {
+            let text = source.line_text(line);
+            let trimmed = text.trim_ascii_start();
+            trimmed.len() < text.len() && trimmed.starts_with("---")
+        })
+}
+
 pub(super) fn code_fence_info(text: &str) -> Option<&str> {
     let fence = code_fence_at(text)?;
     Some(text.trim_start()[fence.len..].trim())
