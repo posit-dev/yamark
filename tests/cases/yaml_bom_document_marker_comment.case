@@ -1,0 +1,9 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+﻿--- ["hi # fmt: skip"]
+-- stdout
+﻿--- ["hi # fmt: skip"]
+-- stderr
+-- status
+0

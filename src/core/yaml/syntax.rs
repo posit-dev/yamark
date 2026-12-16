@@ -374,9 +374,8 @@ fn yaml_line_is_block_scalar_body(text: &str, indent: usize, block_scalar_indent
 }
 
 fn yaml_line_has_fmt_directive_comment(text: &str) -> bool {
-    let trimmed = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let value_start = text.len() - trimmed.len();
-    let Some(comment_start) = find_trailing_comment(text, value_start) else {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let Some(comment_start) = find_trailing_comment(text, 0) else {
         return false;
     };
     text[comment_start..]
