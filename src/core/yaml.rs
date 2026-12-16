@@ -24,7 +24,7 @@ use crate::core::yaml_model::{
     YamlAstKind, YamlAstNode, YamlDocumentAst, YamlNodeId, YamlRoot, YamlTrivia, YamlTriviaKind,
 };
 use crate::core::yaml_scan::{YamlLineScan, scan_yaml_lines, scan_yaml_lines_basic};
-use crate::diagnostic::{Result, YamarkError};
+use crate::diagnostic::Result;
 pub(crate) use block_scalar::{InlineMarkdownPlan, resolve_inline_markdown_plan};
 pub use emit::YamlEmissionStats;
 pub(crate) use emit::emit_planned_yaml_document_with_stats;
@@ -325,6 +325,30 @@ impl YamlTemplatePresence {
     }
 }
 
+// File-scoped template delimiters in an enclosing document can still change
+// whether a hash in an earlier plain scalar is part of an opaque template.
+pub(crate) fn validate_plain_comments(source: &SourceBuffer, doc: &Document) -> Result<()> {
+    if doc.skip_file {
+        return Ok(());
+    }
+    let source = doc.source.as_ref().unwrap_or(source);
+    if let Some(ast) = &doc.yaml {
+        for &(id, ref diagnostic) in &doc.yaml_plain_comment_diagnostics {
+            let node = ast.node(id);
+            if !syntax::preserves_yaml_template_span(
+                source.slice(node.span),
+                &doc.state(node.state).template_delimiters,
+            ) {
+                return Err(diagnostic.clone().into());
+            }
+        }
+    }
+    for nested in &doc.nested {
+        validate_plain_comments(source, nested)?;
+    }
+    Ok(())
+}
+
 struct YamlParser<'src, 'cfg> {
     source: &'src SourceBuffer,
     options: FormatOptions,
@@ -333,7 +357,6 @@ struct YamlParser<'src, 'cfg> {
     ast: YamlDocumentAst,
     engine: DirectiveEngine,
     file_scope_delta: DirectiveDelta,
-    plain_comment_errors: Vec<(Span, YamarkError)>,
     start: usize,
     line: usize,
     end: usize,
@@ -377,7 +400,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 config.template_delimiters.clone(),
             ),
             file_scope_delta: DirectiveDelta::default(),
-            plain_comment_errors: Vec::new(),
             start: start_line,
             line: start_line,
             end: end_line,
@@ -412,16 +434,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.finish_ast();
             self.doc.yaml = Some(self.ast);
             return Ok(self.doc);
-        }
-        // A later file-scoped delimiter can make an apparent inline directive
-        // part of an opaque template. Check only those ambiguous comments.
-        for (span, error) in std::mem::take(&mut self.plain_comment_errors) {
-            if !syntax::preserves_yaml_template_span(
-                self.source.slice(span),
-                &self.file_scope_delta.add_template_delimiters,
-            ) {
-                return Err(error);
-            }
         }
         if self.engine.formatting_disabled() {
             return Err(yaml_error_at(

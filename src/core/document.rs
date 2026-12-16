@@ -4,7 +4,8 @@ use std::sync::Mutex;
 
 use crate::core::directives::{DirectiveDelta, DirectiveState, DirectiveStateTable, StateId};
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
-use crate::core::yaml_model::YamlDocumentAst;
+use crate::core::yaml_model::{YamlDocumentAst, YamlNodeId};
+use crate::diagnostic::Diagnostic;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKind {
@@ -267,6 +268,7 @@ pub struct Document {
     pub nested: Vec<Document>,
     pub states: DirectiveStateTable,
     pub yaml: Option<YamlDocumentAst>,
+    pub(crate) yaml_plain_comment_diagnostics: Vec<(YamlNodeId, Diagnostic)>,
     // Set by YAML emit planning; stale true values are safe after replanning.
     pub(crate) yaml_may_need_markdown_finalization: bool,
     // Indexed by `nodes`; public EmitPlan variants keep their existing shape.
@@ -286,6 +288,7 @@ impl Document {
             nested: Vec::new(),
             states: DirectiveStateTable::new(),
             yaml: None,
+            yaml_plain_comment_diagnostics: Vec::new(),
             yaml_may_need_markdown_finalization: false,
             markdown: crate::core::markdown::MarkdownPlans::default(),
             trace: DocumentTrace::default(),

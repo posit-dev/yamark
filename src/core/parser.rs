@@ -59,6 +59,7 @@ pub fn parse_source(
             config,
         ),
     }?;
+    crate::core::yaml::validate_plain_comments(&source, &document)?;
     Ok(ParsedDocument::new(
         source,
         document,
@@ -222,6 +223,7 @@ pub(crate) fn format_source_report_with_policy(
     let range = Span::new(0, source.as_str().len());
     let document =
         parse_source_for_formatting(&source, range, kind, options, config, collect_trace)?;
+    crate::core::yaml::validate_plain_comments(&source, &document)?;
     if let Some(YamlValidation::Quarto | YamlValidation::QuartoKnitr) = verification
         && !crate::core::markdown::simple_quarto_options(&source, &document)
     {
@@ -270,6 +272,7 @@ pub(crate) fn format_source_report_with_policy(
                 config,
                 yaml_node_capacity_hint,
             )?;
+            crate::core::yaml::validate_plain_comments(&output_source, &output_document)?;
             crate::core::yaml_equivalence::validate_yaml_documents_equivalent(
                 &before,
                 &output_source,

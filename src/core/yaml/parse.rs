@@ -1895,6 +1895,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 state,
             )));
         }
+        let mut directive_error = None;
         if trailing_comment.is_none()
             && scalar_style(source) == YamlScalarStyle::Plain
             && !source.is_empty()
@@ -1917,12 +1918,10 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             trailing_comment = Some(Span::new(start, end));
             value.end = metadata.content.start + content[..offset].trim_ascii_end().len();
             metadata.content.end = value.end;
-            if let Err(error) = self.reject_same_line_yaml_directive(trailing_comment) {
-                self.plain_comment_errors.push((span, error));
-            }
+            directive_error = self.reject_same_line_yaml_directive(trailing_comment).err();
         }
         let source = self.source.slice(metadata.content).trim_ascii();
-        Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
+        let id = self.push_planned_yaml_node(YamlAstNode::semantic(
             YamlAstKind::Scalar(YamlScalar {
                 style: scalar_style(source),
                 semantic: scalar_semantic_with_tag(
@@ -1941,7 +1940,13 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             span,
             Vec::new(),
             state,
-        )))
+        ));
+        if let Some(error) = directive_error {
+            self.doc
+                .yaml_plain_comment_diagnostics
+                .push((id, error.diagnostic));
+        }
+        Ok(id)
     }
 
     fn take_plain_scalar_continuation(
