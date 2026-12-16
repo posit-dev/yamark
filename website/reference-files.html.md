@@ -163,7 +163,7 @@ requires byte preservation or when adding `#|` lines would displace a
 leading YAML formatter directive. In a compact `yaml` or `yml` chunk,
 indentation can change how YAML reads a document marker. Yamark leaves
 the whole chunk unchanged if the opening fence is indented or a body
-line starts with an indented `---`.
+line starts with an indented `---` or `...`.
 
 For `md` and `markdown`, Yamark leaves the entire chunk unchanged when
 the first option immediately follows the comma, as in `{md,echo=FALSE}`.

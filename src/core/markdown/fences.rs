@@ -135,8 +135,8 @@ pub(super) fn compact_quarto_language(text: &str) -> Option<String> {
     code_fence_language_token(name)
 }
 
-// YAML receives the physical fence body. Indentation can make a line
-// such as `--- !!str |` look like a scalar instead of a document marker.
+// YAML receives the physical fence body. An indented document marker
+// can be part of a scalar whose continuation must stay indented.
 pub(super) fn ambiguous_yaml_indentation(
     source: &SourceBuffer,
     opening: usize,
@@ -146,7 +146,7 @@ pub(super) fn ambiguous_yaml_indentation(
         || (opening + 1..closing).any(|line| {
             let text = source.line_text(line);
             let trimmed = text.trim_ascii_start();
-            trimmed.len() < text.len() && trimmed.starts_with("---")
+            trimmed.len() < text.len() && (trimmed.starts_with("---") || trimmed.starts_with("..."))
         })
 }
 
