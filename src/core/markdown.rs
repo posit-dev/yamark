@@ -136,7 +136,7 @@ pub(crate) fn parse_markdown_fragment(
     options: FormatOptions,
     config: &Config,
 ) -> Result<Document> {
-    parse_markdown_blocks(
+    let mut document = parse_markdown_blocks(
         source,
         range,
         options,
@@ -146,7 +146,27 @@ pub(crate) fn parse_markdown_fragment(
             options_end: None,
             in_container: true,
         },
-    )
+    )?;
+    preserve_nested_compact_fences(source, &mut document.nested);
+    Ok(document)
+}
+
+// A YAML !markdown scalar starts a fresh document, but it still emits
+// with the enclosing fragment's default formatter registry.
+fn preserve_nested_compact_fences(source: &SourceBuffer, children: &mut [Document]) {
+    for child in children {
+        let source = child.source.as_ref().unwrap_or(source);
+        for node in &mut child.nodes {
+            if !matches!(node.kind, NodeKind::Markdown(MarkdownNodeKind::CodeFence)) {
+                continue;
+            }
+            let opening = source.line_text(source.line_at_byte(node.span.start));
+            if fences::compact_quarto_language(opening).is_some() {
+                node.emit = EmitPlan::Preserve;
+            }
+        }
+        preserve_nested_compact_fences(source, &mut child.nested);
+    }
 }
 
 enum MarkdownScope {

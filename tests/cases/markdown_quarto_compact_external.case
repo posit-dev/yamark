@@ -26,6 +26,26 @@ x=1
 > ```{julia,echo=FALSE,warning=FALSE,eval=FALSE}
 > x=1
 > ```
+
+- Item.
+
+  ~~~~yaml
+  body: !markdown |
+    ```{r,echo=FALSE}
+    x=1
+    ```
+
+    ```{julia,echo=FALSE,warning=FALSE,eval=FALSE}
+    x=1
+    ```
+  ~~~~
+
+~~~~yaml
+body: !markdown |
+  ```{r,echo=FALSE}
+  x=1
+  ```
+~~~~
 -- stdout
 ```{r}
 #| echo: false
@@ -59,6 +79,26 @@ x = 1
 > ```{julia,echo=FALSE,warning=FALSE,eval=FALSE}
 > x=1
 > ```
+
+- Item.
+
+  ~~~~yaml
+  body: !markdown |
+    ```{r,echo=FALSE}
+    x=1
+    ```
+
+    ```{julia,echo=FALSE,warning=FALSE,eval=FALSE}
+    x=1
+    ```
+  ~~~~
+
+~~~~yaml
+body: !markdown |
+  ```{r,echo=FALSE}
+  x = 1
+  ```
+~~~~
 -- stderr
 -- status
 0
