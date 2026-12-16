@@ -440,69 +440,63 @@ fn emit_document_inner(
                 normalized_opening,
                 fence_safety,
             } => {
-                if options.skip_embedded_formatters {
-                    emit_external_preserved(&mut out, source, node.span, quarto);
+                let body_text = source.slice(*body);
+                let (formatter_source, body_suffix, indent) = if let Some(indent) = string_indent {
+                    let formatter_source =
+                        crate::core::source_lang::body_without_delimiter_padding(body_text);
+                    let body_suffix = &body_text[formatter_source.len()..];
+                    (formatter_source, body_suffix, indent.as_str(source))
                 } else {
-                    let body_text = source.slice(*body);
-                    let (formatter_source, body_suffix, indent) =
-                        if let Some(indent) = string_indent {
-                            let formatter_source =
-                                crate::core::source_lang::body_without_delimiter_padding(body_text);
-                            let body_suffix = &body_text[formatter_source.len()..];
-                            (formatter_source, body_suffix, indent.as_str(source))
-                        } else {
-                            (body_text, "", "")
-                        };
-                    let (preamble, formatter_input) = split_renderer_preamble(formatter_source);
-                    let (comments, formatter_input) = if fence_safety.is_some() {
-                        split_fenced_comments(formatter_input)
-                    } else {
-                        ("", formatter_input)
-                    };
+                    (body_text, "", "")
+                };
+                let (preamble, code) = split_renderer_preamble(formatter_source);
+                let (comments, code) = if fence_safety.is_some() {
+                    split_fenced_comments(code)
+                } else {
+                    ("", code)
+                };
+                let mut formatted = if options.skip_embedded_formatters {
+                    None
+                } else {
                     let dedented;
                     let formatter_input = if string_indent.is_some() {
-                        dedented = crate::core::source_lang::dedent_body(formatter_input, indent);
+                        dedented = crate::core::source_lang::dedent_body(code, indent);
                         dedented.as_str()
                     } else {
-                        formatter_input
+                        code
                     };
                     let line = source.line_column_at_byte(body.start).0;
-                    if let Some(mut formatted) =
-                        plugins.run(name.as_ref(), formatter_input, line)?
-                    {
-                        append_trailing_line_ending_if_missing(
-                            &mut formatted,
-                            external_plugin_line_ending(source, node.span, *body, options),
-                        );
-                        if let Some(safety) = fence_safety {
-                            ensure_code_fence_safe(&formatted, *safety, source, *body)?;
-                        }
-                        // Quarto drops one empty line at the start of a cell.
-                        // Promoting options ahead of it could hide a real option.
-                        let opening = normalized_opening
-                            .as_deref()
-                            .filter(|_| !preamble.is_empty() || comments.is_empty());
-                        let start = emit_opening(
-                            &mut out,
-                            source,
-                            Span::new(node.span.start, body.start),
-                            opening,
-                            quarto,
-                        );
-                        out.push_str(&preamble[start - body.start..]);
-                        out.push_verbatim(comments, false);
-                        if string_indent.is_some() {
-                            formatted = crate::core::source_lang::reindent_markdown_body(
-                                &formatted, indent,
-                            );
-                        }
-                        out.push_str(&formatted);
-                        out.push_str(body_suffix);
-                        out.push_str(source.slice(Span::new(body.end, node.span.end)));
-                    } else {
-                        emit_external_preserved(&mut out, source, node.span, quarto);
+                    plugins.run(name.as_ref(), formatter_input, line)?
+                };
+                if let Some(output) = &mut formatted {
+                    append_trailing_line_ending_if_missing(
+                        output,
+                        external_plugin_line_ending(source, node.span, *body, options),
+                    );
+                    if let Some(safety) = fence_safety {
+                        ensure_code_fence_safe(output, *safety, source, *body)?;
+                    }
+                    if string_indent.is_some() {
+                        *output = crate::core::source_lang::reindent_markdown_body(output, indent);
                     }
                 }
+                // Quarto drops one empty line at the start of a cell.
+                // Promoting options ahead of it could hide a real option.
+                let opening = normalized_opening.as_deref().filter(|_| {
+                    formatted.is_some() && (!preamble.is_empty() || comments.is_empty())
+                });
+                let start = emit_opening(
+                    &mut out,
+                    source,
+                    Span::new(node.span.start, body.start),
+                    opening,
+                    quarto,
+                );
+                out.push_str(&preamble[start - body.start..]);
+                out.push_verbatim(comments, false);
+                out.push_str(formatted.as_deref().unwrap_or(code));
+                out.push_str(body_suffix);
+                out.push_str(source.slice(Span::new(body.end, node.span.end)));
             }
         }
         cursor = node.span.end;
@@ -762,26 +756,6 @@ fn emit_front_matter_marker(
     }
     out.push_str("---");
     out.push_str(line_ending_for_span(source, marker));
-}
-
-fn emit_external_preserved(
-    out: &mut EmitOutput,
-    source: &SourceBuffer,
-    span: Span,
-    quarto: Option<&QuartoOptions>,
-) {
-    if let Some(chunk) = quarto {
-        let start = emit_opening(
-            out,
-            source,
-            Span::new(span.start, chunk.span.start),
-            None,
-            quarto,
-        );
-        out.push_str(source.slice(Span::new(start, span.end)));
-    } else {
-        out.push_str(source.slice(span));
-    }
 }
 
 // Keep blank lines and renderer-like comments together outside the code
