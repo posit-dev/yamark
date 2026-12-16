@@ -312,7 +312,7 @@ fn parse_source_language_with_mode(
         ));
     }
 
-    plan_source_template_preservation(source, &mut doc);
+    plan_source_template_preservation(source, &mut doc)?;
     Ok(doc)
 }
 
@@ -437,7 +437,7 @@ fn embedded_config_for_directive_state(config: &Config, state: &DirectiveState) 
     config
 }
 
-fn plan_source_template_preservation(source: &SourceBuffer, doc: &mut Document) {
+fn plan_source_template_preservation(source: &SourceBuffer, doc: &mut Document) -> Result<()> {
     let preserve = doc
         .nodes
         .iter()
@@ -452,9 +452,22 @@ fn plan_source_template_preservation(source: &SourceBuffer, doc: &mut Document) 
         .collect::<Vec<_>>();
     for (node, preserve) in doc.nodes.iter_mut().zip(preserve) {
         if preserve {
+            // Preserve the child's original scalar ranges before replacing
+            // the only reference from this host node to its embedded body.
+            if let EmitPlan::EmbeddedYamlComment { nested, .. }
+            | EmitPlan::EmbeddedMarkdownComment { nested, .. }
+            | EmitPlan::EmbeddedMarkdownString { nested, .. } = node.emit
+            {
+                crate::core::yaml::apply_plain_comment_policy(
+                    source,
+                    &mut doc.nested[nested],
+                    crate::core::yaml::PlainCommentPolicy::Preserve,
+                )?;
+            }
             node.emit = EmitPlan::Preserve;
         }
     }
+    Ok(())
 }
 
 fn source_node_uses_known_template_delimiters(source: &SourceBuffer, node: &Node) -> bool {

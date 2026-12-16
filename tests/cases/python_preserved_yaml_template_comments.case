@@ -1,0 +1,27 @@
+-- args
+format --stdin-file-path input.py --verify
+-- stdin
+# fmt: template.delimiters "<<" ">>" scope=next
+#| title: See << "item # fmt: skip" >>
+
+# fmt: template.delimiters "<<" ">>" scope=next
+# fmt: markdown
+text = """
+```yaml
+title: See << "item # fmt: skip" >>
+```
+"""
+-- stdout
+# fmt: template.delimiters "<<" ">>" scope=next
+#| title: See << "item # fmt: skip" >>
+
+# fmt: template.delimiters "<<" ">>" scope=next
+# fmt: markdown
+text = """
+```yaml
+title: See << "item # fmt: skip" >>
+```
+"""
+-- stderr
+-- status
+0

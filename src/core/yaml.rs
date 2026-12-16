@@ -332,10 +332,24 @@ pub(crate) struct PendingPlainComment {
     diagnostic: Option<Box<crate::diagnostic::Diagnostic>>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PlainCommentPolicy {
+    Resolve,
+    Preserve,
+}
+
 // Planning needs the comment boundary immediately. A late file-scoped
 // delimiter can make the whole scalar opaque, including its apparent comment.
 // Restore its original spans before exposing the AST or verifying output.
 pub(crate) fn finalize_plain_comments(source: &SourceBuffer, doc: &mut Document) -> Result<()> {
+    apply_plain_comment_policy(source, doc, PlainCommentPolicy::Resolve)
+}
+
+pub(crate) fn apply_plain_comment_policy(
+    source: &SourceBuffer,
+    doc: &mut Document,
+    policy: PlainCommentPolicy,
+) -> Result<()> {
     if doc.skip_file {
         return Ok(());
     }
@@ -343,10 +357,12 @@ pub(crate) fn finalize_plain_comments(source: &SourceBuffer, doc: &mut Document)
     if let Some(ast) = &mut doc.yaml {
         for pending in std::mem::take(&mut doc.yaml_plain_comments) {
             let node = ast.node_mut(pending.node);
-            if syntax::preserves_yaml_template_span(
-                source.slice(node.span),
-                &doc.states.get(node.state).template_delimiters,
-            ) {
+            if policy == PlainCommentPolicy::Preserve
+                || syntax::preserves_yaml_template_span(
+                    source.slice(node.span),
+                    &doc.states.get(node.state).template_delimiters,
+                )
+            {
                 let YamlAstKind::Scalar(scalar) = &mut node.kind else {
                     unreachable!("only plain scalars have pending comments");
                 };
@@ -363,7 +379,7 @@ pub(crate) fn finalize_plain_comments(source: &SourceBuffer, doc: &mut Document)
         }
     }
     for nested in &mut doc.nested {
-        finalize_plain_comments(source, nested)?;
+        apply_plain_comment_policy(source, nested, policy)?;
     }
     Ok(())
 }
