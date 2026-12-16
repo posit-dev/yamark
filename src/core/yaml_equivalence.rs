@@ -14,6 +14,13 @@ use crate::diagnostic::{Result, YamarkError};
 const INVALID_OUTPUT: &str = "formatter produced invalid YAML";
 const CHANGED_VALUE: &str = "formatter changed the YAML value";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum YamlValidation {
+    Equivalent,
+    Quarto,
+    QuartoKnitr,
+}
+
 pub(crate) struct YamlValidationSnapshot {
     sources: Vec<String>,
     documents: Vec<BeforeYamlDocument>,
@@ -22,6 +29,7 @@ pub(crate) struct YamlValidationSnapshot {
     children: Vec<Option<YamlNodeId>>,
     pairs: Vec<BeforeYamlPair>,
     root_yaml_node_capacity: Option<usize>,
+    validation: YamlValidation,
 }
 
 impl YamlValidationSnapshot {
@@ -89,13 +97,14 @@ struct BeforeYamlPair {
 pub(crate) fn capture_yaml_validation_snapshot(
     root_source: String,
     root_document: Document,
+    validation: YamlValidation,
 ) -> YamlValidationSnapshot {
     let root_yaml_node_capacity = (root_document.kind == DocumentKind::Yaml)
         .then(|| root_document.yaml.as_ref().map(|ast| ast.nodes.len()))
         .flatten();
     let mut builder = YamlValidationSnapshotBuilder::new(root_source);
     builder.capture_document(root_document, 0);
-    builder.finish(root_yaml_node_capacity)
+    builder.finish(root_yaml_node_capacity, validation)
 }
 
 struct YamlValidationSnapshotBuilder {
@@ -286,7 +295,11 @@ impl YamlValidationSnapshotBuilder {
         roots_start..roots_end
     }
 
-    fn finish(self, root_yaml_node_capacity: Option<usize>) -> YamlValidationSnapshot {
+    fn finish(
+        self,
+        root_yaml_node_capacity: Option<usize>,
+        validation: YamlValidation,
+    ) -> YamlValidationSnapshot {
         YamlValidationSnapshot {
             sources: self.sources,
             documents: self.documents,
@@ -295,6 +308,7 @@ impl YamlValidationSnapshotBuilder {
             children: self.children,
             pairs: self.pairs,
             root_yaml_node_capacity,
+            validation,
         }
     }
 }
@@ -455,8 +469,10 @@ fn optional_nodes_equivalent(
             after_id,
             after_parent_indent,
         ),
-        (None, Some(after_id)) => Ok(after_node_is_unadorned_null(after, after_id)),
-        (Some(before_id), None) => Ok(before_node_is_unadorned_null(before, before_id)),
+        (None, Some(after_id)) => Ok(before.snapshot.validation == YamlValidation::Equivalent
+            && after_node_is_unadorned_null(after, after_id)),
+        (Some(before_id), None) => Ok(before.snapshot.validation == YamlValidation::Equivalent
+            && before_node_is_unadorned_null(before, before_id)),
         (None, None) => Ok(true),
     }
 }
@@ -472,18 +488,21 @@ fn nodes_equivalent(
     let before_node = &before.snapshot.nodes[before_id.index()];
     let after_node = after.ast.node(after_id);
 
-    if before_node_is_unadorned_null(before, before_id)
+    if before.snapshot.validation == YamlValidation::Equivalent
+        && before_node_is_unadorned_null(before, before_id)
         && after_node_is_unadorned_null(after, after_id)
     {
         return Ok(true);
     }
-    if matches!(
-        &before_node.kind,
-        BeforeYamlKind::Scalar(BeforeYamlScalar {
-            emit_rule: ScalarEmitRule::EmptyMarkdown,
-            ..
-        })
-    ) {
+    if before.snapshot.validation == YamlValidation::Equivalent
+        && matches!(
+            &before_node.kind,
+            BeforeYamlKind::Scalar(BeforeYamlScalar {
+                emit_rule: ScalarEmitRule::EmptyMarkdown,
+                ..
+            })
+        )
+    {
         let (BeforeYamlKind::Scalar(before_scalar), YamlAstKind::Scalar(after_scalar)) =
             (&before_node.kind, &after_node.kind)
         else {
@@ -519,6 +538,12 @@ fn nodes_equivalent(
         &before_node.kind,
         AfterSequenceRef::from_kind(&after_node.kind),
     ) {
+        // Chunk lists start inline and must stay on their option line.
+        if before.snapshot.validation != YamlValidation::Equivalent
+            && !matches!(after_node.kind, YamlAstKind::FlowSequence(_))
+        {
+            return Ok(false);
+        }
         return sequences_equivalent(before, before_sequence, after, after_sequence);
     }
     if let (BeforeYamlKind::Mapping(before_mapping), Some(after_mapping)) = (
@@ -604,6 +629,24 @@ fn scalars_equivalent(
         && (before_scalar.body.is_none() || before_parent_indent == after_parent_indent);
     if raw_equal {
         return Ok(true);
+    }
+
+    // Chunk readers disagree about scalar resolution and line breaks. Only
+    // knitr can safely fold plain, single-line prose without a final newline.
+    match before.snapshot.validation {
+        YamlValidation::Equivalent => {}
+        YamlValidation::Quarto => return Ok(false),
+        YamlValidation::QuartoKnitr => {
+            if before_scalar.style != YamlScalarStyle::Plain
+                || before_scalar.semantic != YamlScalarSemantic::String
+                || after_scalar.style != YamlScalarStyle::FoldedBlock
+                || after_scalar
+                    .block_header
+                    .is_none_or(|h| h.chomp != YamlBlockChomp::Strip)
+            {
+                return Ok(false);
+            }
+        }
     }
 
     let after_value = comparable_after_scalar_value(after, after_scalar, after_parent_indent)

@@ -39,27 +39,9 @@ test("package contributes format selection command", () => {
   );
 });
 
-test("package contributes a filtered working-tree diff command", () => {
-  assert.ok(packageJson.activationEvents.includes("onCommand:yamark.openGitFilterDiff"));
-  assert.deepEqual(
-    packageJson.contributes.commands.find(
-      (entry) => entry.command === "yamark.openGitFilterDiff",
-    ),
-    {
-      command: "yamark.openGitFilterDiff",
-      title: "Yamark: Open Filtered Working Tree Diff",
-    },
-  );
-  assert.deepEqual(
-    packageJson.contributes.menus["scm/resourceState/context"].find(
-      (entry) => entry.command === "yamark.openGitFilterDiff",
-    ),
-    {
-      command: "yamark.openGitFilterDiff",
-      when: "scmProvider == git && scmResourceGroup == workingTree",
-      group: "2_view@0",
-    },
-  );
+test("the extension no longer offers a filtered Git diff", () => {
+  const commands = packageJson.contributes.commands.map((entry) => entry.command);
+  assert.ok(!commands.includes("yamark.openGitFilterDiff"));
 });
 
 test("package contributes formatted preview commands for supported files", () => {

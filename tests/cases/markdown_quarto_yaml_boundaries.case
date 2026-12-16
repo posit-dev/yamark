@@ -1,0 +1,98 @@
+-- args
+format --stdin-file-path example.qmd --wrap sentence:16 --line-width 16 --prose-width 28 --verify --skip-embedded-formatters
+-- stdin
+```{md}
+#| fmt:  skip
+One. Two.
+```
+
+```{r}
+#| fig-cap: A formatter example defining fmt:skip
+x=1
+```
+
+```{md,echo=FALSE}
+#| tags: [a,b]
+<!-- fmt: skip file -->
+One. Two.
+```
+
+```{.julia, echo=TRUE}
+#| tags: [a,b]
+x
+```
+
+```{.julia}
+#| tags: [a,b]
+x
+```
+
+```{.python, echo=TRUE}
+#| tags: [a,b]
+x
+```
+
+- Item.
+
+  ```{python}
+  #| tags: [a,b]
+  x
+  ```
+
+> ```{python}
+> #| x: [a,b]
+> #| 
+> #| echo: true
+> x
+> ```
+-- stdout
+```{md}
+#| fmt:  skip
+One.
+Two.
+```
+
+```{r}
+#| fig-cap: A formatter example defining fmt:skip
+x=1
+```
+
+```{md}
+#| echo: false
+#| tags: [a,b]
+<!-- fmt: skip file -->
+One. Two.
+```
+
+```{julia}
+#| echo: true
+#| tags: [a, b]
+x
+```
+
+```{.julia}
+#| tags: [a,b]
+x
+```
+
+```{.python, echo=TRUE}
+#| tags: [a,b]
+x
+```
+
+- Item.
+
+  ```{python}
+  #| tags: [a,b]
+  x
+  ```
+
+> ```{python}
+> #| x: [a,b]
+> #| 
+> #| echo: true
+> x
+> ```
+-- stderr
+-- status
+0

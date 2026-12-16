@@ -1,0 +1,43 @@
+-- args
+format --stdin-file-path input.yaml --line-width 15 --verify
+-- stdin
+before: [a,b]
+---
+kept: [x,y]
+empty:
+---
+- [a,title: legend]
+---
+after: [c,d]
+---
+# chart metadata
+key: &k some-key
+options: [title: legend, {*k : 1}]
+keep: [c,d]
+---
+options: [title: legend,height: 400]
+---
+short: [title: zoom,height: 400]
+-- stdout
+before: [a, b]
+---
+kept: [x,y]
+empty:
+---
+- [a,title: legend]
+---
+after: [c, d]
+---
+# chart metadata
+key: &k some-key
+options: [title: legend, {*k : 1}]
+keep: [c,d]
+---
+options: [title: legend,height: 400]
+---
+short:
+  - title: zoom
+  - height: 400
+-- stderr
+-- status
+0

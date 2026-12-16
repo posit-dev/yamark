@@ -1,0 +1,16 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "unknown = true\n",
+    "README.md": "#   Readme\n"
+  }
+}
+-- args
+format --check -g *.qmd --config yamark.toml README.md
+-- stdin
+-- stdout
+-- stderr
+yamark.toml:1:1: error: unknown config key: unknown
+-- status
+1

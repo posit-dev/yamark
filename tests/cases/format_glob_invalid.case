@@ -1,0 +1,8 @@
+-- args
+format -g {oops --check post.md
+-- stdin
+-- stdout
+-- stderr
+error: --glob: error parsing glob '{oops': unclosed alternate group; missing '}' (maybe escape '{' with '[{]'?)
+-- status
+2

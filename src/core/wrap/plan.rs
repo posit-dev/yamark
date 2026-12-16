@@ -234,7 +234,7 @@ impl Fragment {
             ..crate::config::Config::default()
         };
         let range = Span::new(0, source.as_str().len());
-        let body = crate::core::markdown::parse_markdown(&source, range, options, &config)
+        let body = crate::core::markdown::parse_markdown_fragment(&source, range, options, &config)
             .ok()
             .map(|document| {
                 let tree =

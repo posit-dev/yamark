@@ -12,9 +12,9 @@ Text
 -- stdout
 Text | a | b | |---|---| | c | d |
 
-| a   | b   |
+| a | b |
 | --- | --- |
-| c   | d   |
+| c | d |
 -- stderr
 -- status
 0

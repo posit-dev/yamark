@@ -1,7 +1,12 @@
 //! Fenced code recognition, language selection, and header normalization.
 
-use crate::core::document::{CodeFenceSafety, FormatOptions, MarkdownWrap};
+use crate::config::Config;
+use crate::core::directives::{DirectiveState, parse_yaml_hash_directive};
+use crate::core::document::{CodeFenceSafety, Document, FileKind, FormatOptions, MarkdownWrap};
+use crate::core::lines::text_lines;
 use crate::core::source::{SourceBuffer, Span};
+use crate::core::yaml_equivalence::YamlValidation;
+use crate::core::yaml_model::{YamlAstKind, YamlScalarStyle};
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Fence {
@@ -311,6 +316,154 @@ fn braced_code_fence_inner(info: &str) -> Option<&str> {
         .and_then(|value| value.strip_suffix('}'))
 }
 
+pub(super) fn quarto_option_language(text: &str) -> Option<String> {
+    let inner = braced_code_fence_inner(code_fence_info(text)?)?;
+    let first = inner.split_whitespace().next()?;
+    if !first.starts_with(|c: char| c.is_ascii_alphabetic()) || code_fence_is_code_cell(text) {
+        return None;
+    }
+    // A comma can immediately follow the engine name, as in `{r,echo=FALSE}`.
+    code_fence_language_token(first).filter(|name| !matches!(name.as_str(), "yaml" | "yml"))
+}
+
+pub(super) fn promoted_quarto_opening(opening: &str) -> Option<(&str, &str)> {
+    let header = text_lines(opening).next()?.full;
+    let options = &opening[header.len()..];
+    (!options.is_empty()).then_some((header, options))
+}
+
+pub(super) fn simple_quarto_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+// A key and its value must already share one line. Moving a value up can
+// change Quarto's YAML detection or a Markdown heading at the end of the prefix.
+pub(crate) fn simple_quarto_options(source: &SourceBuffer, document: &Document) -> bool {
+    let Some(ast) = document.yaml.as_ref() else {
+        return false;
+    };
+    let [root] = ast.roots.as_slice() else {
+        return false;
+    };
+    let Some(id) = root.node else { return false };
+    let YamlAstKind::Mapping(mapping) = &ast.node(id).kind else {
+        return false;
+    };
+    // YAML 1.1 readers also recognize NEL, LS and PS as line breaks.
+    let scalar = |id| {
+        let YamlAstKind::Scalar(value) = &ast.node(id).kind else {
+            return false;
+        };
+        value.tag.is_none()
+            && value.anchor.is_none()
+            && matches!(
+                value.style,
+                YamlScalarStyle::Plain
+                    | YamlScalarStyle::SingleQuoted
+                    | YamlScalarStyle::DoubleQuoted
+            )
+            && !source
+                .slice(value.value)
+                .contains(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'])
+    };
+    mapping.pairs.iter().all(|pair| {
+        !pair.explicit
+            && pair.source == pair.line
+            && simple_quarto_name(source.slice(pair.key).trim())
+            && pair.value.is_some_and(|id| match &ast.node(id).kind {
+                YamlAstKind::FlowSequence(list) => {
+                    list.tag.is_none()
+                        && list.anchor.is_none()
+                        && list.entries.iter().copied().all(scalar)
+                }
+                _ => scalar(id),
+            })
+    })
+}
+
+/// Keep the option region separate from the code or Markdown that follows.
+/// A strict knitr reader needs the space after `#|` even on empty YAML lines.
+pub(super) fn format_quarto_options(
+    input: &str,
+    chunk: &super::QuartoOptions,
+    mut options: FormatOptions,
+    state: &DirectiveState,
+) -> Option<String> {
+    let indent = &input[..input.len() - input.trim_start_matches(' ').len()];
+    let prefix = format!("{indent}#| ");
+    // knitr selects YAML or R expressions based on the first line alone.
+    let (key, value) = text_lines(input)
+        .next()?
+        .body
+        .strip_prefix(&prefix)?
+        .split_once(':')?;
+    if !simple_quarto_name(key) || !(value.is_empty() || value.starts_with(char::is_whitespace)) {
+        return None;
+    }
+    let mut yaml = String::new();
+    for line in text_lines(input) {
+        let content = line.full.strip_prefix(&prefix)?;
+        if parse_yaml_hash_directive(content).ok()?.is_some() {
+            return None;
+        }
+        yaml.push_str(content);
+    }
+    options.line_width = options.line_width.saturating_sub(prefix.len()).max(1);
+    options.skip_embedded_formatters = true;
+    // The option mapping can follow keys promoted from the opening fence.
+    // A compact root mapping cannot be appended to those block entries.
+    options.yaml_compact = false;
+    let validation = if chunk.knitr {
+        YamlValidation::QuartoKnitr
+    } else {
+        // Jupyter joins newline-terminated lines with extra newlines, so
+        // folding a caption can introduce line breaks into its value.
+        options.prose_width = usize::MAX;
+        YamlValidation::Quarto
+    };
+    let config = Config {
+        template_delimiters: state.template_delimiters.clone(),
+        ..Default::default()
+    };
+    // A fence can contain comments that aren't valid YAML. Only use a rewrite
+    // if the YAML formatter can verify it independently of the enclosing file.
+    let formatted = crate::core::parser::format_source_report_with_policy(
+        FileKind::Yaml,
+        yaml,
+        options,
+        &config,
+        &crate::plugins::PluginRegistry::default(),
+        false,
+        Some(validation),
+    )
+    .ok()?;
+    if !formatted.changed {
+        return None;
+    }
+    // Only knitr prose may gain lines. Keep the authored line boundaries
+    // (including mixed line endings) in other chunks.
+    if !chunk.knitr
+        && !text_lines(input)
+            .map(|line| line.newline)
+            .eq(text_lines(&formatted.output).map(|line| line.newline))
+    {
+        return None;
+    }
+    let mut output = String::new();
+    for line in text_lines(&formatted.output) {
+        // Spacing and prose folding can turn ordinary text into a directive.
+        if quarto_skip_line(line.body) {
+            return None;
+        }
+        output.push_str(&prefix);
+        output.push_str(line.full);
+    }
+    Some(output)
+}
+
 fn normalize_code_fence_info(
     info: &str,
     newline: &str,
@@ -499,18 +652,29 @@ fn local_skip_directive_ends(tokens: &[&str], start: usize) -> bool {
         || (tokens.get(start).copied() == Some("scope=next") && start + 1 == tokens.len())
 }
 
-pub(super) fn quarto_fence_skip(source: &SourceBuffer, mut line: usize, closing: usize) -> bool {
+fn quarto_skip_line(content: &str) -> bool {
+    matches!(
+        content.trim(),
+        "fmt: skip" | "fmt:skip" | "fmt: skip scope=next"
+    )
+}
+
+/// First line past the initial options, or None for a local skip.
+pub(super) fn quarto_options_end(
+    source: &SourceBuffer,
+    mut line: usize,
+    closing: usize,
+) -> Option<usize> {
     while line < closing {
         let trimmed = source.line_text(line).trim_start();
         if trimmed.starts_with("#|") {
-            let rest = trimmed.trim_start_matches("#|").trim();
-            if rest == "fmt: skip" || rest == "fmt:skip" || rest == "fmt: skip scope=next" {
-                return true;
+            if quarto_skip_line(trimmed.trim_start_matches("#|")) {
+                return None;
             }
             line += 1;
             continue;
         }
         break;
     }
-    false
+    Some(line)
 }

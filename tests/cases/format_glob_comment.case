@@ -1,0 +1,9 @@
+-- args
+format --glob #notes.md --stdin-file-path other.md
+-- stdin
+#   Other
+-- stdout
+-- stderr
+error: --glob: error parsing glob '#notes.md': escape the leading # as \#
+-- status
+2

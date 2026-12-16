@@ -1,0 +1,81 @@
+-- args
+format --stdin-file-path post.qmd --verify --skip-embedded-formatters --line-width 32 --prose-width 27 --wrap sentence
+-- stdin
+---
+title: Figure
+engine: knitr
+---
+
+```{r}
+#| fig-cap: This figure shows the average daily temperature for each month of the year.
+#| fig-width: [3,4]
+plot(x)
+#| values: [a,b]
+```
+
+```{r, eval=2}
+  #| fig-cap: Average daily temperatures in June
+1 + 1
+```
+
+  ```{r}
+  #| fig-width: [3,4]
+plot(x)
+  ```
+
+```{julia}
+#| label: "off"
+#| fig-cap: |
+#|   First  
+#| 
+#|   Last
+x=1
+```
+
+```{md}
+#| classes: [a,b]
+One sentence. Another sentence.
+```
+-- stdout
+---
+title: Figure
+engine: knitr
+---
+
+```{r}
+#| fig-cap: >-
+#|   This figure shows the
+#|   average daily temperature
+#|   for each month of the year.
+#| fig-width: [3, 4]
+plot(x)
+#| values: [a,b]
+```
+
+```{r, eval=2}
+  #| fig-cap: Average daily temperatures in June
+1 + 1
+```
+
+  ```{r}
+  #| fig-width: [3, 4]
+plot(x)
+  ```
+
+```{julia}
+#| label: "off"
+#| fig-cap: |
+#|   First  
+#| 
+#|   Last
+x=1
+```
+
+```{md}
+#| classes: [a, b]
+One sentence.
+Another sentence.
+```
+-- stderr
+-- status
+0

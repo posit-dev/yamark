@@ -23,6 +23,7 @@ format
   "      --diagnostics                  ",
   "{{debug-only}}      --verify                       Reparse changed YAML and reject invalid or value-changing output",
   "      --stdin-file-path <PATH>       ",
+  "  -g, --glob <GLOB>                  Filter paths by glob (repeatable, prefix with ! to exclude)",
   "      --config <PATH>                ",
   "      --wrap <WRAP>                  [default: 72]",
   "      --table-widths <TABLE_WIDTHS>  Table widths: fit contents or preserve source widths [default: fit]",
@@ -33,7 +34,10 @@ format
   "      --indent-width <INDENT_WIDTH>  [default: 2]",
   "      --compact                      ",
   "      --skip-embedded-formatters     ",
-  "  -h, --help                         Print help"
+  "  -h, --help                         Print help",
+  "",
+  "In yamark.toml, [format] include selects files and exclude always wins.",
+  "Name a default exclusion in include to opt it back in. --glob only narrows the selection."
 ]
 -- stderr
 -- git-worktree

@@ -1,0 +1,47 @@
+-- args
+format --stdin-file-path input.yaml --verify --line-width 16
+-- stdin
+before: [a,b]
+---
+items:
+ - [a,b]
+ # fmt: compact
+ - [a,title: legend]
+ # fmt: compact
+ - [x,z]
+...
+...
+---
+# empty
+---
+items:
+ - [a,b]
+ -
+   ---
+ - [a,title: legend]
+---
+after: [c,d]
+-- stdout
+before: [a, b]
+---
+items:
+ - [a,b]
+ # fmt: compact
+ - [a,title: legend]
+ # fmt: compact
+ - [x,z]
+...
+...
+---
+# empty
+---
+items:
+ - [a,b]
+ -
+   ---
+ - [a,title: legend]
+---
+after: [c, d]
+-- stderr
+-- status
+0

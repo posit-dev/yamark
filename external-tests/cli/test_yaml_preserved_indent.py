@@ -15,32 +15,32 @@ from yaml12 import read_yaml
     [
         (
             "lorem:\n",
-            "    ipsum: {quote}Lorem ipsum\n      {{{{ dolor }}}} sit amet.{quote}\n",
+            "    ipsum: {quote}Lorem ipsum\n      dolor {{{{ sit }}}} amet.{quote}\n",
             "    dolor: [lorem,ipsum]\nsit: [lorem,ipsum]\n",
         ),
         (
             "lorem:\n",
-            "    - {quote}Lorem ipsum\n      {{{{ dolor }}}} sit amet.{quote}\n",
+            "    - {quote}Lorem ipsum\n      dolor {{{{ sit }}}} amet.{quote}\n",
             "    - [lorem,ipsum]\nsit: [lorem,ipsum]\n",
         ),
         (
             "lorem:\n ipsum:\n",
-            "  dolor: {quote}Lorem ipsum\n   {{{{ sit }}}} amet.{quote}\n",
+            "  dolor: {quote}Lorem ipsum\n   sit {{{{ amet }}}}.{quote}\n",
             "  sit: [lorem,ipsum]\n amet: [lorem,ipsum]\ndolor: [lorem,ipsum]\n",
         ),
         (
             "lorem:\n",
-            "    -   ipsum: {quote}Lorem ipsum\n          {{{{ dolor }}}} sit amet.{quote}\n",
+            "    -   ipsum: {quote}Lorem ipsum\n          dolor {{{{ sit }}}} amet.{quote}\n",
             "        dolor: [lorem,ipsum]\n    - [lorem,ipsum]\nsit: [lorem,ipsum]\n",
         ),
         (
             "lorem:\n    -   ipsum: [lorem,ipsum]\n",
-            "        dolor: {quote}Lorem ipsum\n          {{{{ sit }}}} amet.{quote}\n",
+            "        dolor: {quote}Lorem ipsum\n          sit {{{{ amet }}}}.{quote}\n",
             "        sit: [lorem,ipsum]\n    - [lorem,ipsum]\nsit: [lorem,ipsum]\n",
         ),
         (
             "lorem:\n -\n  -\n",
-            "   ipsum: {quote}Lorem ipsum\n    {{{{ dolor }}}} sit amet.{quote}\n",
+            "   ipsum: {quote}Lorem ipsum\n    dolor {{{{ sit }}}} amet.{quote}\n",
             "   dolor: [lorem,ipsum]\n  - [lorem,ipsum]\n - [lorem,ipsum]\n",
         ),
     ],

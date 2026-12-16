@@ -1,0 +1,26 @@
+-- args
+format --stdin-file-path post.md --wrap sentence --skip-embedded-formatters --verify
+-- stdin
+```markdown
+---
+# fmt: embedded python
+text: |
+  First  
+  second
+---
+One sentence. Another sentence.
+```
+-- stdout
+```markdown
+---
+# fmt: embedded python
+text: |
+  First  
+  second
+---
+One sentence.
+Another sentence.
+```
+-- stderr
+-- status
+0

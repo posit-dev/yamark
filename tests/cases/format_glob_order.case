@@ -1,0 +1,23 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "template/keep.md": "#   Keep\n",
+    "template/skip.md": "#   Skip\n",
+    "README.md": "#   Readme\n"
+  }
+}
+-- args
+format -g *.md -g !template/*.md -g template/keep.md .
+-- stdin
+-- stdout
+3 files scanned, 2 formatted, 0 unchanged, 1 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "template/keep.md": "# Keep\n",
+  "template/skip.md": "#   Skip\n",
+  "README.md": "# Readme\n"
+}
+-- status
+0
