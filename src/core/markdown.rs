@@ -752,14 +752,12 @@ fn parse_markdown_blocks(
             let compact = fences::compact_quarto_language(text);
             let is_compact = compact.is_some();
             let language = compact.or_else(|| code_fence_language(text));
-            // Keep compact YAML and Markdown opaque. Container fragments
-            // also lack the caller's registry for delegated formatters.
+            // Both R and Python use the #| prefix handled by the emitter.
+            // Other engines may use e.g. //|, and container fragments
+            // lack the caller's formatter registry.
             let preserve_compact = is_compact
                 && (in_container
-                    || matches!(
-                        language.as_deref(),
-                        Some("yaml" | "yml" | "md" | "markdown")
-                    )
+                    || !matches!(language.as_deref(), Some("r" | "python"))
                     || fences::may_override_engine(text, source.slice(content)));
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);

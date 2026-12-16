@@ -34,12 +34,23 @@ x=1
 ```
 
 > ```{r,echo=FALSE}
-> y=2
-> ```
-
-> ```{julia,echo=FALSE,warning=FALSE,eval=FALSE}
 > x=1
 > ```
+
+```{js,echo=FALSE}
+//| engine: python
+x=1 // 2
+```
+
+```{js,echo=FALSE}
+
+//| eval: false
+x=1
+```
+
+```{js, echo=FALSE}
+x=1
+```
 
 - Item.
 
@@ -56,10 +67,6 @@ also: !md |
   ~~~{r,echo=FALSE}
   x=1
   ~~~
-
-  ```{julia,echo=FALSE,warning=FALSE}
-  x=1
-  ```
 ~~~~
 -- stdout
 ```{r}
@@ -102,12 +109,23 @@ x=1
 ```
 
 > ```{r,echo=FALSE}
-> y=2
-> ```
-
-> ```{julia,echo=FALSE,warning=FALSE,eval=FALSE}
 > x=1
 > ```
+
+```{js,echo=FALSE}
+//| engine: python
+x=1 // 2
+```
+
+```{js,echo=FALSE}
+
+//| eval: false
+x=1
+```
+
+```{js, echo=FALSE}
+x = 1;
+```
 
 - Item.
 
@@ -127,10 +145,6 @@ also: !md |
   ~~~{r,echo=FALSE}
   x=1
   ~~~
-
-  ```{julia,echo=FALSE,warning=FALSE}
-  x=1
-  ```
 ~~~~
 -- stderr
 -- status

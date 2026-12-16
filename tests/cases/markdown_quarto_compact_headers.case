@@ -9,7 +9,12 @@ x=  1
 unchanged
 ```
 
-```{julia,echo=TRUE,fmt=skip}
+```{ojs,echo=TRUE,warning=FALSE}
+//| eval: false
+x=1
+```
+
+```{julia, echo=TRUE,fmt=skip}
 x=1
 ```
 
@@ -33,7 +38,12 @@ x=  1
 unchanged
 ```
 
-```{julia,echo=TRUE,fmt=skip}
+```{ojs,echo=TRUE,warning=FALSE}
+//| eval: false
+x=1
+```
+
+```{julia, echo=TRUE,fmt=skip}
 x=1
 ```
 

@@ -119,15 +119,21 @@ code comment such as `#| eval: false`. If formatting would make the comment
 part of the chunk options, Yamark restores a blank line.
 
 When the first option immediately follows the comma, as in
-`{r,echo=FALSE}`, Yamark reads the language before moving any options.
-It preserves these compact chunks inside lists, block quotes and footnotes
-because those containers cannot use the configured code formatter.
-It also preserves compact chunks in YAML values marked as Markdown,
-even when an inline value becomes a block scalar.
-A chunk can also select a different language, as in `{r,engine="python"}`.
-Yamark leaves compact chunks alone if the opening or leading option lines
-contain `engine` or a backslash, which can escape part of an option name.
-A leading `#| fmt: skip` also preserves the whole chunk.
+`{r,echo=FALSE}`, Yamark formats only compact R and Python chunks
+(including `ipython3`). Both use `#|` for options. Other languages can
+use different markers, such as `//|` in JavaScript. Yamark leaves those
+compact chunks unchanged.
+
+Yamark also preserves compact R and Python chunks in these cases.
+
+- The chunk is in a list, block quote or footnote, where the configured
+  code formatter is unavailable.
+- The chunk is in a YAML value marked as Markdown, even when an inline
+  value becomes a block scalar.
+- The opening or leading option lines contain `engine` or a backslash,
+  which can escape part of an option name. A different engine can
+  change the language, as in `{r,engine="python"}`.
+- A leading option line contains `#| fmt: skip`.
 
 Yamark formats a single block mapping with simple keys (ASCII letters,
 digits, `-`, `_`, and `.`). Each key and its value must share one line.

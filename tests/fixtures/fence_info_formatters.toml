@@ -5,3 +5,6 @@ formatter = { command = ["python", "-c", 'import sys; sys.stdout.buffer.write(sy
 
 [embedded.r]
 formatter = { command = ["python", "-c", 'import sys; sys.stdout.buffer.write(sys.stdin.buffer.read().lstrip(b"\r\n").replace(b"x=1", b"x = 1"))', "{path}"], path_suffix = ".R" }
+
+[embedded.js]
+formatter = { command = ["python", "-c", 'import sys; sys.stdout.buffer.write(sys.stdin.buffer.read().lstrip(b"\r\n").replace(b"x=1", b"x = 1;"))', "{path}"], path_suffix = ".js" }
