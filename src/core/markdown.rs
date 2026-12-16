@@ -129,7 +129,8 @@ fn parse_markdown_with_mode(
 }
 
 // A prose container has a fresh buffer and cannot infer the document's
-// execution engine from its own contents.
+// execution engine from its own contents. Its plan emits formatted text,
+// so nested YAML needs the same preservation policy as a top-level fence.
 pub(crate) fn parse_markdown_fragment(
     source: &SourceBuffer,
     range: Span,
@@ -141,7 +142,7 @@ pub(crate) fn parse_markdown_fragment(
         range,
         options,
         config,
-        MarkdownParseMode::Concrete,
+        MarkdownParseMode::SemanticOnly,
         MarkdownScope::Fragment {
             options_end: None,
             in_container: true,
