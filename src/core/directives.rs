@@ -491,6 +491,15 @@ impl DirectiveEngine {
         !self.pending_next.is_empty()
     }
 
+    // A YAML comment boundary is needed before the node consumes scope=next.
+    pub(crate) fn next_template_delimiters(&self) -> impl Iterator<Item = &TemplateDelimiter> {
+        self.active.template_delimiters.iter().chain(
+            self.pending_next
+                .iter()
+                .flat_map(|pending| &pending.delta.add_template_delimiters),
+        )
+    }
+
     pub fn formatting_disabled(&self) -> bool {
         self.disabled
     }

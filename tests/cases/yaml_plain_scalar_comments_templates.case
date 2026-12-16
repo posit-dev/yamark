@@ -1,0 +1,34 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {
+    "yamark.toml": "[template]\nadd_delimiters = [{ open = '<<', close = '>>' }]\n"
+  }
+}
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+note: See {{ "item #1" | length }}
+  for details
+custom: See << "item # fmt: skip" >>
+late: See « "item #3" »
+  for details
+# fmt: template.delimiters "((" "))" scope=next
+local: See (( "item #2" ))
+  for details
+list: [a,b]
+# fmt: template.delimiters "«" "»" scope=file
+-- stdout
+note: See {{ "item #1" | length }}
+  for details
+custom: See << "item # fmt: skip" >>
+late: See « "item #3" »
+  for details
+# fmt: template.delimiters "((" "))" scope=next
+local: See (( "item #2" ))
+  for details
+list: [a, b]
+# fmt: template.delimiters "«" "»" scope=file
+-- stderr
+-- status
+0

@@ -7,7 +7,7 @@ use super::flow_parse::{parse_flow_collection, recognize_flow_collection};
 use super::scalar::{scalar_semantic_with_tag, scalar_semantic_with_tag_and_style};
 use super::syntax::{
     BlockScalar, FlowCollapseHint, FlowCollapseRest, FlowCollectionBlock, FlowCollectionScan,
-    PlainScalarContinuation, PlainScalarExtension, QuotedScalarBlock, alias_scalar,
+    LineValue, PlainScalarContinuation, PlainScalarExtension, QuotedScalarBlock, alias_scalar,
     block_scalar_at, block_scalar_at_value, block_scalar_style, compact_nested_document_index,
     compact_sequence_marker_at, document_marker_line_info, explicit_indicator_at,
     explicit_key_line, explicit_value_line, flow_collapse_hint_from_standalone_opener,
@@ -43,6 +43,15 @@ pub(super) fn config_for_directive_state(config: &Config, state: &DirectiveState
 }
 
 impl<'src, 'cfg> YamlParser<'src, 'cfg> {
+    fn line_value(&self, text: &str, value_start: usize, line_start: usize) -> LineValue {
+        split_line_value_comment(
+            text,
+            value_start,
+            line_start,
+            self.engine.next_template_delimiters(),
+        )
+    }
+
     pub(super) fn parse_block(
         &mut self,
         indent: usize,
@@ -193,7 +202,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 state,
             ))
         } else {
-            let line_value = split_line_value_comment(text, content_start, line.text.start());
+            let line_value = self.line_value(text, content_start, line.text.start());
             self.reject_populated_same_line_yaml_directive(line_value)?;
             self.line += 1;
             self.push_scalar_line_with_comment(
@@ -430,7 +439,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             value_line.text.start() + colon + 1,
         );
         let value_start = skip_ascii_whitespace(value_text, colon + 1);
-        let line_value = split_line_value_comment(value_text, value_start, value_line.text.start());
+        let line_value = self.line_value(value_text, value_start, value_line.text.start());
         self.reject_populated_same_line_yaml_directive(line_value)?;
 
         let mut pair_trailing_comment = None;
@@ -598,7 +607,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
     ) -> Result<(Span, Option<YamlNodeId>)> {
         let line = self.source.lines[self.line];
         let text = self.source.line_text(self.line);
-        let key_value = split_line_value_comment(text, key_start, line.text.start());
+        let key_value = self.line_value(text, key_start, line.text.start());
         self.reject_same_line_yaml_directive(key_value.trailing_comment)?;
         let key = trim_span_ascii(self.source, key_value.value);
 
@@ -682,7 +691,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 .bytes()
                 .take_while(|byte| byte.is_ascii_whitespace())
                 .count();
-        let line_value = split_line_value_comment(text, value_start, line.text.start());
+        let line_value = self.line_value(text, value_start, line.text.start());
         self.reject_populated_same_line_yaml_directive(line_value)?;
 
         let mut pair_trailing_comment = None;
@@ -1177,7 +1186,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 .bytes()
                 .take_while(|byte| byte.is_ascii_whitespace())
                 .count();
-        let line_value = split_line_value_comment(text, value_start, line.text.start());
+        let line_value = self.line_value(text, value_start, line.text.start());
         self.reject_populated_same_line_yaml_directive(line_value)?;
 
         let mut item_trailing_comment = None;
@@ -1469,7 +1478,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             return Ok(id);
         }
 
-        let line_value = split_line_value_comment(text, value_start, line.text.start());
+        let line_value = self.line_value(text, value_start, line.text.start());
         self.line += 1;
         let id = self.push_scalar_line_with_comment(
             line.full.into(),
@@ -1585,7 +1594,11 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         if state_value.markdown_target
             || state_value.embedded_formatter.is_some()
             || state_value.table_compact.is_some()
-            || yaml_scan_has_active_fmt_directive(self.source, &scan)
+            || yaml_scan_has_active_fmt_directive(
+                self.source,
+                &scan,
+                &state_value.template_delimiters,
+            )
         {
             return Err(yaml_error_at(
                 self.source,
@@ -1887,7 +1900,15 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 state,
             )));
         }
-        if trailing_comment.is_none()
+        // A YAML comment cannot be followed by a plain continuation. If a
+        // quoted argument straddles the hash, keep its indented lines together
+        // so a later file-scoped template policy can preserve the whole value.
+        let possible_template = trailing_comment.is_some_and(|comment| {
+            ['\'', '"']
+                .into_iter()
+                .any(|quote| source.contains(quote) && self.source.slice(comment).contains(quote))
+        });
+        if (trailing_comment.is_none() || possible_template)
             && scalar_style(source) == YamlScalarStyle::Plain
             && !source.is_empty()
             && let Some(extension) = self.take_plain_scalar_continuation(continuation)

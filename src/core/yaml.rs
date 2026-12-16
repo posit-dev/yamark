@@ -163,13 +163,13 @@ fn parse_yaml_impl(
     {
         scan = scan_yaml_lines(source, range);
         scan.source_scans += 1;
-        if !yaml_scan_has_active_fmt_directive(source, &scan) {
+        if !yaml_scan_has_active_fmt_directive(source, &scan, &config.template_delimiters) {
             return Ok(preserved_yaml_document(range, options, &scan));
         }
     }
     if mode.preserve_unsupported_for_formatting
         && yaml_scan_has_unsupported_preserve_syntax(source, &scan)
-        && !yaml_scan_has_active_fmt_directive(source, &scan)
+        && !yaml_scan_has_active_fmt_directive(source, &scan, &config.template_delimiters)
     {
         return Ok(preserved_yaml_document(range, options, &scan));
     }

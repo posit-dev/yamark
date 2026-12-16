@@ -167,6 +167,11 @@ directly before one. When blank lines or range boundaries isolate it from
 content on both sides, it applies from there onward. The directive requires an
 explicit scope in every other placement.
 
+In YAML, declare custom delimiters before any template that contains
+`# fmt:` in a plain scalar, or configure the pair in `yamark.toml`. Yamark
+checks for directives as it reads each line. A later `scope=file` declaration
+can preserve earlier values, but it cannot undo a directive error.
+
 Delimiter arguments must be non-empty double-quoted tokens; single quotes are
 not accepted. Inside a token, `\"`, `\\`, `\n`, `\r`, and `\t` represent a
 double quote, backslash, newline, carriage return, and tab.
