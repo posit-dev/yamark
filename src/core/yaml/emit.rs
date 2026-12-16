@@ -22,7 +22,7 @@ use crate::core::document::{Document, FormatOptions};
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
 use crate::core::yaml_model::{
     YamlAstKind, YamlAstNode, YamlDocumentAst, YamlEmitPlan, YamlMapping, YamlMappingPair,
-    YamlNodeId, YamlRenderedKind, YamlSequenceItem, YamlTrivia,
+    YamlNodeId, YamlRenderedKind, YamlSequenceItem, YamlTrivia, YamlTriviaKind,
 };
 use crate::diagnostic::Result;
 use crate::plugins::PluginRegistry;
@@ -77,10 +77,17 @@ pub(crate) fn emit_planned_yaml_document_with_stats(
         plugins,
         compact_prefix: None,
     };
-    // Directives can split one sequence into several parser roots. Only
-    // document markers (including the ones we insert) separate their layouts.
-    for roots in ast.roots.chunk_by(|left, right| {
-        !insert_document_markers && left.end_marker.is_none() && right.start_marker.is_none()
+    // A directive can split a sequence across roots, and an empty value can
+    // join documents in one root. Only a marker between roots separates their
+    // layouts. Repeated end markers may be attributed to earlier roots.
+    for roots in ast.roots.chunk_by(|_, right| {
+        !insert_document_markers
+            && !right.node.is_some_and(|id| {
+                ast.node(id).leading_trivia.iter().any(|trivia| {
+                    trivia.kind == YamlTriviaKind::DocumentMarker
+                        && indentation(source.slice(trivia.span)) == 0
+                })
+            })
     }) {
         if insert_document_markers {
             out.push_str("---");
@@ -98,7 +105,10 @@ pub(crate) fn emit_planned_yaml_document_with_stats(
             for node in roots.iter().filter_map(|root| root.node) {
                 let root = ast.node(node);
                 emit_trivia(&mut out, source, &root.leading_trivia);
-                out.push_str(source.slice(root.span));
+                // Empty document spans are already part of the surrounding trivia.
+                if !matches!(root.kind, YamlAstKind::Empty) {
+                    out.push_str(source.slice(root.span));
+                }
                 stats.emitted_nodes += 1;
             }
         } else {

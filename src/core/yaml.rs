@@ -390,7 +390,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
 
     fn parse(mut self) -> Result<Document> {
         while self.line < self.end || !self.held_trivia.is_empty() {
-            let leading = self.take_document_trivia()?;
+            let leading = self.take_leading_trivia()?;
             if self.doc.skip_file {
                 self.finish_ast();
                 self.doc.yaml = Some(self.ast);
@@ -405,7 +405,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 end_marker: None,
             });
         }
-        self.ast.trailing_trivia = self.take_document_trivia()?;
+        self.ast.trailing_trivia = self.take_leading_trivia()?;
         if self.doc.skip_file {
             self.finish_ast();
             self.doc.yaml = Some(self.ast);
@@ -542,7 +542,10 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                         start_marker: Some(start_marker),
                         end_marker: Some(marker),
                     });
-                } else if let Some(root) = roots.last_mut().filter(|root| root.end_marker.is_none())
+                } else if let Some(root) = roots
+                    .iter_mut()
+                    .rev()
+                    .find(|root| root.end_marker.is_none())
                 {
                     root.end_marker = Some(marker);
                 } else {

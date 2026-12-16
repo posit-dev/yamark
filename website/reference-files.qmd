@@ -182,7 +182,10 @@ languages Yamark preserves safely: `bash`, `sh`, `shell`, `zsh`, `ojs`, `text`,
 
 If a planned flow collection expansion cannot be written at its final
 indentation, Yamark leaves that YAML document unchanged. It still reports
-errors from embedded formatters and formats other documents in the stream.
+errors from embedded formatters and formats other documents it can separate
+in the stream. If Yamark parses adjacent documents as one unit, it preserves
+both. This can happen when an empty value such as `empty:` precedes `---`
+and the next document starts with a list.
 
 Ordinary scalars remain plain or quoted when conversion to block style would absorb a following indented comment into the value, including across blank lines. Explicit Markdown targets still format; their block content uses deeper indentation when needed to keep the following comment outside the value.
 

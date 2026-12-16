@@ -16,21 +16,8 @@ use crate::core::yaml_model::{YamlAstKind, YamlDocumentAst, YamlTrivia, YamlTriv
 use crate::diagnostic::Result;
 use crate::plugins::PluginRegistry;
 
-enum TriviaScope {
-    Document,
-    Entry,
-}
-
 impl<'src, 'cfg> YamlParser<'src, 'cfg> {
-    pub(super) fn take_document_trivia(&mut self) -> Result<Vec<YamlTrivia>> {
-        self.take_trivia(TriviaScope::Document)
-    }
-
     pub(super) fn take_leading_trivia(&mut self) -> Result<Vec<YamlTrivia>> {
-        self.take_trivia(TriviaScope::Entry)
-    }
-
-    fn take_trivia(&mut self, scope: TriviaScope) -> Result<Vec<YamlTrivia>> {
         let mut trivia = std::mem::take(&mut self.held_trivia);
         if self.doc.skip_file {
             return Ok(trivia);
@@ -44,11 +31,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             let kind = if text.trim_ascii().is_empty() {
                 Some(YamlTriviaKind::Blank)
             } else if let Some(marker) = document_marker_line_info(text) {
-                // Only the root parser can consume a document boundary and
-                // apply directives from the following document.
-                if matches!(scope, TriviaScope::Entry) && marker.boundary.is_some() {
-                    break;
-                }
                 if let Some(content_start) = marker.inline_content_start {
                     let marker_span =
                         Span::new(line.full.start(), line.text.start() + content_start);

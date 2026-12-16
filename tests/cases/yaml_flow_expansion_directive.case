@@ -12,6 +12,8 @@ items:
 ...
 ...
 ---
+# empty
+---
 items:
  - [a,b]
  -
@@ -30,6 +32,8 @@ items:
  - [x,z]
 ...
 ...
+---
+# empty
 ---
 items:
  - [a,b]
