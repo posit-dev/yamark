@@ -40,6 +40,16 @@ tags: [a,b]
 ```
 
 #    Next
+
+> ```{yaml,echo=FALSE,warning=FALSE}
+> --- |
+>   one
+>   two
+> ```
+>
+> ```{yaml,echo=FALSE}
+> tags: [a,b]
+> ```
 -- stdout
 ```{yaml}
 #| echo: false
@@ -82,6 +92,16 @@ tags: [a,b]
 ```
 
 # Next
+
+> ```{yaml,echo=FALSE,warning=FALSE}
+> --- |
+>   one
+>   two
+> ```
+>
+> ```{yaml,echo=FALSE}
+> tags: [a, b]
+> ```
 -- stderr
 -- status
 0
