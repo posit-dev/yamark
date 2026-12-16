@@ -21,6 +21,12 @@ tags: [a,b]
 x: 1
 ```
 
+```{yaml,echo=FALSE,warning=FALSE}
+# an example
+# fmt: skip file
+tags: [a,b]
+```
+
 ```{python,echo=FALSE,warning=FALSE}
 x=  1
 ```
@@ -71,6 +77,12 @@ tags: [a, b]
 %YAML 1.2
 ---
 x: 1
+```
+
+```{yaml,echo=FALSE,warning=FALSE}
+# an example
+# fmt: skip file
+tags: [a,b]
 ```
 
 ```{python,echo=FALSE,warning=FALSE}

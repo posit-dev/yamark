@@ -833,13 +833,13 @@ fn parse_markdown_blocks(
                             &nested_config,
                             mode,
                         )?;
-                        // Unparsed YAML is verified byte for byte. A directive
-                        // can infer its scope from being the first line.
+                        // Adding options would change a skipped body or move
+                        // a first-line directive that infers its scope.
                         if normalized_opening
                             .as_deref()
                             .and_then(fences::promoted_quarto_opening)
                             .is_some()
-                            && (yaml.yaml.is_none()
+                            && (yaml.skip_file
                                 || !matches!(
                                     parse_yaml_hash_directive(source.line_text(i + 1)),
                                     Ok(None)
