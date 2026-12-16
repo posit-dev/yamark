@@ -1,6 +1,13 @@
 # Deterministic controls for recognized executable code fences.
+# Like Ruff and Air, drop leading blank lines from the code passed in.
 [embedded.python]
-formatter = { command = ["python", "-c", 'import sys; sys.stdout.buffer.write(sys.stdin.buffer.read().replace(b"x=1", b"x = 1"))', "{path}"], path_suffix = ".py" }
+formatter = { command = ["python", "-c", 'import sys; sys.stdout.buffer.write(sys.stdin.buffer.read().lstrip(b"\r\n").replace(b"x=1", b"x = 1"))', "{path}"], path_suffix = ".py" }
 
 [embedded.r]
-formatter = { command = ["python", "-c", 'import sys; sys.stdout.buffer.write(sys.stdin.buffer.read().replace(b"x=1", b"x = 1"))', "{path}"], path_suffix = ".R" }
+formatter = { command = ["python", "-c", 'import sys; sys.stdout.buffer.write(sys.stdin.buffer.read().lstrip(b"\r\n").replace(b"x=1", b"x = 1"))', "{path}"], path_suffix = ".R" }
+
+[embedded.js]
+formatter = { command = ["python", "-c", 'import sys; sys.stdout.buffer.write(sys.stdin.buffer.read().lstrip(b"\r\n").replace(b"x=1", b"x = 1;"))', "{path}"], path_suffix = ".js" }
+
+[embedded.mdformat]
+formatter = { command = ["python", "-c", 'import sys; sys.stdout.buffer.write(sys.stdin.buffer.read().lstrip(b"\r\n"))', "{path}"], path_suffix = ".md" }

@@ -11,7 +11,7 @@ One. Two.
 x=1
 ```
 
-```{md,echo=FALSE}
+```{md, echo=FALSE}
 #| tags: [a,b]
 <!-- fmt: skip file -->
 One. Two.

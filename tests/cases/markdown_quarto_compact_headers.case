@@ -1,0 +1,77 @@
+-- args
+format --stdin-file-path post.qmd --wrap sentence:24 --skip-embedded-formatters --verify
+-- stdin
+``` {.python .python}
+# | eval: false
+x=1
+```
+
+```{python,echo=FALSE,warning=FALSE}
+  
+#| tags: [hide-cell]
+x=  1
+```
+
+```{unknown, echo=FALSE, warning=FALSE}
+unchanged
+```
+
+```{ojs,echo=TRUE,warning=FALSE}
+//| eval: false
+x=1
+```
+
+```{julia, echo=TRUE,fmt=skip}
+x=1
+```
+
+```{title="Example: .python,echo=FALSE" .yaml}
+tags: [a,b]
+```
+
+<!-- fmt: skip -->
+```{yaml, echo=FALSE}
+# fmt: off
+tags: [a,b]
+```
+
+#    Next
+-- stdout
+``` {.python .python}
+# | eval: false
+x=1
+```
+
+```{python,echo=FALSE,warning=FALSE}
+  
+#| tags: [hide-cell]
+x=  1
+```
+
+```{unknown, echo=FALSE, warning=FALSE}
+unchanged
+```
+
+```{ojs,echo=TRUE,warning=FALSE}
+//| eval: false
+x=1
+```
+
+```{julia, echo=TRUE,fmt=skip}
+x=1
+```
+
+```{title="Example: .python,echo=FALSE" .yaml}
+tags: [a, b]
+```
+
+<!-- fmt: skip -->
+```{yaml, echo=FALSE}
+# fmt: off
+tags: [a,b]
+```
+
+# Next
+-- stderr
+-- status
+0

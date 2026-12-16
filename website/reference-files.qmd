@@ -114,6 +114,29 @@ must start with a YAML key such as `#| fig-cap:`. Keys promoted from a long
 fence opening count as the first options. If Yamark cannot identify the
 chunk language from the opening it emits, it leaves the options alone.
 
+In R and Python fences, Yamark keeps the original blank lines before a
+leading code comment such as `#| eval: false` or `# | eval: false`.
+Quarto can drop one initial empty line before reading Jupyter cell
+options. When adding option lines above the comment could change
+how Quarto reads it, Yamark keeps the options in the opening.
+
+When the first option immediately follows the comma, as in
+`{r,echo=FALSE}`, Yamark formats only compact R and Python chunks
+(including `ipython3`). Both use `#|` for options. Other languages can
+use different markers, such as `//|` in JavaScript. Yamark leaves those
+compact chunks unchanged.
+
+Yamark also preserves compact R and Python chunks in these cases.
+
+- The chunk is in a list, block quote or footnote, where the configured
+  code formatter is unavailable.
+- The chunk is in a YAML value marked as Markdown, even when an inline
+  value becomes a block scalar.
+- The opening or leading option lines contain `engine` or a backslash,
+  which can escape part of an option name. A different engine can
+  change the language, as in `{r,engine="python"}`.
+- A leading option line contains `#| fmt: skip`.
+
 Yamark formats a single block mapping with simple keys (ASCII letters,
 digits, `-`, `_`, and `.`). Each key and its value must share one line.
 Values may be scalars or flat lists of scalars. For example,
@@ -152,6 +175,13 @@ leading `#|` lines. If a heading underline or list marker shares that paragraph
 with the options, Yamark preserves the body of the paragraph.
 
 Yamark removes trailing ASCII spaces and tabs from YAML fences before formatting the body. The [template opener rule](reference-config.qmd#template) applies only to standalone YAML files. A line starting with a template opener inside a fence still allows Yamark to format surrounding YAML. Standalone YAML preserves trailing spaces that belong to scalar values. Markdown `fmt: skip` and `fmt: off` controls retain the original fenced bytes.
+
+Yamark leaves compact YAML and Markdown chunks unchanged, including
+both fences, any `#|` lines and trailing spaces. This applies to
+`{yaml,echo=FALSE}`, `{md,echo=FALSE}` and the `yml` and `markdown`
+aliases. An attached YAML label such as `{yaml,example}` also leaves
+the chunk unchanged. Use a space after the comma, as in
+`{yaml, echo=FALSE}` or `{md, echo=FALSE}`, to format the body.
 
 For Quarto header promotion, a supported fence is a YAML or Markdown fence, a
 language with a built-in or configured formatter, or one of the opaque

@@ -88,10 +88,7 @@ plot(x)
 x
 ```
 
-```{r}
-#| echo: false
-#| warning: false
-#| eval: false
+```{r,echo=FALSE,warning=FALSE,eval=FALSE}
 #| fig-cap: >-
 #|   Average daily temperatures
 #|   in June

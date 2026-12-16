@@ -1,0 +1,15 @@
+-- args
+format --stdin-file-path post.qmd --wrap none --verify --config tests/fixtures/fence_info_formatters.toml
+-- stdin
+``` {.python .python}
+# | eval: false
+x=1
+```
+-- stdout
+```{.python}
+# | eval: false
+x = 1
+```
+-- stderr
+-- status
+0
