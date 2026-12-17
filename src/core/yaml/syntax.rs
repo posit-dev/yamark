@@ -153,11 +153,7 @@ fn single_line_flow_value_needs_no_preserve_check(text: &str) -> bool {
     let Some(collection_start) = first_flow_opener(text) else {
         return false;
     };
-    // An apostrophe in a key can hide its mapping separator. Check the
-    // prefix before taking the shortcut for a complete flow collection.
-    let prefix = &text[..collection_start];
-    !(prefix.contains("&:") || prefix.contains("*:"))
-        && !unsupported_plain_mapping_key_line(prefix, indentation(prefix))
+    !(text[..collection_start].contains("&:") || text[..collection_start].contains("*:"))
         && flow_collection_closes_at_line_end(text, collection_start)
 }
 

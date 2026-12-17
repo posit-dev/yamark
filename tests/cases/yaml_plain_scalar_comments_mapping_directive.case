@@ -1,0 +1,10 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+# fmt: on
+Today's picks: ["item #1"]
+-- stdout
+-- stderr
+input.yaml:1:1: error: fmt: on without active fmt: off
+-- status
+1

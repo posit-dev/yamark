@@ -2,8 +2,16 @@
 format --stdin-file-path input.yaml --verify
 -- stdin
 Today's picks: ["item #1"]
+---
+- Today's picks: ["item #1"]
+---
+values: [a,b]
 -- stdout
 Today's picks: ["item #1"]
+---
+- Today's picks: ["item #1"]
+---
+values: [a, b]
 -- stderr
 -- status
 0

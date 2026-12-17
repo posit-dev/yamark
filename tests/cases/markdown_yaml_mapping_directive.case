@@ -1,0 +1,13 @@
+-- args
+format --stdin-file-path input.md --verify
+-- stdin
+---
+Today's picks: ["item #1"]
+---
+
+<!-- fmt: wrap=bad -->
+-- stdout
+-- stderr
+input.md:5:6: error: fmt: wrap must be none, paragraph, sentence, a positive integer, or sentence:<positive integer>
+-- status
+1

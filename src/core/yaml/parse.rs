@@ -1950,6 +1950,20 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             Vec::new(),
             state,
         ));
+        // An apostrophe can hide the mapping separator before a flow value,
+        // as in `Today's picks: ["item #1"]`. Keep just that entry intact.
+        // A colon already parsed before the value rules out a missed key.
+        if scalar_style(source) == YamlScalarStyle::Plain
+            && let Some((prefix, _)) = source.split_once(['[', '{'])
+            && (prefix.contains(": ") || prefix.contains(":\t"))
+            && !self
+                .source
+                .slice(Span::new(span.start, value.start))
+                .trim_ascii_end()
+                .ends_with(':')
+        {
+            self.ast.node_mut(id).require_parent_entry_preservation();
+        }
         if let Some(original) = original {
             let diagnostic = self
                 .reject_same_line_yaml_directive(trailing_comment)
