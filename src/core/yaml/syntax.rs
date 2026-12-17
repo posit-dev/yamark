@@ -659,19 +659,8 @@ pub(super) fn mapping_colon_at(text: &str, indent: usize) -> Option<usize> {
 }
 
 pub(super) fn mapping_colon_from(text: &str, key_start_column: usize) -> Option<usize> {
-    if key_start_column >= text.len() {
-        return None;
-    }
-    let relative = simple_mapping_colon(&text[key_start_column..])?;
-    let colon = key_start_column + relative;
-    if text
-        .as_bytes()
-        .get(colon + 1)
-        .is_some_and(|byte| !byte.is_ascii_whitespace())
-    {
-        return None;
-    }
-    Some(colon)
+    let relative = simple_mapping_colon(text.get(key_start_column..)?)?;
+    Some(key_start_column + relative)
 }
 
 pub(super) fn explicit_key_line(text: &str, indent: usize) -> Option<usize> {

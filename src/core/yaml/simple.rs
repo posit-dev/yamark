@@ -93,6 +93,7 @@ pub fn format_flow_table(source: &str) -> String {
 
 pub(super) fn simple_mapping_colon(text: &str) -> Option<usize> {
     let key_start = node_properties_content_start(text, 0);
+    let bytes = text.as_bytes();
     let mut in_single = false;
     let mut in_double = false;
     let mut escaped = false;
@@ -121,16 +122,19 @@ pub(super) fn simple_mapping_colon(text: &str) -> Option<usize> {
             }
             continue;
         }
-        let separated = index == 0 || matches!(text.as_bytes()[index - 1], b' ' | b'\t');
+        let separated = index == 0 || matches!(bytes[index - 1], b' ' | b'\t');
         match ch {
             // Once a plain key starts, both apostrophes in `O'Brien '90`
             // belong to the key, even after a space.
             '\'' if index == key_start || flow_depth > 0 => in_single = true,
             '"' if index == key_start || flow_depth > 0 => in_double = true,
-            '[' | '{' => flow_depth += 1,
+            '[' | '{' if index == key_start || flow_depth > 0 => flow_depth += 1,
             ']' | '}' => flow_depth = flow_depth.saturating_sub(1),
             '#' if flow_depth == 0 && separated => return None,
-            ':' if flow_depth == 0 => return Some(index),
+            // A colon within a plain key (e.g. 12:30) is text too.
+            ':' if flow_depth == 0 && bytes.get(index + 1).is_none_or(u8::is_ascii_whitespace) => {
+                return Some(index);
+            }
             _ => {}
         }
     }

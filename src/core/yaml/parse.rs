@@ -913,43 +913,40 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             return;
         };
         let node = self.ast.node(value);
-        let YamlAstKind::Scalar(scalar) = &node.kind else {
-            // Moving a flow value onto the marker line would erase its comment.
-            if parent_comment.is_some()
-                && matches!(
-                    node.kind,
-                    YamlAstKind::FlowSequence(_)
-                        | YamlAstKind::FlowMapping(_)
-                        | YamlAstKind::Alias(_)
-                )
-            {
-                self.ast.node_mut(value).require_parent_entry_preservation();
+        let (content, tag, anchor) = match &node.kind {
+            YamlAstKind::Scalar(scalar) => {
+                let state = self.doc.state(node.state);
+                // These targets are set by scope=next. A late file-scoped
+                // refresh cannot change their parent-header requirements.
+                if state.markdown_target
+                    || state.embedded_formatter.is_some()
+                    || scalar
+                        .tag
+                        .is_some_and(|tag| yaml_tag_is_markdown(self.source.slice(tag)))
+                {
+                    return;
+                }
+                (scalar.value, scalar.tag, scalar.anchor)
             }
-            return;
+            YamlAstKind::FlowSequence(sequence) => (sequence.value, sequence.tag, sequence.anchor),
+            YamlAstKind::FlowMapping(mapping) => (mapping.value, mapping.tag, mapping.anchor),
+            YamlAstKind::Alias(alias) => (alias.value, None, None),
+            YamlAstKind::Mapping(_)
+            | YamlAstKind::Sequence(_)
+            | YamlAstKind::Empty
+            | YamlAstKind::Opaque(_) => return,
         };
-        let state = self.doc.state(node.state);
-        // The structural flag reads `markdown_target` and `embedded_formatter`
-        // once, at parse time. A late refresh cannot clear it, which is sound
-        // only because `file_scope_delta` never sets either field: both come
-        // from `scope=next` directives. Revisit this if a file-scoped target or
-        // embedded-formatter directive is added.
-        if scalar.value.start() < parent_line.end
-            || state.markdown_target
-            || state.embedded_formatter.is_some()
-            || scalar
-                .tag
-                .is_some_and(|tag| yaml_tag_is_markdown(self.source.slice(tag)))
-        {
+        if content.start() < parent_line.end {
             return;
         }
-        let parent_properties = [scalar.tag, scalar.anchor]
+        let parent_properties = [tag, anchor]
             .into_iter()
             .flatten()
             .any(|property| property.start() < parent_line.end);
         if parent_comment.is_none() && node.leading_trivia.is_empty() && !parent_properties {
             return;
         }
-        // The scalar span starts below its parent entry. Keep the complete entry
+        // The value starts below its parent entry. Keep the complete entry
         // when moving the value inline would lose its header or leading trivia.
         // Do this before container planning so compact layouts and indentation
         // propagation observe the same source-preservation boundary.

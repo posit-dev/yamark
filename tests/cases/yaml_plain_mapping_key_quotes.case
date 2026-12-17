@@ -15,7 +15,12 @@ entries:
     'quoted: key': [p,q]
   - !!str "Name:  Smith"
   - &foo "a: b": [a,b]
+  - Time "12:30": [a,b] # schedule
+  - Type "[": [a,b]
 flow: {"a", "b: c"}
+O'Brien: &list
+  # comment
+  [x,y]
 -- stdout
 outer:
   scope:
@@ -32,7 +37,12 @@ entries:
     'quoted: key': [p, q]
   - !!str 'Name:  Smith'
   - &foo "a: b": [a, b]
+  - Time "12:30": [a, b] # schedule
+  - Type "[": [a, b]
 flow: {"a", "b: c"}
+O'Brien: &list
+  # comment
+  [x,y]
 -- stderr
 -- status
 0
