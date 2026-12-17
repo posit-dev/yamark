@@ -1867,7 +1867,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 Vec::new(),
             );
         }
-        let state = self
+        let mut state = self
             .engine
             .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlScalar);
         self.validate_inline_scalar_directive_target(state, value)?;
@@ -1887,8 +1887,24 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 state,
             )));
         }
-        if trailing_comment.is_none()
-            && scalar_style(source) == YamlScalarStyle::Plain
+        let style = scalar_style(source);
+        // A quote or bracket inside plain text can hide a comment from the
+        // line scanner. Preserve the entry without hiding the scalar from
+        // front matter readers.
+        if style == YamlScalarStyle::Plain && (source.contains(" #") || source.contains("\t#")) {
+            if self.doc.state(state).markdown_target {
+                return Err(yaml_error_at(
+                    self.source,
+                    value.start,
+                    "fmt: markdown cannot target a plain scalar with an ambiguous trailing comment",
+                ));
+            }
+            state = self.doc.states.intern(DirectiveState {
+                preserve: true,
+                ..self.doc.state(state).clone()
+            });
+        } else if trailing_comment.is_none()
+            && style == YamlScalarStyle::Plain
             && !source.is_empty()
             && let Some(extension) = self.take_plain_scalar_continuation(continuation)
         {
@@ -1901,7 +1917,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let source = self.source.slice(metadata.content).trim_ascii();
         Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
             YamlAstKind::Scalar(YamlScalar {
-                style: scalar_style(source),
+                style,
                 semantic: scalar_semantic_with_tag(
                     source,
                     metadata.tag.map(|tag| self.source.slice(tag)),

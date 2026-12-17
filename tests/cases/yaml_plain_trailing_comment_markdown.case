@@ -1,0 +1,10 @@
+-- args
+format --stdin-file-path input.yaml --canonical --verify
+-- stdin
+# fmt: markdown
+body: It's __sunny__. # note
+-- stdout
+-- stderr
+input.yaml:2:7: error: fmt: markdown cannot target a plain scalar with an ambiguous trailing comment
+-- status
+1

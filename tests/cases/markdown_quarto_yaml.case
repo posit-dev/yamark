@@ -2,7 +2,7 @@
 format --stdin-file-path post.qmd --verify --skip-embedded-formatters --line-width 32 --prose-width 27 --wrap sentence
 -- stdin
 ---
-title: Figure
+title: It's sunny # note
 engine: knitr
 ---
 
@@ -38,7 +38,7 @@ One sentence. Another sentence.
 ```
 -- stdout
 ---
-title: Figure
+title: It's sunny # note
 engine: knitr
 ---
 

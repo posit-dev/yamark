@@ -1,0 +1,21 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+summary: It's sunny # note
+title:   Draft [v2  # keep
+body: !md It's __sunny__. # note
+items:
+  - A "word # inside" # outside
+  -   "It's # sunny" # note
+next:   It's sunny#today
+-- stdout
+summary: It's sunny # note
+title:   Draft [v2  # keep
+body: !md It's __sunny__. # note
+items:
+  - A "word # inside" # outside
+  - "It's # sunny" # note
+next: It's sunny#today
+-- stderr
+-- status
+0
