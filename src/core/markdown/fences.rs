@@ -1,7 +1,6 @@
 //! Fenced code recognition, language selection, and header normalization.
 
-use crate::config::Config;
-use crate::core::directives::{DirectiveState, parse_yaml_hash_directive};
+use crate::core::directives::parse_yaml_hash_directive;
 use crate::core::document::{CodeFenceSafety, Document, FileKind, FormatOptions, MarkdownWrap};
 use crate::core::lines::text_lines;
 use crate::core::source::{SourceBuffer, Span};
@@ -417,7 +416,7 @@ pub(super) fn format_quarto_options(
     input: &str,
     chunk: &super::QuartoOptions,
     mut options: FormatOptions,
-    state: &DirectiveState,
+    templates: crate::core::wrap::MarkdownTemplates<'_>,
 ) -> Option<String> {
     let indent = &input[..input.len() - input.trim_start_matches(' ').len()];
     let prefix = format!("{indent}#| ");
@@ -451,17 +450,13 @@ pub(super) fn format_quarto_options(
         options.prose_width = usize::MAX;
         YamlValidation::Quarto
     };
-    let config = Config {
-        template_delimiters: state.template_delimiters.clone(),
-        ..Default::default()
-    };
     // A fence can contain comments that aren't valid YAML. Only use a rewrite
     // if the YAML formatter can verify it independently of the enclosing file.
     let formatted = crate::core::parser::format_source_report_with_policy(
         FileKind::Yaml,
         yaml,
         options,
-        &config,
+        &templates.fragment_config(),
         &crate::plugins::PluginRegistry::default(),
         false,
         Some(validation),

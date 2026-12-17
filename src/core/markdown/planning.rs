@@ -20,9 +20,6 @@ use crate::diagnostic::Result;
 /// Only formatted nodes own a retained record; other nodes need one small index.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct MarkdownPlans {
-    // Host delimiters such as Python replacement fields also apply inside
-    // containers. They are independent of file-scoped template directives.
-    pub(super) standalone_template_delimiters: Vec<TemplateDelimiter>,
     by_node: Vec<Option<std::num::NonZeroUsize>>,
     pub(crate) quarto_options: std::collections::BTreeMap<usize, QuartoOptions>,
     // Both vectors share each slot through finalization; emission reads only plans.
@@ -221,7 +218,7 @@ pub(super) fn push_structural_markdown_format_node(
             doc.state(state),
             options,
             format_kind,
-            &doc.markdown.standalone_template_delimiters,
+            &doc.markdown_standalone_template_delimiters,
         ))
     } else {
         None
@@ -284,7 +281,7 @@ pub(super) fn push_markdown_list_node(
                 effective,
                 MarkdownTemplates {
                     inline: &doc.state(state).template_delimiters,
-                    standalone: &doc.markdown.standalone_template_delimiters,
+                    standalone: &doc.markdown_standalone_template_delimiters,
                 },
             );
         }
@@ -383,9 +380,12 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
     if doc.skip_file {
         return;
     }
-    let standalone = std::mem::take(&mut doc.markdown.standalone_template_delimiters);
     for (index, node) in doc.nodes.iter().enumerate() {
         let state = doc.states.get(node.state);
+        let templates = MarkdownTemplates {
+            inline: &state.template_delimiters,
+            standalone: &doc.markdown_standalone_template_delimiters,
+        };
         if state.preserve || matches!(node.emit, EmitPlan::Preserve) {
             if let Some((_, planning)) = doc.markdown.get_pair_mut(index) {
                 planning.draft = None;
@@ -413,8 +413,9 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                 opening.and_then(super::fences::promoted_quarto_opening)
             {
                 let combined = format!("{promoted}{authored}");
-                let body = super::fences::format_quarto_options(&combined, chunk, options, state)
-                    .unwrap_or(combined);
+                let body =
+                    super::fences::format_quarto_options(&combined, chunk, options, templates)
+                        .unwrap_or(combined);
                 chunk.promoted = Some(format!("{header}{body}"));
             }
             if chunk.layout == QuartoLayout::Authored
@@ -422,7 +423,7 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                     || matches!(node.emit, EmitPlan::ExternalPlugin { .. }))
             {
                 chunk.rendered =
-                    super::fences::format_quarto_options(authored, chunk, options, state);
+                    super::fences::format_quarto_options(authored, chunk, options, templates);
             }
         }
         if let Some(kind) = markdown_block_kind(&node.emit) {
@@ -462,15 +463,7 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                         || was_preserved
                         || template_changed)
                 {
-                    planning.resolve_plan(
-                        retained,
-                        source.slice(node.span),
-                        effective,
-                        MarkdownTemplates {
-                            inline: &state.template_delimiters,
-                            standalone: &standalone,
-                        },
-                    );
+                    planning.resolve_plan(retained, source.slice(node.span), effective, templates);
                 }
                 planning.state = node.state;
             } else {
@@ -480,7 +473,7 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                 // so their diagnostic and skip precedence remain unchanged.
                 doc.markdown.insert(
                     index,
-                    plan_markdown_block(source, node, state, options, kind, &standalone),
+                    plan_markdown_block(source, node, state, options, kind, templates.standalone),
                 );
             }
             if matches!(
@@ -684,6 +677,10 @@ pub(crate) fn finalize_document(
                     source,
                     node,
                     state.markdown_options(state.yaml_options(options)),
+                    MarkdownTemplates {
+                        inline: &state.template_delimiters,
+                        standalone: &document.markdown_standalone_template_delimiters,
+                    },
                 );
             }
         }

@@ -60,18 +60,21 @@ pub(crate) fn resolve_inline_markdown_plan(
     source: &SourceBuffer,
     node: &mut YamlAstNode,
     options: FormatOptions,
+    templates: crate::core::wrap::MarkdownTemplates<'_>,
 ) {
     let YamlAstKind::Scalar(scalar) = &node.kind else {
         unreachable!("inline Markdown scalar plan")
     };
     if let Some(plan) = &mut node.inline_markdown {
         if let Some(fragment) = &mut plan.fragment {
-            fragment.resolve_options(options);
+            fragment.resolve_options(options, templates);
         }
     } else {
         let metadata = scalar_metadata(source, scalar.value);
-        let fragment = inline_markdown_scalar_content(source, scalar, metadata.content)
-            .map(|content| crate::core::wrap::Fragment::plan(content.into_owned(), options));
+        let fragment =
+            inline_markdown_scalar_content(source, scalar, metadata.content).map(|content| {
+                crate::core::wrap::Fragment::plan(content.into_owned(), options, templates)
+            });
         node.inline_markdown = Some(Box::new(InlineMarkdownPlan { fragment }));
     }
 }

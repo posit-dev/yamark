@@ -217,11 +217,15 @@ impl FragmentBody {
 }
 
 impl Fragment {
-    pub(crate) fn plan(source: String, options: FormatOptions) -> Self {
+    pub(crate) fn plan(
+        source: String,
+        options: FormatOptions,
+        templates: MarkdownTemplates<'_>,
+    ) -> Self {
         Self::from_buffer(
             std::sync::Arc::new(SourceBuffer::new(source)),
             options,
-            MarkdownTemplates::from(&crate::config::Config::default()),
+            templates,
         )
     }
 
@@ -230,11 +234,7 @@ impl Fragment {
         options: FormatOptions,
         templates: MarkdownTemplates<'_>,
     ) -> Self {
-        let config = crate::config::Config {
-            template_delimiters: templates.inline.to_vec(),
-            markdown_standalone_template_delimiters: templates.standalone.to_vec(),
-            ..crate::config::Config::default()
-        };
+        let config = templates.fragment_config();
         let range = Span::new(0, source.as_str().len());
         let body = crate::core::markdown::parse_markdown_fragment(&source, range, options, &config)
             .ok()
@@ -252,16 +252,16 @@ impl Fragment {
         }
     }
 
-    pub(crate) fn resolve_options(&mut self, options: FormatOptions) {
-        if self.options != options {
-            *self = Self::from_buffer(
-                self.source.clone(),
-                options,
-                MarkdownTemplates {
-                    inline: &self.template_delimiters,
-                    standalone: &self.standalone_template_delimiters,
-                },
-            );
+    pub(crate) fn resolve_options(
+        &mut self,
+        options: FormatOptions,
+        templates: MarkdownTemplates<'_>,
+    ) {
+        if self.options != options
+            || self.template_delimiters != templates.inline
+            || self.standalone_template_delimiters != templates.standalone
+        {
+            *self = Self::from_buffer(self.source.clone(), options, templates);
         }
     }
 

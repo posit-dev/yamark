@@ -1,0 +1,31 @@
+-- args
+format --stdin-file-path input.py
+-- stdin
+# fmt: markdown
+body = rf"""
+---
+body: !md "```yaml\nnote: !md See {label('item #1')}\n```"
+---
+
+```{lang}
+#| fig-cap: See {'item   #1'}
+```
+"""
+-- stdout
+# fmt: markdown
+body = rf"""
+---
+body: !md |
+  ```yaml
+  note: !md |
+    See {label('item #1')}
+  ```
+---
+
+```{lang}
+#| fig-cap: See {'item   #1'}
+```
+"""
+-- stderr
+-- status
+0

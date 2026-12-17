@@ -266,6 +266,10 @@ pub struct Document {
     pub nodes: Vec<Node>,
     pub nested: Vec<Document>,
     pub states: DirectiveStateTable,
+    // Host delimiters such as Python replacement fields apply recursively
+    // and are independent of file-scoped template directives.
+    pub(crate) markdown_standalone_template_delimiters:
+        Vec<crate::core::directives::TemplateDelimiter>,
     pub yaml: Option<YamlDocumentAst>,
     pub(crate) yaml_plain_comments: Vec<crate::core::yaml::PendingPlainComment>,
     // Set by YAML emit planning; stale true values are safe after replanning.
@@ -286,6 +290,7 @@ impl Document {
             nodes: Vec::new(),
             nested: Vec::new(),
             states: DirectiveStateTable::new(),
+            markdown_standalone_template_delimiters: Vec::new(),
             yaml: None,
             yaml_plain_comments: Vec::new(),
             yaml_may_need_markdown_finalization: false,
