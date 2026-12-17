@@ -162,6 +162,9 @@ enum MarkdownScope {
         options_end: Option<usize>,
         in_container: bool,
     },
+    CompactChunk {
+        options_end: Option<usize>,
+    },
 }
 
 fn parse_markdown_blocks(
@@ -199,6 +202,7 @@ fn parse_markdown_blocks(
             options_end,
             in_container,
         } => (options_end, in_container),
+        MarkdownScope::CompactChunk { options_end } => (options_end, false),
     };
 
     if i < end_line
@@ -442,7 +446,12 @@ fn parse_markdown_blocks(
             continue;
         }
 
-        if pandoc_table_at(source, i, end_line) {
+        // The compact chunk check already identified every fence as YAML.
+        // Its first line belongs to YAML, even if it resembles a table
+        // separator or definition marker after formatting.
+        let yaml_fence =
+            matches!(scope, MarkdownScope::CompactChunk { .. }) && code_fence_at(text).is_some();
+        if !yaml_fence && pandoc_table_at(source, i, end_line) {
             let start = i;
             i = pandoc_simple_table_end(source, i, end_line);
             let state = engine.state_for_node(&mut doc, true);
@@ -461,7 +470,7 @@ fn parse_markdown_blocks(
             continue;
         }
 
-        if definition_list_at(source, i, end_line) {
+        if !yaml_fence && definition_list_at(source, i, end_line) {
             let start = i;
             i = definition_list_end(source, i, end_line);
             let state = engine.state_for_node(&mut doc, true);
@@ -863,17 +872,25 @@ fn parse_markdown_blocks(
                         &nested_config,
                         mode,
                     )?)),
-                    Some("markdown" | "md") => Some(doc.push_nested(parse_markdown_blocks(
-                        source,
-                        content,
-                        nested_options,
-                        &nested_config,
-                        mode,
-                        MarkdownScope::Fragment {
-                            options_end: prefix_end.filter(|&end| end > i + 1),
-                            in_container,
-                        },
-                    )?)),
+                    Some("markdown" | "md") => {
+                        let options_end = prefix_end.filter(|&end| end > i + 1);
+                        let scope = if compact_markdown {
+                            MarkdownScope::CompactChunk { options_end }
+                        } else {
+                            MarkdownScope::Fragment {
+                                options_end,
+                                in_container,
+                            }
+                        };
+                        Some(doc.push_nested(parse_markdown_blocks(
+                            source,
+                            content,
+                            nested_options,
+                            &nested_config,
+                            mode,
+                            scope,
+                        )?))
+                    }
                     _ => None,
                 }
             };

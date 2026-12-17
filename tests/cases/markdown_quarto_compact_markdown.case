@@ -5,6 +5,7 @@ format --stdin-file-path post.qmd --wrap 24 --verify
 Some ***important*** information
 
 ```yaml
+---: "----"
 tags: [a,b]
 items:
   - "--"
@@ -110,6 +111,7 @@ Some ***important***
 information
 
 ```yaml
+---: ----
 tags: [a, b]
 items:
   - --
