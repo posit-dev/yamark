@@ -13,6 +13,9 @@ Today's note: !md It's fine # note
 entries:
   - O'Keefe: [x,y]
     'quoted: key': [p,q]
+  - !!str "Name:  Smith"
+  - &foo "a: b": [a,b]
+flow: {"a", "b: c"}
 -- stdout
 outer:
   scope:
@@ -27,6 +30,9 @@ Today's note: !md | # note
 entries:
   - O'Keefe: [x, y]
     'quoted: key': [p, q]
+  - !!str 'Name:  Smith'
+  - &foo "a: b": [a, b]
+flow: {"a", "b: c"}
 -- stderr
 -- status
 0

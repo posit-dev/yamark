@@ -1534,18 +1534,15 @@ pub(super) fn skip_ascii_whitespace(text: &str, mut cursor: usize) -> usize {
     cursor
 }
 
-fn node_properties_content_start(text: &str, mut cursor: usize) -> usize {
+pub(super) fn node_properties_content_start(text: &str, mut cursor: usize) -> usize {
     while cursor < text.len() {
         cursor = skip_ascii_whitespace(text, cursor);
-        let token_start = cursor;
+        if !matches!(text.as_bytes().get(cursor), Some(b'!' | b'&')) {
+            return cursor;
+        }
         while cursor < text.len() && !text.as_bytes()[cursor].is_ascii_whitespace() {
             cursor += 1;
         }
-        let token = &text[token_start..cursor];
-        if token.starts_with('!') || token.starts_with('&') {
-            continue;
-        }
-        return token_start;
     }
     cursor
 }

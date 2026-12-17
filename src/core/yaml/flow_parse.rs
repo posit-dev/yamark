@@ -507,6 +507,7 @@ impl<'src, 'ast, 'cfg> FlowParser<'src, 'ast, 'cfg> {
         // in [O'Keefe, D'Arcy] are text on either side of a real comma.
         if let Some(quote @ (b'\'' | b'"')) = self.peek_byte() {
             self.pos = quoted_scalar_close(self.text, start, quote)? + 1;
+            return self.push_flow_scalar(start, properties);
         }
 
         while let Some(byte) = self.peek_byte() {

@@ -1,6 +1,6 @@
 //! Standalone line and flow-table formatting helpers.
 
-use super::syntax::find_trailing_comment;
+use super::syntax::{find_trailing_comment, node_properties_content_start};
 
 pub fn format_simple_yaml_line(line: &str) -> String {
     let (body, newline) = strip_newline(line);
@@ -92,6 +92,7 @@ pub fn format_flow_table(source: &str) -> String {
 }
 
 pub(super) fn simple_mapping_colon(text: &str) -> Option<usize> {
+    let key_start = node_properties_content_start(text, 0);
     let mut in_single = false;
     let mut in_double = false;
     let mut escaped = false;
@@ -124,8 +125,8 @@ pub(super) fn simple_mapping_colon(text: &str) -> Option<usize> {
         match ch {
             // Once a plain key starts, both apostrophes in `O'Brien '90`
             // belong to the key, even after a space.
-            '\'' if index == 0 || flow_depth > 0 => in_single = true,
-            '"' if index == 0 || flow_depth > 0 => in_double = true,
+            '\'' if index == key_start || flow_depth > 0 => in_single = true,
+            '"' if index == key_start || flow_depth > 0 => in_double = true,
             '[' | '{' => flow_depth += 1,
             ']' | '}' => flow_depth = flow_depth.saturating_sub(1),
             '#' if flow_depth == 0 && separated => return None,
