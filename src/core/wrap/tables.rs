@@ -12,32 +12,22 @@ use std::borrow::Cow;
 pub fn format_markdown_table(source: &str, options: FormatOptions) -> String {
     let newline = final_newline(source);
     let join_newline = newline_for_join(newline, options);
-    let mut rows = markdown_line_bodies(source)
+    let mut lines = markdown_line_bodies(source);
+    let (Some(header), Some(separator)) = (lines.next(), lines.next()) else {
+        return source.to_owned();
+    };
+    let delimiter = split_pipe_row(separator);
+    let mut rows = std::iter::once(header)
+        .chain(lines)
         .map(split_pipe_row)
         .collect::<Vec<_>>();
-    if rows.len() < 2 || rows.iter().any(Vec::is_empty) {
+    if rows.iter().any(|row| row.len() != delimiter.len()) {
         return source.to_owned();
     }
-    let delimiter = rows.remove(1);
     let alignments = delimiter
         .iter()
         .map(|cell| table_alignment(cell))
         .collect::<Vec<_>>();
-    if rows.iter().any(|row| row.len() != alignments.len()) {
-        return source.to_owned();
-    }
-    let columns = rows
-        .iter()
-        .map(Vec::len)
-        .max()
-        .unwrap_or(0)
-        .max(alignments.len());
-    if columns == 0 {
-        return source.to_owned();
-    }
-    for row in &mut rows {
-        row.resize(columns, String::new());
-    }
     canonicalize_table_rows(&mut rows, options);
     if options.markdown_table_widths == MarkdownTableWidths::Preserve {
         // Pandoc uses delimiter lengths for relative widths and total source
@@ -80,19 +70,36 @@ pub fn format_markdown_table(source: &str, options: FormatOptions) -> String {
         return out;
     }
     let compact = options.markdown_compact_tables || options.markdown_wrap.breaks_at_sentences();
-    let mut widths = vec![0usize; columns];
+    let mut widths = alignments
+        .iter()
+        .copied()
+        .map(delimiter_min_width)
+        .collect::<Vec<_>>();
     if !compact {
         for row in &rows {
             for (index, cell) in row.iter().enumerate() {
                 widths[index] = widths[index].max(display_width(cell));
             }
         }
-        for (index, width) in widths.iter_mut().enumerate() {
-            let alignment = alignments.get(index).copied().unwrap_or(Alignment::None);
-            *width = (*width).max(delimiter_min_width(alignment));
-        }
     }
-    let mut out = render_table(&rows, &alignments, &widths, compact, join_newline);
+    let mut out = String::new();
+    emit_table_row(
+        &mut out,
+        &rows[0],
+        &alignments,
+        &widths,
+        compact,
+        join_newline,
+    );
+    if compact && !same_column_proportions(&delimiter, &widths) {
+        out.push_str(separator);
+        out.push_str(join_newline);
+    } else {
+        emit_delimiter_row(&mut out, &alignments, &widths, join_newline);
+    }
+    for row in &rows[1..] {
+        emit_table_row(&mut out, row, &alignments, &widths, compact, join_newline);
+    }
     if newline.is_empty() {
         trim_trailing_line_ending(&mut out);
     }
@@ -573,22 +580,6 @@ fn canonicalize_table_row(row: &mut [String], options: FormatOptions) {
     }
 }
 
-fn render_table(
-    rows: &[Vec<String>],
-    alignments: &[Alignment],
-    widths: &[usize],
-    compact: bool,
-    newline: &str,
-) -> String {
-    let mut out = String::new();
-    emit_table_row(&mut out, &rows[0], alignments, widths, compact, newline);
-    emit_delimiter_row(&mut out, alignments, widths, compact, newline);
-    for row in rows.iter().skip(1) {
-        emit_table_row(&mut out, row, alignments, widths, compact, newline);
-    }
-    out
-}
-
 #[derive(Debug, Clone)]
 struct PandocColumn {
     start: usize,
@@ -717,6 +708,15 @@ fn delimiter_min_width(alignment: Alignment) -> usize {
     }
 }
 
+fn same_column_proportions(delimiter: &[String], widths: &[usize]) -> bool {
+    // Pandoc counts dashes and alignment colons, excluding surrounding spaces.
+    // Compare each column to the first without rounding the ratios.
+    delimiter
+        .iter()
+        .zip(widths)
+        .all(|(cell, &width)| cell.len() * widths[0] == delimiter[0].len() * width)
+}
+
 fn emit_table_row(
     out: &mut String,
     row: &[String],
@@ -764,66 +764,20 @@ fn emit_aligned_table_cell(out: &mut String, cell: &str, width: usize, alignment
     }
 }
 
-fn emit_delimiter_row(
-    out: &mut String,
-    alignments: &[Alignment],
-    widths: &[usize],
-    compact: bool,
-    newline: &str,
-) {
+fn emit_delimiter_row(out: &mut String, alignments: &[Alignment], widths: &[usize], newline: &str) {
     out.push('|');
-    for (index, width) in widths.iter().copied().enumerate() {
-        let alignment = alignments.get(index).copied().unwrap_or(Alignment::None);
-        if !compact {
-            out.push(' ');
+    for (&alignment, &width) in alignments.iter().zip(widths) {
+        let left = matches!(alignment, Alignment::Left | Alignment::Center);
+        let right = matches!(alignment, Alignment::Right | Alignment::Center);
+        out.push(' ');
+        if left {
+            out.push(':');
         }
-        match alignment {
-            Alignment::None | Alignment::Left => {
-                if compact {
-                    out.push(' ');
-                }
-                if matches!(alignment, Alignment::Left) {
-                    out.push(':');
-                }
-                let marker_width = usize::from(matches!(alignment, Alignment::Left));
-                let dash_count = if compact {
-                    3
-                } else {
-                    width.saturating_sub(marker_width)
-                };
-                out.push_str(&"-".repeat(dash_count.max(3)));
-                if compact {
-                    out.push(' ');
-                }
-            }
-            Alignment::Right => {
-                if compact {
-                    out.push(' ');
-                }
-                let dash_count = if compact { 3 } else { width.saturating_sub(1) };
-                out.push_str(&"-".repeat(dash_count.max(3)));
-                out.push(':');
-                if compact {
-                    out.push(' ');
-                }
-            }
-            Alignment::Center => {
-                if compact {
-                    out.push(' ');
-                }
-                out.push(':');
-                let dash_count = if compact { 3 } else { width.saturating_sub(2) };
-                out.push_str(&"-".repeat(dash_count.max(3)));
-                out.push(':');
-                if compact {
-                    out.push(' ');
-                }
-            }
+        out.push_str(&"-".repeat(width - usize::from(left) - usize::from(right)));
+        if right {
+            out.push(':');
         }
-        if !compact {
-            out.push(' ');
-        }
-        out.push('|');
+        out.push_str(" |");
     }
     out.push_str(newline);
 }

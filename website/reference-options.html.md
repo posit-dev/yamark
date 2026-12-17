@@ -73,7 +73,9 @@ their contents, with consistent padding. It can shrink excessive widths or
 expand cramped columns. Both modes preserve column alignment and multiline
 cell breaks.
 
-With `wrap=sentence` or `wrap=sentence:<n>`, `fit` puts one space on either side of each pipe-table cell. The separator row uses three dashes per column and keeps the colons that specify alignment.
+With `wrap=sentence` or `wrap=sentence:<n>`, `fit` puts one space on either side of each header and body cell in a pipe table. Yamark keeps the original separator row if using three dashes per column would change the column proportions.
+
+When a pipe table exceeds Pandoc's column limit, Pandoc uses the number of dashes and alignment colons in each separator cell to set the column widths. For example, `|---|---------|` gives the first column 25% of the width and the second 75%. Removing padding can bring the table below that limit, in which case Pandoc uses automatic widths.
 
 Pipe tables keep literal tabs inside inline code. Changing the padding before a tab can change how many spaces Pandoc displays.
 

@@ -78,6 +78,17 @@ def test_sentence_semantics_do_not_launch_quarto_runtime(
     )
 
 
+def test_compact_pipe_table_preserves_pandoc_column_widths() -> None:
+    # Keep the body wider than Pandoc's column limit even after compaction.
+    source = (
+        "| Key   | Description       | Count |\n"
+        "|:------|-------------------|------:|\n"
+        "| id    | A unique identifier assigned to each user when they join the application. | 1 |\n"
+    )
+    output = format_markdown(source, "sentence")
+    assert markdown_ast(output, "markdown") == markdown_ast(source, "markdown")
+
+
 @pytest.mark.parametrize("reader", ["markdown", "commonmark", "gfm"])
 @pytest.mark.parametrize("width", [8, 32, 72])
 @pytest.mark.parametrize("sentence_column", [False, True])
