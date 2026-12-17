@@ -1,0 +1,67 @@
+```{md,echo=FALSE}
+See [the guide](guide.md) and run `yamark`.
+```
+
+```{md,echo=FALSE}
+<pre
+  class="example">
+This   line   keeps   its   spaces.</pre>
+```
+
+~~~~{md,echo=FALSE}
+name  value
+---:  ---:
+x     y
+```yaml
+tags: [a,b]
+```
+~~~~
+
+```{md,echo=FALSE}
+a | b
+--- | ---
+x | y
+```
+
+```{md,echo=FALSE}
+1.
+   First
+2.
+   Second
+```
+
+```{md,echo=FALSE}
+Term
+~
+  Description
+```
+
+```{md,echo=FALSE}
+% Title
+% Author
+% Date
+```
+
+```{md,echo=FALSE}
+#) One
+#) Two
+```
+
+```{md,echo=FALSE}
+(@first) One
+(@second) Two
+```
+
+```{md,echo=FALSE}
+> * * *
+> title: Visible
+>
+> * * *
+```
+
+```{md,echo=FALSE}
+#| label: demo
+---
+tags: [a,b]
+...
+```

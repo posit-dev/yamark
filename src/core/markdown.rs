@@ -1739,11 +1739,10 @@ fn heading_ranges(source: &SourceBuffer, line_index: usize) -> Option<(Span, Spa
     ))
 }
 
-// Limit compact Markdown to prose and plain YAML fences. Use the same
-// block starts that wrapping avoids creating, and leave the contents of
-// a YAML fence to its parser on both formatting and verification passes.
+// Accept only prose words and complete YAML fences. Wrapping can move any
+// word to the start of a line, so eligibility must not depend on line breaks.
 fn simple_compact_markdown_body(source: &SourceBuffer, mut line: usize, end: usize) -> bool {
-    let mut paragraph_start = true;
+    let mut marker = String::new();
     while line < end {
         let text = source.line_text(line);
         if let Some(fence) = code_fence_at(text) {
@@ -1754,27 +1753,29 @@ fn simple_compact_markdown_body(source: &SourceBuffer, mut line: usize, end: usi
                 return false;
             };
             line = closing + 1;
-            paragraph_start = true;
             continue;
         }
-        // Include title blocks and ordered markers on a line by themselves
-        // at a block boundary. A continuation such as a split link target
-        // can also be just "1." without starting a list.
-        let block_start = if paragraph_start {
-            text.trim_start().starts_with('%')
-                || crate::core::wrap::markdown_block_start_line(&format!("{text} "))
-        } else {
-            crate::core::wrap::markdown_block_start_line(text)
-        };
-        // Pandoc's #) and (@id) lists, ~ definitions and pipe tables go
-        // beyond the wrap guard. Wrapping can move these markers.
-        if text.contains(['\u{feff}', '#', '@', '|', '~'])
-            || markdown_indented_code_at(text)
-            || block_start
-        {
+        if markdown_indented_code_at(text) {
             return false;
         }
-        paragraph_start = text.trim().is_empty();
+        for word in text.split_whitespace() {
+            if !word.contains(char::is_alphanumeric)
+                || !word
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || ".,;:!?'\"‘’“”()-–—…*_".contains(c))
+                || table_caption_at(word)
+            {
+                return false;
+            }
+            // Ordered list markers need a following space, even if the
+            // marker is currently alone on its line.
+            marker.clear();
+            marker.push_str(word);
+            marker.push(' ');
+            if list_item_at(&marker) {
+                return false;
+            }
+        }
         line += 1;
     }
     true

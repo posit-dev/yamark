@@ -40,55 +40,6 @@ First. Second.
 # |   Caption
 ```
 
-```{md,echo=FALSE}
-a | b
---- | ---
-x | y
-```
-
-```{md,echo=FALSE}
-1.
-   First
-2.
-   Second
-```
-
-```{md,echo=FALSE}
-Term
-~
-  Description
-```
-
-```{md,echo=FALSE}
-% Title
-% Author
-% Date
-```
-
-```{md,echo=FALSE}
-#) One
-#) Two
-```
-
-```{md,echo=FALSE}
-(@first) One
-(@second) Two
-```
-
-```{md,echo=FALSE}
-> * * *
-> title: Visible
->
-> * * *
-```
-
-```{md,echo=FALSE}
-#| label: demo
----
-tags: [a,b]
-...
-```
-
 ```{md, echo=FALSE}
 This line is longer than the limit.
 ```
@@ -145,55 +96,6 @@ First. Second.
 #| label: sample
 # | fig-cap: |
 # |   Caption
-```
-
-```{md,echo=FALSE}
-a | b
---- | ---
-x | y
-```
-
-```{md,echo=FALSE}
-1.
-   First
-2.
-   Second
-```
-
-```{md,echo=FALSE}
-Term
-~
-  Description
-```
-
-```{md,echo=FALSE}
-% Title
-% Author
-% Date
-```
-
-```{md,echo=FALSE}
-#) One
-#) Two
-```
-
-```{md,echo=FALSE}
-(@first) One
-(@second) Two
-```
-
-```{md,echo=FALSE}
-> * * *
-> title: Visible
->
-> * * *
-```
-
-```{md,echo=FALSE}
-#| label: demo
----
-tags: [a,b]
-...
 ```
 
 ```{md, echo=FALSE}

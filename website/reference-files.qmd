@@ -173,9 +173,11 @@ Yamark removes trailing ASCII spaces and tabs from YAML fences before formatting
 
 Yamark leaves compact YAML chunks such as `{yaml,echo=FALSE}`, `{yml,echo=FALSE}`, and `{yaml,example}` unchanged, including both fences, any `#|` lines and trailing spaces. Use a space after the comma, as in `{yaml, echo=FALSE}`, to format the body.
 
-For compact Markdown chunks such as `{md,echo=FALSE}` and `{markdown,echo=FALSE}`, Yamark formats ordinary paragraphs, supported leading `#|` options, and plain `yaml` or `yml` fences. It keeps the opening as written. This applies to chunks in the document and inside Quarto divs.
+For compact Markdown chunks such as `{md,echo=FALSE}` and `{markdown,echo=FALSE}`, Yamark formats simple paragraphs, supported leading `#|` options and plain `yaml` or `yml` fences. It keeps the opening as written. This applies to chunks in the document and inside Quarto divs. With `--wrap 24`, Yamark wraps `Some ***important*** information` before `information`. In a nested YAML fence it formats `tags: [a,b]` as `tags: [a, b]`.
 
-Yamark leaves the whole compact Markdown chunk unchanged when it sees other block markers, including lists, headings, horizontal rules, Pandoc title blocks, Markdown directives, or other nested fences. This keeps rules from becoming YAML delimiters. Outside leading options and YAML fences, Yamark also leaves chunks containing `#`, `@`, `~`, or `|` unchanged. Wrapping can otherwise change how Pandoc reads a list or a table. This also protects spaced `# |` option lines.
+Each word in the prose must contain a letter or number. It can also include sentence punctuation, quotes, parentheses, hyphens, dashes and emphasis markers. A word that could start a list or table caption, such as `1.` or `Table:`, leaves the whole chunk unchanged. Wrapping could otherwise put that word at the start of a line.
+
+Yamark also preserves the whole chunk for other Markdown syntax, including links, inline code, raw HTML, lists, tables, headings, horizontal rules, directives, spaced `# |` option lines and other nested fences. For example, in `See [the guide](guide.md)`, the brackets keep the chunk intact.
 
 For Quarto header promotion, a supported fence is a YAML or Markdown fence, a
 language with a built-in or configured formatter, or one of the opaque
