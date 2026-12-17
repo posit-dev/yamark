@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from statistics import median
 
 import pytest
 
@@ -30,7 +31,6 @@ def test_unmatched_backticks_scale_with_input_size(tmp_path: Path) -> None:
     # Doubling the number of runs quadruples the input size. Repeated suffix
     # searches instead do roughly eight times as much work.
     small, large = durations
-    assert small > 0, "formatter CPU time must be available"
     assert large <= small * 6, (
         "unmatched backtick scanning should scale with input size: "
         f"400 runs used {small:.6f}s CPU, 800 runs used {large:.6f}s CPU"
@@ -67,7 +67,6 @@ def test_nested_brackets_scale_with_input_size(
         durations.append(cpu)
 
     small, large = durations
-    assert small > 0, "formatter CPU time must be available"
     assert large <= small * 6, (
         "nested bracket scanning should scale with input size: "
         f"2000 pairs used {small:.6f}s CPU, 8000 pairs used {large:.6f}s CPU"
@@ -87,7 +86,6 @@ def test_incomplete_html_before_templates_scales_with_input_size(
         durations.append(cpu)
 
     small, large = durations
-    assert small > 0, "formatter CPU time must be available"
     assert large <= small * 6, (
         "incomplete HTML before templates should scale with input size: "
         f"20000 openers used {small:.6f}s CPU, 80000 openers used {large:.6f}s CPU"
@@ -108,7 +106,6 @@ def test_unmatched_braces_in_inline_html_scale_with_input_size(
         durations.append(cpu)
 
     small, large = durations
-    assert small > 0, "formatter CPU time must be available"
     assert large <= small * 6, (
         "unmatched braces in inline HTML should scale with input size: "
         f"2000 openers used {small:.6f}s CPU, 8000 openers used {large:.6f}s CPU"
@@ -133,7 +130,6 @@ def test_rejected_template_paragraphs_scale_with_input_size(
         durations.append(cpu)
 
     small, large = durations
-    assert small > 0, "formatter CPU time must be available"
     assert large <= small * 6, (
         "rejected template paragraphs should scale with input size: "
         f"1000 openers used {small:.6f}s CPU, 4000 openers used {large:.6f}s CPU"
@@ -156,7 +152,6 @@ def test_unpaired_shortcode_calls_scale_with_input_size(tmp_path: Path) -> None:
         durations.append(cpu)
 
     small, large = durations
-    assert small > 0, "formatter CPU time must be available"
     assert large <= small * 6, (
         "independent shortcode calls should scale with input size: "
         f"2000 calls used {small:.6f}s CPU, 8000 calls used {large:.6f}s CPU"
@@ -176,7 +171,6 @@ def test_alternating_lists_and_fences_scale_with_input_size(tmp_path: Path) -> N
     # Independent blocks should take proportional work, without rescanning
     # the remaining document for each list.
     small, large = durations
-    assert small > 0, "formatter CPU time must be available"
     assert large <= small * 6, (
         "list boundaries should not repeatedly scan the remaining suffix: "
         f"1024 blocks used {small:.6f}s CPU, 4096 blocks used {large:.6f}s CPU"
@@ -192,7 +186,7 @@ def test_overlapping_delimiters_and_attributes_scale_with_input_size(
     for count in [2000, 8000]:
         text = (
             '<!-- fmt: template.delimiters "{{" "END" scope=file -->\n'
-            '<!-- fmt: wrap=paragraph scope=file -->\n'
+            "<!-- fmt: wrap=paragraph scope=file -->\n"
             + (token + " ") * count
             + "{{ last }}"
             + suffix
@@ -212,7 +206,6 @@ def test_overlapping_delimiters_and_attributes_scale_with_input_size(
         durations.append(cpu)
 
     small, large = durations
-    assert small > 0, "formatter CPU time must be available"
     assert large <= small * 6, (
         "template boundaries should not repeatedly scan the remaining suffix: "
         f"2000 tokens used {small:.6f}s CPU, 8000 used {large:.6f}s CPU"
@@ -227,7 +220,9 @@ def test_div_code_fences_scale_with_input_size(tmp_path: Path, in_list: bool) ->
         # over the remaining suffix or changes to the surrounding div depth.
         code = "````text\n::: {.example}\n```\n:::\n~~~\n````\n\n" * count
         text = "::: {.note}\n" + code + "After code. Should split.\n:::\n"
-        expected = text.replace("After code. Should split.", "After code.\nShould split.")
+        expected = text.replace(
+            "After code. Should split.", "After code.\nShould split."
+        )
         if in_list:
             text = "- Item.\n\n" + "".join(
                 "  " + line if line.strip() else line for line in text.splitlines(True)
@@ -243,7 +238,6 @@ def test_div_code_fences_scale_with_input_size(tmp_path: Path, in_list: bool) ->
         durations.append(cpu)
 
     small, large = durations
-    assert small > 0, "formatter CPU time must be available"
     assert large <= small * 6, (
         "div boundaries should scan fenced code in one pass: "
         f"1024 fences used {small:.6f}s CPU, 4096 used {large:.6f}s CPU"
@@ -262,7 +256,6 @@ def test_trailing_fence_info_scales_with_input_size(tmp_path: Path) -> None:
         durations.append(cpu)
 
     small, large = durations
-    assert small > 0, "formatter CPU time must be available"
     assert large <= small * 6, (
         "fence attribute boundaries should use one linear pass: "
         f"32000 quoted braces used {small:.6f}s CPU, 128000 used {large:.6f}s CPU"
@@ -270,6 +263,20 @@ def test_trailing_fence_info_scales_with_input_size(tmp_path: Path) -> None:
 
 
 def measure_formatting_cpu(source: Path, *args: str) -> tuple[float, str]:
+    # A single slow process can skew the ratio for these short runs. Compare
+    # medians of three runs at each size, always starting from the same input.
+    original = source.read_bytes()
+    cpu, formatted = format_once(source, *args)
+    samples = [cpu]
+    for _ in range(2):
+        source.write_bytes(original)
+        cpu, repeated = format_once(source, *args)
+        assert repeated == formatted
+        samples.append(cpu)
+    return median(samples), formatted
+
+
+def format_once(source: Path, *args: str) -> tuple[float, str]:
     log_path = source.with_suffix(".log")
 
     # Measure this child's CPU use, excluding scheduling and I/O waits. File
@@ -287,4 +294,6 @@ def measure_formatting_cpu(source: Path, *args: str) -> tuple[float, str]:
         f"yamark failed with exit code {child.returncode}\n"
         f"{log_path.read_text(encoding='utf-8')}"
     )
-    return usage.ru_utime + usage.ru_stime, source.read_text(encoding="utf-8")
+    cpu = usage.ru_utime + usage.ru_stime
+    assert cpu > 0, "formatter CPU time must be available"
+    return cpu, source.read_text(encoding="utf-8")
