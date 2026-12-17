@@ -38,14 +38,12 @@ title: See << "item # fmt: skip" >>
 # fmt: markdown
 body = f"""
 ```yaml
-note: !md |
-  See {label("item #1")}
+note: !md See {label("item #1")}
 tags: [a, b]
 ```
 
 > ```yaml
-> note: !md |
->   See {label("title: item #1")}
+> note: !md See {label("title: item #1")}
 > ```
 """
 -- stderr

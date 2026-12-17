@@ -2,6 +2,9 @@
 format --stdin-file-path input.yaml --verify
 -- stdin
 summary: It's sunny # note
+Today's note: It's [sunny](link) # note
+Today's rank: item #1
+label: See {label("item #1")}
 size: 6" tall # inches
 weather: It's sunny # It's dry # forecast
 link: https://example.org/it's#top # section
@@ -11,6 +14,9 @@ body: !md "---\nsummary: It's sunny # fmt: skip\n---"
 items: ["a \" # b",c] # list
 -- stdout
 summary: It's sunny # note
+Today's note: It's [sunny](link) # note
+Today's rank: item #1
+label: See {label("item #1")}
 size: 6" tall # inches
 weather: It's sunny # It's dry # forecast
 link: https://example.org/it's#top # section

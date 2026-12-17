@@ -17,8 +17,7 @@ body = rf"""
 ---
 body: !md |
   ```yaml
-  note: !md |
-    See {label('item #1')}
+  note: !md See {label('item #1')}
   ```
 ---
 

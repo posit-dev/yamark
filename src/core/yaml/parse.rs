@@ -1882,6 +1882,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             )));
         }
         let mut original = None;
+        let mut preserve_entry = false;
         if trailing_comment.is_none()
             && scalar_style(source) == YamlScalarStyle::Plain
             && !source.is_empty()
@@ -1894,25 +1895,31 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.reject_same_line_yaml_directive(trailing_comment)?;
         } else if scalar_style(source) == YamlScalarStyle::Plain
             && let Some(offset) = plain_scalar_comment_start(content)
-            // Recover comments hidden by quotes only. A flow opener, a
-            // host expression or a mapping separator makes this ambiguous.
-            && !content[..offset].contains(['[', '{'])
-            && !content[..offset].contains(": ")
-            && !content[..offset].contains(":\t")
             && !preserves_yaml_template_span(
                 self.source.slice(span),
                 &self.doc.state(state).template_delimiters,
             )
         {
-            original = Some(super::syntax::LineValue {
-                value,
-                trailing_comment,
-            });
-            let start = metadata.content.start + offset;
-            let end = trailing_comment.map_or(value.end, |comment| comment.end);
-            trailing_comment = Some(Span::new(start, end));
-            value.end = metadata.content.start + content[..offset].trim_ascii_end().len();
-            metadata.content.end = value.end;
+            let prefix = &content[..offset];
+            // A Python replacement field such as `{label("item #1")}`
+            // may contain a hash that YAML would read as a comment.
+            // Neither splitting the field nor quoting it is safe.
+            if prefix.contains('{') && content[offset..].contains('}')
+                || prefix.contains(": ")
+                || prefix.contains(":\t")
+            {
+                preserve_entry = true;
+            } else {
+                original = Some(super::syntax::LineValue {
+                    value,
+                    trailing_comment,
+                });
+                let start = metadata.content.start + offset;
+                let end = trailing_comment.map_or(value.end, |comment| comment.end);
+                trailing_comment = Some(Span::new(start, end));
+                value.end = metadata.content.start + prefix.trim_ascii_end().len();
+                metadata.content.end = value.end;
+            }
         }
         let source = self.source.slice(metadata.content).trim_ascii();
         let id = self.push_planned_yaml_node(YamlAstNode::semantic(
@@ -1935,7 +1942,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             Vec::new(),
             state,
         ));
-        if let Some(original) = original {
+        if preserve_entry {
+            self.ast.node_mut(id).require_parent_entry_preservation();
+        } else if let Some(original) = original {
             let diagnostic = self
                 .reject_same_line_yaml_directive(trailing_comment)
                 .err()
