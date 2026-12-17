@@ -1,0 +1,16 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "[format]\nskip_embedded_formatters = 'true'\n"
+  }
+}
+-- args
+format --config yamark.toml --stdin-file-path input.md
+-- stdin
+# Example
+-- stdout
+-- stderr
+yamark.toml:1:1: error: format.skip_embedded_formatters must be a boolean
+-- status
+1

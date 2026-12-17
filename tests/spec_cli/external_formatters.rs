@@ -440,6 +440,9 @@ fn explicit_embedded_formatters_run_for_yaml_scalars_and_code_fences() {
     fs::write(
         &config,
         "\
+[format]
+skip_embedded_formatters = false
+
 [embedded.upper]
 formatter = { command = [\"python\", \"-c\", \"import sys; sys.stdout.buffer.write(sys.stdin.buffer.read().upper())\", \"{path}\"], path_suffix = \".txt\" }
 

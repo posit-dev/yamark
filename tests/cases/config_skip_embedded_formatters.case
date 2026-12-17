@@ -1,0 +1,26 @@
+-- git-fixture
+{
+  "config": {},
+  "files": {
+    "yamark.toml": "[format]\nskip_embedded_formatters = true\n\n[embedded.python]\nformatter = { command = ['python', '-c', 'raise SystemExit(1)', '{path}'], path_suffix = '.py' }\n"
+  }
+}
+-- args
+format --stdin-file-path post.qmd
+-- stdin
+#   Example
+
+```{python}
+#| classes: [a,b]
+x=1
+```
+-- stdout
+# Example
+
+```{python}
+#| classes: [a, b]
+x=1
+```
+-- stderr
+-- status
+0

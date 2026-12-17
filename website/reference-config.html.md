@@ -28,6 +28,7 @@ markdown_horizontal_rule = "***"
 | `wrap` | String: `none`, `paragraph`, `sentence`, `sentence:<n>`, or a positive integer. | Sets Markdown wrapping. An explicit `--wrap` value overrides it. |
 | `table_widths` | String: `"fit"` or `"preserve"`. | Fits Markdown tables to their contents by default, or retains source widths. With sentence wrapping, `"fit"` uses [compact pipe tables](reference-options.qmd#table-widths). An explicit `--table-widths` overrides the config. Document settings and scoped directives take precedence over both. |
 | `compact` | Boolean. | Enables or disables eligible YAML block-to-flow compaction. `--compact` still enables compact mode when this is `false`. |
+| `skip_embedded_formatters` | Boolean. Defaults to `false`. | Set to `true` or pass [`--skip-embedded-formatters`](reference-options.qmd#execution-controls) to skip all external formatters. Yamark still formats Markdown and YAML. |
 | `markdown_horizontal_rule` | String: `"---"` or `"***"`. | Chooses the marker Yamark emits for normalized Markdown horizontal rules. |
 | `include` | Array of positive globs. | Selects only matching files. See [File selection](#excluded-files). |
 | `exclude` | Array of globs. | Leaves matching files unformatted, even when included. |
@@ -244,6 +245,13 @@ stdin-write errors remain failures.
 
 Embedded formatter names must be non-empty and trimmed. `skip`, `skip file`,
 `off`, `on`, and `table` are reserved directive names.
+
+To skip both built-in and configured external formatters for the project, set this option under [`[format]`](#format).
+
+```toml
+[format]
+skip_embedded_formatters = true
+```
 
 ## `[paths]`
 
