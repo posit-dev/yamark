@@ -13,12 +13,16 @@ use crate::core::document::{
     Document, DocumentKind, EmitPlan, FormatOptions, MarkdownNodeKind, Node, NodeKind,
 };
 use crate::core::source::{SourceBuffer, Span};
+use crate::core::wrap::MarkdownTemplates;
 use crate::core::yaml_model::{YamlAstKind, YamlDocumentAst, YamlEmitPlan, YamlRenderedKind};
 use crate::diagnostic::Result;
 
 /// Only formatted nodes own a retained record; other nodes need one small index.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct MarkdownPlans {
+    // Host delimiters such as Python replacement fields also apply inside
+    // containers. They are independent of file-scoped template directives.
+    pub(super) standalone_template_delimiters: Vec<TemplateDelimiter>,
     by_node: Vec<Option<std::num::NonZeroUsize>>,
     pub(crate) quarto_options: std::collections::BTreeMap<usize, QuartoOptions>,
     // Both vectors share each slot through finalization; emission reads only plans.
@@ -161,12 +165,12 @@ impl MarkdownPlanning {
         retained: &mut RetainedMarkdown,
         input: &str,
         options: FormatOptions,
-        delimiters: &[TemplateDelimiter],
+        templates: MarkdownTemplates<'_>,
     ) {
         retained.plan = self
             .draft
             .as_mut()
-            .and_then(|draft| draft.resolve_with_templates(input, options, delimiters));
+            .and_then(|draft| draft.resolve_with_templates(input, options, templates));
         self.options = options;
     }
 
@@ -217,6 +221,7 @@ pub(super) fn push_structural_markdown_format_node(
             doc.state(state),
             options,
             format_kind,
+            &doc.markdown.standalone_template_delimiters,
         ))
     } else {
         None
@@ -277,7 +282,10 @@ pub(super) fn push_markdown_list_node(
                 &mut retained,
                 source.slice(span),
                 effective,
-                &doc.state(state).template_delimiters,
+                MarkdownTemplates {
+                    inline: &doc.state(state).template_delimiters,
+                    standalone: &doc.markdown.standalone_template_delimiters,
+                },
             );
         }
         (retained, planning)
@@ -302,6 +310,7 @@ fn plan_markdown_block(
     state: &DirectiveState,
     options: FormatOptions,
     kind: MarkdownBlockFormatKind,
+    standalone: &[TemplateDelimiter],
 ) -> (RetainedMarkdown, MarkdownPlanning) {
     let (mut retained, mut planning) =
         initialize_markdown_planning(source, node, state, options, kind, None);
@@ -312,7 +321,10 @@ fn plan_markdown_block(
             &mut retained,
             source.slice(node.span),
             state.markdown_options(options),
-            &state.template_delimiters,
+            MarkdownTemplates {
+                inline: &state.template_delimiters,
+                standalone,
+            },
         );
     }
     (retained, planning)
@@ -371,6 +383,7 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
     if doc.skip_file {
         return;
     }
+    let standalone = std::mem::take(&mut doc.markdown.standalone_template_delimiters);
     for (index, node) in doc.nodes.iter().enumerate() {
         let state = doc.states.get(node.state);
         if state.preserve || matches!(node.emit, EmitPlan::Preserve) {
@@ -453,7 +466,10 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                         retained,
                         source.slice(node.span),
                         effective,
-                        &state.template_delimiters,
+                        MarkdownTemplates {
+                            inline: &state.template_delimiters,
+                            standalone: &standalone,
+                        },
                     );
                 }
                 planning.state = node.state;
@@ -464,7 +480,7 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                 // so their diagnostic and skip precedence remain unchanged.
                 doc.markdown.insert(
                     index,
-                    plan_markdown_block(source, node, state, options, kind),
+                    plan_markdown_block(source, node, state, options, kind, &standalone),
                 );
             }
             if matches!(

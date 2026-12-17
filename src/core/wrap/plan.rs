@@ -114,6 +114,7 @@ pub(crate) struct Fragment {
     body: Option<FragmentBody>,
     options: FormatOptions,
     template_delimiters: Vec<TemplateDelimiter>,
+    standalone_template_delimiters: Vec<TemplateDelimiter>,
 }
 
 #[derive(Debug, Clone)]
@@ -220,17 +221,18 @@ impl Fragment {
         Self::from_buffer(
             std::sync::Arc::new(SourceBuffer::new(source)),
             options,
-            &crate::config::Config::default().template_delimiters,
+            MarkdownTemplates::from(&crate::config::Config::default()),
         )
     }
 
     fn from_buffer(
         source: std::sync::Arc<SourceBuffer>,
         options: FormatOptions,
-        delimiters: &[TemplateDelimiter],
+        templates: MarkdownTemplates<'_>,
     ) -> Self {
         let config = crate::config::Config {
-            template_delimiters: delimiters.to_vec(),
+            template_delimiters: templates.inline.to_vec(),
+            markdown_standalone_template_delimiters: templates.standalone.to_vec(),
             ..crate::config::Config::default()
         };
         let range = Span::new(0, source.as_str().len());
@@ -245,13 +247,21 @@ impl Fragment {
             source,
             body,
             options,
-            template_delimiters: delimiters.to_vec(),
+            template_delimiters: config.template_delimiters,
+            standalone_template_delimiters: config.markdown_standalone_template_delimiters,
         }
     }
 
     pub(crate) fn resolve_options(&mut self, options: FormatOptions) {
         if self.options != options {
-            *self = Self::from_buffer(self.source.clone(), options, &self.template_delimiters);
+            *self = Self::from_buffer(
+                self.source.clone(),
+                options,
+                MarkdownTemplates {
+                    inline: &self.template_delimiters,
+                    standalone: &self.standalone_template_delimiters,
+                },
+            );
         }
     }
 
@@ -672,7 +682,7 @@ impl Draft {
         self.resolve_with_templates(
             source,
             options,
-            &crate::config::Config::default().template_delimiters,
+            MarkdownTemplates::from(&crate::config::Config::default()),
         )
     }
 
@@ -680,7 +690,7 @@ impl Draft {
         &mut self,
         source: &str,
         options: FormatOptions,
-        delimiters: &[TemplateDelimiter],
+        templates: MarkdownTemplates<'_>,
     ) -> Option<Plan> {
         let items = match &mut self.body {
             DraftBody::Choice(condition, branches) => {
@@ -691,16 +701,16 @@ impl Draft {
                 let [yes, no] = branches.as_mut();
                 return if chosen { yes } else { no }
                     .as_mut()?
-                    .resolve_with_templates(source, options, delimiters);
+                    .resolve_with_templates(source, options, templates);
             }
             DraftBody::Fallback(branches) => {
                 let [first, second] = branches.as_mut();
                 return first
                     .as_mut()
-                    .and_then(|draft| draft.resolve_with_templates(source, options, delimiters))
+                    .and_then(|draft| draft.resolve_with_templates(source, options, templates))
                     .or_else(|| {
                         second.as_mut().and_then(|draft| {
-                            draft.resolve_with_templates(source, options, delimiters)
+                            draft.resolve_with_templates(source, options, templates)
                         })
                     });
             }
@@ -739,7 +749,7 @@ impl Draft {
                         .get_or_insert_with(|| {
                             InlineSource::recognize_with_templates(
                                 inline.source.get(source),
-                                delimiters,
+                                templates.inline,
                             )
                         })
                         .as_ref()?;
@@ -863,7 +873,7 @@ impl Draft {
                         FragmentInput::Buffer(buffer) => buffer.clone(),
                     };
                     let fragment =
-                        Box::new(Fragment::from_buffer(buffer, child_options, delimiters));
+                        Box::new(Fragment::from_buffer(buffer, child_options, templates));
                     let mut prefix = prefix.clone();
                     if let Prefix::Footnote { newline, .. } = &mut prefix {
                         *newline = newline_for_join(newline, options).into();

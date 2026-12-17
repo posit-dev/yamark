@@ -18,6 +18,10 @@ body = f"""
 note: !md See {label("item #1")}
 tags: [a,b]
 ```
+
+> ```yaml
+> note: !md See {label("item #1")}
+> ```
 """
 -- stdout
 # fmt: template.delimiters "<<" ">>" scope=next
@@ -38,6 +42,11 @@ note: !md |
   See {label("item #1")}
 tags: [a, b]
 ```
+
+> ```yaml
+> note: !md |
+>   See {label("item #1")}
+> ```
 """
 -- stderr
 -- status

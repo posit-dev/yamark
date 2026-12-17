@@ -182,6 +182,8 @@ fn parse_markdown_blocks(
     }
     let mut doc = Document::new(DocumentKind::Markdown, range);
     doc.options = options;
+    doc.markdown.standalone_template_delimiters =
+        config.markdown_standalone_template_delimiters.clone();
     let mut engine = DirectiveEngine::for_document(&mut doc, config.template_delimiters.clone());
     let start_line = first_line_index(source, range);
     let mut i = start_line;

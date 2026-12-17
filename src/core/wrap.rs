@@ -46,6 +46,21 @@ pub(crate) use templates::ProseTemplateSpans;
 use templates::{TemplateBoundary, inline_template_at};
 use unicode_width::UnicodeWidthStr;
 
+#[derive(Clone, Copy)]
+pub(crate) struct MarkdownTemplates<'a> {
+    pub(crate) inline: &'a [TemplateDelimiter],
+    pub(crate) standalone: &'a [TemplateDelimiter],
+}
+
+impl<'a> From<&'a crate::config::Config> for MarkdownTemplates<'a> {
+    fn from(config: &'a crate::config::Config) -> Self {
+        Self {
+            inline: &config.template_delimiters,
+            standalone: &config.markdown_standalone_template_delimiters,
+        }
+    }
+}
+
 pub fn format_markdown_paragraph(source: &str, options: FormatOptions) -> String {
     prepare_markdown_paragraph(source)
         .and_then(|mut draft| draft.resolve(source, options))
