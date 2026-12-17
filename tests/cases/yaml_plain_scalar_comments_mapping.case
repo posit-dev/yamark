@@ -1,0 +1,9 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+Today's picks: ["item #1"]
+-- stdout
+Today's picks: ["item #1"]
+-- stderr
+-- status
+0

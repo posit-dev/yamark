@@ -36,8 +36,7 @@ fn trivia_has_document_marker(trivia: &[YamlTrivia]) -> bool {
         .any(|trivia| trivia.kind == YamlTriviaKind::DocumentMarker)
 }
 
-// Once the parser has identified a plain scalar, quotes and brackets are
-// text. Only a space or tab can separate its content from a comment.
+// Only a space or tab can separate a plain scalar from a comment.
 fn plain_scalar_comment_start(text: &str) -> Option<usize> {
     text.as_bytes()
         .windows(2)
@@ -45,16 +44,10 @@ fn plain_scalar_comment_start(text: &str) -> Option<usize> {
         .map(|offset| offset + 1)
 }
 
-pub(super) fn config_for_directive_state<'a>(
-    config: &'a Config,
-    state: &DirectiveState,
-) -> std::borrow::Cow<'a, Config> {
-    if state.template_delimiters == config.template_delimiters {
-        return std::borrow::Cow::Borrowed(config);
-    }
+pub(super) fn config_for_directive_state(config: &Config, state: &DirectiveState) -> Config {
     let mut config = config.clone();
     config.template_delimiters = state.template_delimiters.clone();
-    std::borrow::Cow::Owned(config)
+    config
 }
 
 impl<'src, 'cfg> YamlParser<'src, 'cfg> {
@@ -1821,17 +1814,25 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let range = Span::new(0, nested_source.as_str().len());
         let state = self.doc.state(state);
         let options = state.markdown_options(self.options);
-        let config = config_for_directive_state(self.config, state);
         let mut nested = if self.plan_emits {
-            crate::core::markdown::parse_markdown(&nested_source, range, options, &config)?
+            crate::core::markdown::parse_markdown(&nested_source, range, options, self.config)?
         } else {
             crate::core::markdown::parse_markdown_for_concrete_validation(
                 &nested_source,
                 range,
                 options,
-                &config,
+                self.config,
             )?
         };
+        // A template can preserve the whole scalar without changing how
+        // explicit Markdown targets in its body are validated.
+        if preserves_yaml_template_span(source_body, &state.template_delimiters) {
+            super::apply_plain_comment_policy(
+                &nested_source,
+                &mut nested,
+                super::PlainCommentPolicy::Preserve,
+            )?;
+        }
         nested.source = Some(nested_source);
         Ok(Some(compact_nested_document_index(
             self.doc.push_nested(nested),
@@ -1922,22 +1923,35 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 self.source.slice(span),
                 &self.doc.state(state).template_delimiters,
             )
-            // A Python f-string uses its own replacement fields even when
-            // generic template delimiters are disabled in embedded Markdown.
-            && !preserves_yaml_template_span(
-                self.source.slice(span),
-                &self.config.markdown_standalone_template_delimiters,
-            )
         {
-            original = Some(super::syntax::LineValue {
-                value,
-                trailing_comment,
-            });
-            let start = metadata.content.start + offset;
-            let end = trailing_comment.map_or(value.end, |comment| comment.end);
-            trailing_comment = Some(Span::new(start, end));
-            value.end = metadata.content.start + content[..offset].trim_ascii_end().len();
-            metadata.content.end = value.end;
+            let prefix = &content[..offset];
+            let opener = prefix.find(['[', '{']);
+            let before_flow = &prefix[..opener.unwrap_or(prefix.len())];
+            // An apostrophe in a key can hide its mapping colon as well.
+            // A plain scalar cannot contain a colon followed by separation.
+            if before_flow.contains(": ") || before_flow.contains(":\t") {
+                return Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
+                    YamlAstKind::Opaque(YamlOpaque {
+                        reason: YamlOpaqueReason::UnsupportedLine,
+                    }),
+                    span,
+                    Vec::new(),
+                    state,
+                )));
+            }
+            // Recover comments hidden by quotes only. Keep the original
+            // boundary when a flow opener or host expression precedes '#'.
+            if opener.is_none() {
+                original = Some(super::syntax::LineValue {
+                    value,
+                    trailing_comment,
+                });
+                let start = metadata.content.start + offset;
+                let end = trailing_comment.map_or(value.end, |comment| comment.end);
+                trailing_comment = Some(Span::new(start, end));
+                value.end = metadata.content.start + prefix.trim_ascii_end().len();
+                metadata.content.end = value.end;
+            }
         }
         let source = self.source.slice(metadata.content).trim_ascii();
         let id = self.push_planned_yaml_node(YamlAstNode::semantic(

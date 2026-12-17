@@ -46,31 +46,6 @@ pub(crate) use templates::ProseTemplateSpans;
 use templates::{TemplateBoundary, inline_template_at};
 use unicode_width::UnicodeWidthStr;
 
-#[derive(Clone, Copy)]
-pub(crate) struct MarkdownTemplates<'a> {
-    pub(crate) inline: &'a [TemplateDelimiter],
-    pub(crate) standalone: &'a [TemplateDelimiter],
-}
-
-impl MarkdownTemplates<'_> {
-    pub(crate) fn fragment_config(self) -> crate::config::Config {
-        crate::config::Config {
-            template_delimiters: self.inline.to_vec(),
-            markdown_standalone_template_delimiters: self.standalone.to_vec(),
-            ..Default::default()
-        }
-    }
-}
-
-impl<'a> From<&'a crate::config::Config> for MarkdownTemplates<'a> {
-    fn from(config: &'a crate::config::Config) -> Self {
-        Self {
-            inline: &config.template_delimiters,
-            standalone: &config.markdown_standalone_template_delimiters,
-        }
-    }
-}
-
 pub fn format_markdown_paragraph(source: &str, options: FormatOptions) -> String {
     prepare_markdown_paragraph(source)
         .and_then(|mut draft| draft.resolve(source, options))
@@ -266,12 +241,7 @@ fn trim_heading_closing_hashes(source: &str) -> &str {
 }
 
 pub fn format_markdown_fragment(source: &str, options: FormatOptions) -> String {
-    Fragment::plan(
-        source.to_owned(),
-        options,
-        MarkdownTemplates::from(&crate::config::Config::default()),
-    )
-    .emit()
+    Fragment::plan(source.to_owned(), options).emit()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

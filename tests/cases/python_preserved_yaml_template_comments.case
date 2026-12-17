@@ -20,7 +20,7 @@ tags: [a,b]
 ```
 
 > ```yaml
-> note: !md See {label("item #1")}
+> note: !md See {label("title: item #1")}
 > ```
 """
 -- stdout
@@ -45,7 +45,7 @@ tags: [a, b]
 
 > ```yaml
 > note: !md |
->   See {label("item #1")}
+>   See {label("title: item #1")}
 > ```
 """
 -- stderr

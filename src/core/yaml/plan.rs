@@ -217,15 +217,7 @@ impl<'a> YamlPlanner<'a> {
             let node = self.ast.node(id);
             let state = self.doc.state(node.state);
             let options = state.markdown_options(state.yaml_options(self.options));
-            resolve_inline_markdown_plan(
-                self.source,
-                self.ast.node_mut(id),
-                options,
-                crate::core::wrap::MarkdownTemplates {
-                    inline: &state.template_delimiters,
-                    standalone: &self.doc.markdown_standalone_template_delimiters,
-                },
-            );
+            resolve_inline_markdown_plan(self.source, self.ast.node_mut(id), options);
         }
     }
 

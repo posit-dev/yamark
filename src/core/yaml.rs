@@ -417,8 +417,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let start_line = scan.start_line;
         let end_line = scan.end_line;
         let mut doc = Document::new(DocumentKind::Yaml, range);
-        doc.markdown_standalone_template_delimiters =
-            config.markdown_standalone_template_delimiters.clone();
         let mut ast = YamlDocumentAst::new(range);
         let estimated_nodes = yaml_scanned_lines.saturating_add(yaml_scanned_lines / 16);
         ast.nodes

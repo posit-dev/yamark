@@ -6,6 +6,10 @@ note: See {{ "item #1" | length }}
 message: See {{ "item #1
   and more" | length }}
 quoted: See {{ "item }} # fmt: skip" | length }}
+# fmt: template.delimiters "((" "))" scope=file
+heading: !md |
+  <!-- fmt: markdown -->
+  # Please say (( thing ))
 # fmt: template.delimiters "<<" ">>" scope=next
 custom: See << "item # fmt: skip" >>
 # fmt: template.delimiters "<<" ">>" scope=next
@@ -24,6 +28,10 @@ note: See {{ "item #1" | length }}
 message: See {{ "item #1
   and more" | length }}
 quoted: See {{ "item }} # fmt: skip" | length }}
+# fmt: template.delimiters "((" "))" scope=file
+heading: !md |
+  <!-- fmt: markdown -->
+  # Please say (( thing ))
 # fmt: template.delimiters "<<" ">>" scope=next
 custom: See << "item # fmt: skip" >>
 # fmt: template.delimiters "<<" ">>" scope=next

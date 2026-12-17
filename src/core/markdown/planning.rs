@@ -13,7 +13,6 @@ use crate::core::document::{
     Document, DocumentKind, EmitPlan, FormatOptions, MarkdownNodeKind, Node, NodeKind,
 };
 use crate::core::source::{SourceBuffer, Span};
-use crate::core::wrap::MarkdownTemplates;
 use crate::core::yaml_model::{YamlAstKind, YamlDocumentAst, YamlEmitPlan, YamlRenderedKind};
 use crate::diagnostic::Result;
 
@@ -162,12 +161,12 @@ impl MarkdownPlanning {
         retained: &mut RetainedMarkdown,
         input: &str,
         options: FormatOptions,
-        templates: MarkdownTemplates<'_>,
+        delimiters: &[TemplateDelimiter],
     ) {
         retained.plan = self
             .draft
             .as_mut()
-            .and_then(|draft| draft.resolve_with_templates(input, options, templates));
+            .and_then(|draft| draft.resolve_with_templates(input, options, delimiters));
         self.options = options;
     }
 
@@ -218,7 +217,6 @@ pub(super) fn push_structural_markdown_format_node(
             doc.state(state),
             options,
             format_kind,
-            &doc.markdown_standalone_template_delimiters,
         ))
     } else {
         None
@@ -279,10 +277,7 @@ pub(super) fn push_markdown_list_node(
                 &mut retained,
                 source.slice(span),
                 effective,
-                MarkdownTemplates {
-                    inline: &doc.state(state).template_delimiters,
-                    standalone: &doc.markdown_standalone_template_delimiters,
-                },
+                &doc.state(state).template_delimiters,
             );
         }
         (retained, planning)
@@ -307,7 +302,6 @@ fn plan_markdown_block(
     state: &DirectiveState,
     options: FormatOptions,
     kind: MarkdownBlockFormatKind,
-    standalone: &[TemplateDelimiter],
 ) -> (RetainedMarkdown, MarkdownPlanning) {
     let (mut retained, mut planning) =
         initialize_markdown_planning(source, node, state, options, kind, None);
@@ -318,10 +312,7 @@ fn plan_markdown_block(
             &mut retained,
             source.slice(node.span),
             state.markdown_options(options),
-            MarkdownTemplates {
-                inline: &state.template_delimiters,
-                standalone,
-            },
+            &state.template_delimiters,
         );
     }
     (retained, planning)
@@ -382,10 +373,6 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
     }
     for (index, node) in doc.nodes.iter().enumerate() {
         let state = doc.states.get(node.state);
-        let templates = MarkdownTemplates {
-            inline: &state.template_delimiters,
-            standalone: &doc.markdown_standalone_template_delimiters,
-        };
         if state.preserve || matches!(node.emit, EmitPlan::Preserve) {
             if let Some((_, planning)) = doc.markdown.get_pair_mut(index) {
                 planning.draft = None;
@@ -413,9 +400,8 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                 opening.and_then(super::fences::promoted_quarto_opening)
             {
                 let combined = format!("{promoted}{authored}");
-                let body =
-                    super::fences::format_quarto_options(&combined, chunk, options, templates)
-                        .unwrap_or(combined);
+                let body = super::fences::format_quarto_options(&combined, chunk, options, state)
+                    .unwrap_or(combined);
                 chunk.promoted = Some(format!("{header}{body}"));
             }
             if chunk.layout == QuartoLayout::Authored
@@ -423,7 +409,7 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                     || matches!(node.emit, EmitPlan::ExternalPlugin { .. }))
             {
                 chunk.rendered =
-                    super::fences::format_quarto_options(authored, chunk, options, templates);
+                    super::fences::format_quarto_options(authored, chunk, options, state);
             }
         }
         if let Some(kind) = markdown_block_kind(&node.emit) {
@@ -463,7 +449,12 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                         || was_preserved
                         || template_changed)
                 {
-                    planning.resolve_plan(retained, source.slice(node.span), effective, templates);
+                    planning.resolve_plan(
+                        retained,
+                        source.slice(node.span),
+                        effective,
+                        &state.template_delimiters,
+                    );
                 }
                 planning.state = node.state;
             } else {
@@ -473,7 +464,7 @@ fn finalize_markdown_plans(source: &SourceBuffer, doc: &mut Document, options: F
                 // so their diagnostic and skip precedence remain unchanged.
                 doc.markdown.insert(
                     index,
-                    plan_markdown_block(source, node, state, options, kind, templates.standalone),
+                    plan_markdown_block(source, node, state, options, kind),
                 );
             }
             if matches!(
@@ -677,10 +668,6 @@ pub(crate) fn finalize_document(
                     source,
                     node,
                     state.markdown_options(state.yaml_options(options)),
-                    MarkdownTemplates {
-                        inline: &state.template_delimiters,
-                        standalone: &document.markdown_standalone_template_delimiters,
-                    },
                 );
             }
         }
