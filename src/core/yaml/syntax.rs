@@ -469,22 +469,15 @@ pub(super) fn split_line_value_comment(
     value_start: usize,
     line_start: usize,
 ) -> LineValue {
-    // A non-breaking space belongs to a plain scalar's content. Keep flow
-    // recognition conservative until it can distinguish quotes in plain text.
-    let comment_start = find_trailing_comment(text, value_start)
-        .filter(|&index| plain_comment_can_start(text, value_start, index));
+    let comment_start = find_trailing_comment(text, value_start);
     let value_end = comment_start
-        .map(|index| value_start + text[value_start..index].trim_ascii_end().len())
+        .map(|comment_start| trim_end_before(text, value_start, comment_start))
         .unwrap_or(text.len());
     LineValue {
         value: Span::new(line_start + value_start, line_start + value_end),
         trailing_comment: comment_start
             .map(|comment_start| Span::new(line_start + comment_start, line_start + text.len())),
     }
-}
-
-pub(super) fn plain_comment_can_start(text: &str, value_start: usize, index: usize) -> bool {
-    index == value_start || matches!(text.as_bytes()[index - 1], b' ' | b'\t')
 }
 
 pub(super) fn find_trailing_comment(text: &str, value_start: usize) -> Option<usize> {

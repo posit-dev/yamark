@@ -13,7 +13,7 @@ use super::syntax::{
     explicit_key_line, explicit_value_line, flow_collapse_hint_from_standalone_opener,
     flow_collapse_hint_from_value, flow_collection_block_from_value,
     flow_collection_directive_target, indentation, line_has_flow_collapse_hint_value,
-    mapping_colon_at, mapping_colon_from, plain_comment_can_start, plain_scalar_continuation_line,
+    mapping_colon_at, mapping_colon_from, plain_scalar_continuation_line,
     preserves_yaml_template_span, quoted_scalar_block_from_value,
     scalar_content_flow_collection_target, scalar_metadata, scalar_style, sequence_line,
     skip_ascii_whitespace, split_line_value_comment, tab_in_indentation, tab_indented_block_at,
@@ -39,8 +39,10 @@ fn trivia_has_document_marker(trivia: &[YamlTrivia]) -> bool {
 // Once the parser has identified a plain scalar, quotes and brackets are
 // text. Only a space or tab can separate its content from a comment.
 fn plain_scalar_comment_start(text: &str) -> Option<usize> {
-    text.match_indices('#')
-        .find_map(|(index, _)| plain_comment_can_start(text, 0, index).then_some(index))
+    text.as_bytes()
+        .windows(2)
+        .position(|pair| matches!(pair[0], b' ' | b'\t') && pair[1] == b'#')
+        .map(|offset| offset + 1)
 }
 
 pub(super) fn config_for_directive_state<'a>(
