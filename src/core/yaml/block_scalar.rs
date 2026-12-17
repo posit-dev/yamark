@@ -64,15 +64,20 @@ pub(crate) fn resolve_inline_markdown_plan(
     let YamlAstKind::Scalar(scalar) = &node.kind else {
         unreachable!("inline Markdown scalar plan")
     };
-    if let Some(plan) = &mut node.inline_markdown {
-        if let Some(fragment) = &mut plan.fragment {
-            fragment.resolve_options(options);
-        }
-    } else {
+    let plan = node.inline_markdown.get_or_insert_with(|| {
         let metadata = scalar_metadata(source, scalar.value);
         let fragment = inline_markdown_scalar_content(source, scalar, metadata.content)
             .map(|content| crate::core::wrap::Fragment::plan(content.into_owned(), options));
-        node.inline_markdown = Some(Box::new(InlineMarkdownPlan { fragment }));
+        Box::new(InlineMarkdownPlan { fragment })
+    });
+    if let Some(fragment) = &mut plan.fragment {
+        fragment.resolve_options(options);
+        // A fragment can fall back to its original bytes on a parse error.
+        // Converting those bytes to a block would expose the same error
+        // through the block scalar parser on the next formatting pass.
+        if !fragment.parsed() {
+            node.emit = YamlEmitPlan::PreserveSource;
+        }
     }
 }
 

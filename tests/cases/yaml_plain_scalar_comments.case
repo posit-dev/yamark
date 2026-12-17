@@ -7,6 +7,7 @@ weather: It's sunny # It's dry # forecast
 link: https://example.org/it's#top # section
 tagged: !!str &key It's fine # note
 title: 'It''s #1' # rank
+body: !md "---\nsummary: It's sunny # fmt: skip\n---"
 items: ["a \" # b",c] # list
 -- stdout
 summary: It's sunny # note
@@ -15,6 +16,7 @@ weather: It's sunny # It's dry # forecast
 link: https://example.org/it's#top # section
 tagged: !!str &key It's fine # note
 title: "It's #1" # rank
+body: !md "---\nsummary: It's sunny # fmt: skip\n---"
 items: ['a " # b', c] # list
 -- stderr
 -- status

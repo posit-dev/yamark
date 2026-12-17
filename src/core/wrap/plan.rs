@@ -259,6 +259,10 @@ impl Fragment {
         self.source.as_str().is_empty()
     }
 
+    pub(crate) fn parsed(&self) -> bool {
+        self.body.is_some()
+    }
+
     pub(crate) fn emit(&self) -> String {
         self.emit_protected().text
     }
