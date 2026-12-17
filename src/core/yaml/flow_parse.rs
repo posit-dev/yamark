@@ -503,52 +503,13 @@ impl<'src, 'ast, 'cfg> FlowParser<'src, 'ast, 'cfg> {
         properties: FlowNodeProperties,
     ) -> Option<YamlNodeId> {
         let start = self.pos;
-        let mut in_single = false;
-        let mut in_double = false;
-        let mut escaped = false;
+        // Only the first byte can introduce a quoted scalar. Apostrophes
+        // in [O'Keefe, D'Arcy] are text on either side of a real comma.
+        if let Some(quote @ (b'\'' | b'"')) = self.peek_byte() {
+            self.pos = quoted_scalar_close(self.text, start, quote)? + 1;
+        }
 
-        while self.pos < self.text.len() {
-            if in_double {
-                let byte = self.peek_byte()?;
-                self.advance_flow_char()?;
-                if escaped {
-                    escaped = false;
-                } else if byte == b'\\' {
-                    escaped = true;
-                } else if byte == b'"' {
-                    in_double = false;
-                }
-                continue;
-            }
-            if in_single {
-                let byte = self.peek_byte()?;
-                self.advance_flow_char()?;
-                if byte == b'\'' {
-                    if self.peek_byte() == Some(b'\'') {
-                        self.pos += 1;
-                    } else {
-                        in_single = false;
-                    }
-                }
-                continue;
-            }
-
-            let byte = self.peek_byte()?;
-            // A quote inside plain text must not swallow a comma between
-            // items such as [O'Keefe, D'Arcy]. Keep the collection intact.
-            if self.pos != start && matches!(byte, b'\'' | b'"') {
-                return None;
-            }
-            if byte == b'\'' {
-                in_single = true;
-                self.pos += 1;
-                continue;
-            }
-            if byte == b'"' {
-                in_double = true;
-                self.pos += 1;
-                continue;
-            }
+        while let Some(byte) = self.peek_byte() {
             if self.template_spans_possible
                 && let Some(end) = self.template_span_end_at(self.pos)
             {
@@ -563,10 +524,6 @@ impl<'src, 'ast, 'cfg> FlowParser<'src, 'ast, 'cfg> {
                 break;
             }
             self.advance_flow_char()?;
-        }
-
-        if in_single || in_double {
-            return None;
         }
 
         self.push_flow_scalar(start, properties)
@@ -875,9 +832,8 @@ impl<'src, 'ast, 'cfg> FlowParser<'src, 'ast, 'cfg> {
             }
 
             match ch {
-                '\'' | '"' if flow_depth == 0 => return None,
-                '\'' => in_single = true,
-                '"' => in_double = true,
+                '\'' if flow_depth > 0 => in_single = true,
+                '"' if flow_depth > 0 => in_double = true,
                 '#' if flow_depth == 0 && comment_can_start(self.text, start, pos) => break,
                 '[' | '{' => flow_depth += 1,
                 ']' | '}' if flow_depth > 0 => flow_depth -= 1,

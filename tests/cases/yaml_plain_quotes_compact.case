@@ -1,0 +1,10 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+[O'Neil's,other]: value
+foo: bar
+-- stdout
+{["O'Neil's", other]: value, foo: bar}
+-- stderr
+-- status
+0

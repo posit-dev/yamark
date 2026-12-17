@@ -122,10 +122,10 @@ pub(super) fn simple_mapping_colon(text: &str) -> Option<usize> {
         }
         let separated = index == 0 || matches!(text.as_bytes()[index - 1], b' ' | b'\t');
         match ch {
-            // The apostrophe in `Today's picks` is part of the plain key.
-            '\'' | '"' if flow_depth == 0 && !separated => {}
-            '\'' => in_single = true,
-            '"' => in_double = true,
+            // Once a plain key starts, both apostrophes in `O'Brien '90`
+            // belong to the key, even after a space.
+            '\'' if index == 0 || flow_depth > 0 => in_single = true,
+            '"' if index == 0 || flow_depth > 0 => in_double = true,
             '[' | '{' => flow_depth += 1,
             ']' | '}' => flow_depth = flow_depth.saturating_sub(1),
             '#' if flow_depth == 0 && separated => return None,
