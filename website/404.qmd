@@ -20,5 +20,5 @@ Try one of these instead:
 - [Command line](cli-help.qmd): modes, output, status, and generated CLI help.
 - [Benchmarks](benchmarks.qmd): performance against other formatters.
 - [Yamark on PyPI](https://pypi.org/project/yamark/): published packages.
-- [Project on GitHub](https://github.com/t-kalinowski/yamark): source,
+- [Project on GitHub](https://github.com/posit-dev/yamark): source,
   issues, and releases.

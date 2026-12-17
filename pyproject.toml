@@ -19,10 +19,10 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://t-kalinowski.github.io/yamark/"
-Repository = "https://github.com/t-kalinowski/yamark"
-Documentation = "https://t-kalinowski.github.io/yamark/"
-Issues = "https://github.com/t-kalinowski/yamark/issues"
+Homepage = "https://posit-dev.github.io/yamark/"
+Repository = "https://github.com/posit-dev/yamark"
+Documentation = "https://posit-dev.github.io/yamark/"
+Issues = "https://github.com/posit-dev/yamark/issues"
 
 [tool.maturin]
 bindings = "bin"

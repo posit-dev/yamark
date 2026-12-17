@@ -31,7 +31,7 @@ The extension contributes:
 | `Yamark: Format Document` | Run the Yamark document formatter for the active file. |
 | `Yamark: Format Selection as Markdown` | Format the active non-empty selection as Markdown only. |
 | `Yamark: Preview Format Document` | Run the same formatting stages as Format Document and open the result as a read-only snapshot. Supports Markdown, R Markdown, Quarto, YAML, Python, and R. |
-| `Yamark: View JSON as YAML` | Project JSON, JSONC, JSON5, JSONL, or NDJSON to formatted YAML in a read-only view. |
+| `Yamark: View JSON as YAML` | Show JSON, JSONC, JSON5, JSONL, and NDJSON files as formatted YAML in a read-only view. |
 | `Yamark: Show Log` | Open the Yamark output channel. |
 
 `Yamark: Format Selection as Markdown` does not run configured native formatter
@@ -40,18 +40,13 @@ broader source file.
 
 ## Read-only previews
 
-Right-click a supported file in the Explorer or its editor tab. Use
-`Yamark: Preview Format Document` for Yamark's native file types, or
-`Yamark: View JSON as YAML` for JSON, JSONC, JSON5, JSONL, and NDJSON.
+Right-click a supported file in the Explorer or its editor tab. Both previews
+include unsaved edits without changing the source or creating a temporary
+file. Preview Format Document shows the result of the full formatting chain,
+including the configured next formatter.
 
-`Yamark: Preview Format Document` runs the same formatting stages as Format
-Document, including the configured next formatter, but opens the final text
-instead of applying an edit. `Yamark: View JSON as YAML` sends the current
-editor buffer to `yamark to-yaml` and opens the resulting YAML. Both commands
-include unsaved source edits in the initial view and do not change the source
-or create a temporary file. JSONL and NDJSON views then follow the source file
-on disk and refresh the same read-only view as records are appended. Other
-previews refresh only when run again.
+JSONL and NDJSON previews follow the source file on disk and refresh as
+records are appended. Run the command again to refresh other previews.
 
 JSON-family previews use YAML syntax highlighting. JSONC and JSON5 comments
 become YAML comments. Each JSONL or NDJSON record becomes one document in a
@@ -112,9 +107,9 @@ Opt into R Markdown, R, and Python by adding extensions:
 }
 ```
 
-For `.r` and `.py`, Yamark formats explicitly marked embedded Markdown comment
-blocks and string literals. It does not format surrounding source code unless
-you configure a second formatter.
+In R and Python, Yamark formats `#|` YAML comments automatically. Use
+[directives](directives.qmd) to mark other comments or strings for formatting.
+To format the surrounding code, [chain a second formatter](#formatter-chaining).
 
 ## Excluded files
 

@@ -63,7 +63,9 @@ manual: [[ 1,2,3], [4,5,6]]
 <!-- fmt: on -->
 ```
 
-Preserve-control lifecycle checks are host-specific. YAML rejects a targetless
+Skipped Markdown keeps its original bytes, including trailing spaces and line endings, even inside fences and divs. While formatting is off, an own-line `<!-- fmt: on -->` resumes formatting even inside text that looks like a shortcode argument, fence, HTML, or math block.
+
+YAML rejects a targetless
 `skip`, a stray `on`, a nested `off`, and an `off` without a later `on`.
 Markdown and source regions allow `skip` at the end and let `off` preserve
 through the end of the region.
@@ -122,7 +124,7 @@ before any token, not only before a digit.
 Each directive takes one or more double-quoted words. A word consists of
 letters, digits, and periods and ends with a period. Matching is case-sensitive
 and follows the built-in words: `"Tab."` matches `Tab.` and `(Tab.`, but not
-`tab.` or `Tab`. When directives disagree about a word, the later one wins.
+`tab.` or `Tab`. If directives disagree, see [Scopes](#scopes).
 Either form can follow other Markdown options, as in
 `fmt: wrap=sentence abbreviations.add "Tab."`. To correct a single occurrence,
 see [Correcting a sentence boundary](reference-options.qmd#correcting-a-sentence-boundary).

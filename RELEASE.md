@@ -40,7 +40,7 @@ Stop and wait for the Release workflow to finish. Then:
 
 1. Confirm that the GitHub release is public and is neither a draft nor a prerelease.
 2. Download all five native archives and `SHA256SUMS`, then verify every checksum.
-3. Confirm that PyPI has five wheels and one source distribution, and that each file has provenance for `t-kalinowski/yamark`, `release.yml`, and the `pypi` environment.
+3. Confirm that PyPI has five wheels and one source distribution, and that each file has provenance for `posit-dev/yamark`, `release.yml`, and the `pypi` environment.
 4. Test the public package without using a local checkout or cache:
 
    ```sh
