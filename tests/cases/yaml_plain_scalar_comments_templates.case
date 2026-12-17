@@ -1,6 +1,11 @@
 -- args
 format --stdin-file-path input.yaml --verify
 -- stdin
+entries:
+  - See {{ label("name: # fmt: skip") }}
+  - See << label("name: # fmt: skip") >>
+  - See {label("item:   title")}
+  - Time {now: value}
 note: See {{ "item #1" | length }}
   for details
 message: See {{ "item #1
@@ -28,6 +33,11 @@ protected: !md |
 list: [a,b]
 # fmt: template.delimiters "[[" "]]" scope=file
 -- stdout
+entries:
+  - See {{ label("name: # fmt: skip") }}
+  - See << label("name: # fmt: skip") >>
+  - See {label("item:   title")}
+  - Time {now: value}
 note: See {{ "item #1" | length }}
   for details
 message: See {{ "item #1

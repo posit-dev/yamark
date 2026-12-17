@@ -1,6 +1,6 @@
 //! Standalone line and flow-table formatting helpers.
 
-use super::syntax::{find_trailing_comment, node_properties_content_start};
+use super::syntax::{find_trailing_comment, node_properties_content_start, quoted_scalar_close};
 
 pub fn format_simple_yaml_line(line: &str) -> String {
     let (body, newline) = strip_newline(line);
@@ -91,6 +91,28 @@ pub fn format_flow_table(source: &str) -> String {
     out
 }
 
+// Embedded expressions such as `See {label("item:   title")}` are still
+// opaque when the host document supplies the delimiters after YAML parsing.
+pub(super) fn colon_in_quoted_argument(text: &str, colon: usize) -> bool {
+    let mut quoted_until = 0;
+    for (open, _) in text[..colon].match_indices(['\'', '"']) {
+        if open < quoted_until || text[..open].ends_with(char::is_alphanumeric) {
+            continue;
+        }
+        let Some(close) = quoted_scalar_close(text, open, text.as_bytes()[open]) else {
+            continue;
+        };
+        if close > colon {
+            return text[..open]
+                .trim_ascii_end()
+                .ends_with(['(', '{', '[', '<', ',', '=']);
+        }
+        // The closing quote of `Type "["` cannot open a new argument.
+        quoted_until = close + 1;
+    }
+    false
+}
+
 pub(super) fn simple_mapping_colon(text: &str) -> Option<usize> {
     let key_start = node_properties_content_start(text, 0);
     let bytes = text.as_bytes();
@@ -133,7 +155,7 @@ pub(super) fn simple_mapping_colon(text: &str) -> Option<usize> {
             '#' if flow_depth == 0 && separated => return None,
             // A colon within a plain key (e.g. 12:30) is text too.
             ':' if flow_depth == 0 && bytes.get(index + 1).is_none_or(u8::is_ascii_whitespace) => {
-                return Some(index);
+                return (!colon_in_quoted_argument(text, index)).then_some(index);
             }
             _ => {}
         }

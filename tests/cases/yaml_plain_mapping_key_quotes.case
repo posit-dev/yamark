@@ -7,6 +7,7 @@ outer:
   Today's picks: ["item #1"]
   Today's title: 'item #1'
   6" shelf: [a,b]
+  Type "[": ["x",y]
 Today's names: [O'Keefe, D'Arcy]
 O'Brien '90: [x,y]
 Today's note: !md It's fine # note
@@ -28,6 +29,7 @@ outer:
     Today's picks: ["item #1"]
     Today's title: 'item #1'
     6" shelf: [a, b]
+    Type "[": [x, y]
 Today's names: [O'Keefe, D'Arcy]
 O'Brien '90: [x, y]
 Today's note: !md | # note

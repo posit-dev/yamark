@@ -1902,6 +1902,14 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             metadata.content.end = extension.value_end;
             trailing_comment = extension.trailing_comment;
         } else if scalar_style(source) == YamlScalarStyle::Plain
+            && let Some(colon) = content
+                .as_bytes()
+                .windows(2)
+                .position(|pair| matches!(pair, [b':', b' ' | b'\t']))
+            && super::simple::colon_in_quoted_argument(content, colon)
+        {
+            preserve_entry = true;
+        } else if scalar_style(source) == YamlScalarStyle::Plain
             && let Some(offset) = plain_scalar_comment_start(content)
             && !preserves_yaml_template_span(
                 self.source.slice(span),

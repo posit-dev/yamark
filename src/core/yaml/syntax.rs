@@ -1,6 +1,6 @@
 //! Source-level YAML indicators, scalar boundaries, properties, and preservation checks.
 
-use super::simple::{simple_mapping_colon, strip_newline};
+use super::simple::{colon_in_quoted_argument, simple_mapping_colon, strip_newline};
 use crate::core::directives::DirectiveTargetKind;
 use crate::core::source::{SourceBuffer, Span};
 use crate::core::yaml_model::{YamlBlockChomp, YamlBlockScalarHeader, YamlScalarStyle};
@@ -270,7 +270,9 @@ fn unsupported_plain_mapping_key_line(text: &str, indent: usize) -> bool {
 // unsupported. The parser still needs to check the directive.
 fn possible_mapping_separator(value: &str) -> bool {
     value.split_once(": ").is_some_and(|(prefix, _)| {
-        !prefix.starts_with('#') && plain_scalar_comment_start(prefix).is_none()
+        !prefix.starts_with('#')
+            && plain_scalar_comment_start(prefix).is_none()
+            && !colon_in_quoted_argument(value, prefix.len())
     })
 }
 
