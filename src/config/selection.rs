@@ -1,5 +1,6 @@
 //! File selection is shared by directory walks, explicit paths and editor stdin.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use ignore::overrides::Override;
@@ -56,7 +57,11 @@ pub(crate) fn discover_format_config_path(path: &Path) -> Option<PathBuf> {
     if in_vcs_dir(&absolute) {
         return None;
     }
-    let nearest = find_config_above(&absolute)?;
+    project_config(&absolute)
+}
+
+fn project_config(absolute: &Path) -> Option<PathBuf> {
+    let nearest = find_config_above(absolute)?;
     let outermost = nearest
         .ancestors()
         .skip(1)
@@ -65,6 +70,62 @@ pub(crate) fn discover_format_config_path(path: &Path) -> Option<PathBuf> {
     match outermost {
         Some(dir) => find_config_above(dir),
         None => Some(nearest),
+    }
+}
+
+fn protected_parent(absolute: &Path) -> Option<&Path> {
+    absolute
+        .ancestors()
+        .skip(1)
+        .find(|dir| default_excluded_dir(dir))
+}
+
+// Cache parsed configs for one invocation. Reuse ancestor lookups only for
+// consecutive files in the same written directory, keeping aliases distinct.
+#[derive(Default)]
+pub(crate) struct SelectionCache {
+    configs: BTreeMap<PathBuf, Config>,
+    directory: Option<DirectorySelection>,
+}
+
+struct DirectorySelection {
+    path: PathBuf,
+    protected: Option<PathBuf>,
+    config: Config,
+}
+
+impl SelectionCache {
+    pub(crate) fn select(
+        &mut self,
+        absolute: &Path,
+        explicit: Option<&Config>,
+    ) -> Result<Option<&Config>> {
+        let parent = absolute.parent().expect("a file has a parent directory");
+        if self.directory.as_ref().is_none_or(|dir| dir.path != parent) {
+            if in_vcs_dir(absolute) {
+                return Ok(None);
+            }
+            let config = if let Some(config) = explicit {
+                config.clone()
+            } else if let Some(config_path) = project_config(absolute) {
+                if !self.configs.contains_key(&config_path) {
+                    self.configs
+                        .insert(config_path.clone(), Config::from_path(&config_path)?);
+                }
+                self.configs[&config_path].clone()
+            } else {
+                Config::default()
+            };
+            self.directory = Some(DirectorySelection {
+                path: parent.to_owned(),
+                protected: protected_parent(absolute).map(Path::to_owned),
+                config,
+            });
+        }
+        // Quarto intermediates and globs can differ between siblings.
+        let directory = self.directory.as_ref().expect("directory was cached");
+        let config = &directory.config;
+        Ok((!config.excludes_in(absolute, directory.protected.as_deref())).then_some(config))
     }
 }
 
@@ -208,21 +269,19 @@ impl Config {
     /// Whether the file should be left untouched by `yamark format`.
     pub fn excludes(&self, path: &Path) -> bool {
         let absolute = written_absolute_path(path);
-        if in_vcs_dir(&absolute) {
-            return true;
-        }
-        let protected = if quarto_intermediate(&absolute) {
-            Some(absolute.as_path())
+        in_vcs_dir(&absolute) || self.excludes_in(&absolute, protected_parent(&absolute))
+    }
+
+    fn excludes_in(&self, absolute: &Path, parent: Option<&Path>) -> bool {
+        let protected = if quarto_intermediate(absolute) {
+            Some(absolute)
         } else {
-            absolute
-                .ancestors()
-                .skip(1)
-                .find(|dir| default_excluded_dir(dir))
+            parent
         };
         if self.format.include.is_none() && self.format.exclude.is_none() {
             return protected.is_some();
         }
-        let Some(relative) = self.written_path_below_config_dir(&absolute) else {
+        let Some(relative) = self.written_path_below_config_dir(absolute) else {
             return protected.is_some() || self.format.include.is_some();
         };
         if let Some(IncludePatterns(patterns)) = &self.format.include {
