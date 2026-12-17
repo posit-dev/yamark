@@ -175,7 +175,7 @@ Yamark leaves compact YAML chunks such as `{yaml,echo=FALSE}`, `{yml,echo=FALSE}
 
 For compact Markdown chunks such as `{md,echo=FALSE}` and `{markdown,echo=FALSE}`, Yamark formats ordinary paragraphs, supported leading `#|` options, and plain `yaml` or `yml` fences. It keeps the opening as written. This applies to chunks in the document and inside Quarto divs.
 
-Yamark leaves the whole compact Markdown chunk unchanged when it sees other block markers, including lists, headings, horizontal rules, Markdown directives, or other nested fences. This keeps rules from becoming YAML delimiters. Outside leading options and YAML fences, Yamark also leaves chunks containing `#`, `@`, or `|` unchanged. Wrapping can otherwise change how Pandoc reads a list or a table. This also protects spaced `# |` option lines.
+Yamark leaves the whole compact Markdown chunk unchanged when it sees other block markers, including lists, headings, horizontal rules, Pandoc title blocks, Markdown directives, or other nested fences. This keeps rules from becoming YAML delimiters. Outside leading options and YAML fences, Yamark also leaves chunks containing `#`, `@`, `~`, or `|` unchanged. Wrapping can otherwise change how Pandoc reads a list or a table. This also protects spaced `# |` option lines.
 
 For Quarto header promotion, a supported fence is a YAML or Markdown fence, a
 language with a built-in or configured formatter, or one of the opaque

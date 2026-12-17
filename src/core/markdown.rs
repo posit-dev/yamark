@@ -1726,6 +1726,7 @@ fn heading_ranges(source: &SourceBuffer, line_index: usize) -> Option<(Span, Spa
 // block starts that wrapping avoids creating, and leave the contents of
 // a YAML fence to its parser on both formatting and verification passes.
 fn simple_compact_markdown_body(source: &SourceBuffer, mut line: usize, end: usize) -> bool {
+    let mut paragraph_start = true;
     while line < end {
         let text = source.line_text(line);
         if let Some(fence) = code_fence_at(text) {
@@ -1736,16 +1737,27 @@ fn simple_compact_markdown_body(source: &SourceBuffer, mut line: usize, end: usi
                 return false;
             };
             line = closing + 1;
+            paragraph_start = true;
             continue;
         }
-        // Pandoc's #) and (@id) lists and pipe tables go beyond the wrap
-        // guard. Check the entire line since wrapping can move a marker.
-        if text.contains(['\u{feff}', '#', '@', '|'])
+        // Include title blocks and ordered markers on a line by themselves
+        // at a block boundary. A continuation such as a split link target
+        // can also be just "1." without starting a list.
+        let block_start = if paragraph_start {
+            text.trim_start().starts_with('%')
+                || crate::core::wrap::markdown_block_start_line(&format!("{text} "))
+        } else {
+            crate::core::wrap::markdown_block_start_line(text)
+        };
+        // Pandoc's #) and (@id) lists, ~ definitions and pipe tables go
+        // beyond the wrap guard. Wrapping can move these markers.
+        if text.contains(['\u{feff}', '#', '@', '|', '~'])
             || markdown_indented_code_at(text)
-            || crate::core::wrap::markdown_block_start_line(text)
+            || block_start
         {
             return false;
         }
+        paragraph_start = text.trim().is_empty();
         line += 1;
     }
     true

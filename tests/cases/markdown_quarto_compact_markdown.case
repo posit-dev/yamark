@@ -46,6 +46,25 @@ x | y
 ```
 
 ```{md,echo=FALSE}
+1.
+   First
+2.
+   Second
+```
+
+```{md,echo=FALSE}
+Term
+~
+  Description
+```
+
+```{md,echo=FALSE}
+% Title
+% Author
+% Date
+```
+
+```{md,echo=FALSE}
 #) One
 #) Two
 ```
@@ -130,6 +149,25 @@ First. Second.
 a | b
 --- | ---
 x | y
+```
+
+```{md,echo=FALSE}
+1.
+   First
+2.
+   Second
+```
+
+```{md,echo=FALSE}
+Term
+~
+  Description
+```
+
+```{md,echo=FALSE}
+% Title
+% Author
+% Date
 ```
 
 ```{md,echo=FALSE}
