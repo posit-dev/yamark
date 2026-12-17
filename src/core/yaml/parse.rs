@@ -1805,16 +1805,13 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             .with_diagnostic_origin(line, column + indent);
         let range = Span::new(0, nested_source.as_str().len());
         let options = self.doc.state(state).markdown_options(self.options);
-        let mut nested = if self.plan_emits {
-            crate::core::markdown::parse_markdown(&nested_source, range, options, self.config)?
-        } else {
-            crate::core::markdown::parse_markdown_for_concrete_validation(
-                &nested_source,
-                range,
-                options,
-                self.config,
-            )?
-        };
+        let mut nested = crate::core::markdown::parse_markdown_in_yaml_scalar(
+            &nested_source,
+            range,
+            options,
+            self.config,
+            self.plan_emits,
+        )?;
         nested.source = Some(nested_source);
         Ok(Some(compact_nested_document_index(
             self.doc.push_nested(nested),

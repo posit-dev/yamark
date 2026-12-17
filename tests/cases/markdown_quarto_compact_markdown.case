@@ -55,6 +55,10 @@ tags: [a,b]
 ```{md, echo=FALSE}
 This line is longer than the limit.
 ```
+
+> ```{md,echo=FALSE}
+> This line is longer than the limit.
+> ```
 -- stdout
 ~~~~{md,echo=FALSE}
 Some ***important***
@@ -114,6 +118,10 @@ tags: [a,b]
 This line is longer than
 the limit.
 ```
+
+> ```{md,echo=FALSE}
+> This line is longer than the limit.
+> ```
 -- stderr
 -- status
 0

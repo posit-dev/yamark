@@ -89,32 +89,33 @@ pub(crate) fn parse_markdown_for_validation(
     )
 }
 
-pub(crate) fn parse_markdown_for_concrete_validation(
+pub(super) fn parse_markdown_in_yaml_scalar(
     source: &SourceBuffer,
     range: Span,
     options: FormatOptions,
     config: &Config,
+    plan_emits: bool,
 ) -> Result<Document> {
-    parse_markdown_with_mode(
-        source,
-        range,
-        options,
-        config,
-        MarkdownParseMode::ConcreteValidation,
-    )
+    let mode = if plan_emits {
+        MarkdownParseMode::YamlScalar
+    } else {
+        MarkdownParseMode::YamlScalarValidation
+    };
+    parse_markdown_with_mode(source, range, options, config, mode)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MarkdownParseMode {
     Concrete,
     SemanticOnly,
-    ConcreteValidation,
+    YamlScalar,
+    YamlScalarValidation,
     SemanticOnlyValidation,
 }
 
 impl MarkdownParseMode {
     fn plans_yaml_emits(self) -> bool {
-        matches!(self, Self::Concrete | Self::SemanticOnly)
+        matches!(self, Self::Concrete | Self::SemanticOnly | Self::YamlScalar)
     }
 }
 
@@ -759,15 +760,23 @@ fn parse_markdown_blocks(
             let compact = fences::compact_quarto_language(text);
             let compact_markdown = matches!(compact.as_deref(), Some("md" | "markdown"));
             let preserve_compact = compact.as_deref().is_some_and(|name| {
-                if fences::may_override_engine(text, source.slice(content)) {
+                // Inline YAML scalars use the same fragments as containers.
+                // If one becomes a block scalar, keep compact fences out of
+                // the verification tree on both passes.
+                if in_container
+                    || matches!(
+                        mode,
+                        MarkdownParseMode::YamlScalar | MarkdownParseMode::YamlScalarValidation
+                    )
+                    || fences::may_override_engine(text, source.slice(content))
+                {
                     return true;
                 }
                 if compact_markdown {
                     // A rule can be a YAML delimiter, or become one during formatting.
                     (i + 1..closing).any(|line| nested_markdown_rule(source.line_text(line)))
                 } else {
-                    // Container fragments lack the caller's formatter registry.
-                    in_container || !supports_quarto_comments(name)
+                    !supports_quarto_comments(name)
                 }
             });
             let is_compact = compact.is_some();
@@ -1034,13 +1043,13 @@ fn parse_nested_yaml(
     mode: MarkdownParseMode,
 ) -> Result<Document> {
     match mode {
-        MarkdownParseMode::Concrete => {
+        MarkdownParseMode::Concrete | MarkdownParseMode::YamlScalar => {
             crate::core::yaml::parse_yaml(source, range, options, config)
         }
         MarkdownParseMode::SemanticOnly => {
             crate::core::yaml::parse_yaml_for_formatting(source, range, options, config)
         }
-        MarkdownParseMode::ConcreteValidation => {
+        MarkdownParseMode::YamlScalarValidation => {
             crate::core::yaml::parse_yaml_for_concrete_validation(source, range, options, config)
         }
         MarkdownParseMode::SemanticOnlyValidation => {
@@ -1106,7 +1115,7 @@ pub(crate) fn apply_file_scope_delta_to_markdown_document_for_concrete_validatio
         delta,
         options,
         config,
-        MarkdownParseMode::ConcreteValidation,
+        MarkdownParseMode::YamlScalarValidation,
     )
 }
 

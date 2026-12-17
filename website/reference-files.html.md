@@ -122,10 +122,9 @@ how Quarto reads it, Yamark keeps the options in the opening.
 
 When the first option immediately follows the comma, as in `{r,echo=FALSE}`, Yamark formats compact R, Python (including `ipython3`), and Markdown chunks. Other languages can use different option markers, such as `//|` in JavaScript. Yamark leaves those compact chunks unchanged.
 
-Yamark also preserves compact R and Python chunks in these cases.
+Yamark also preserves compact R, Python, and Markdown chunks in these cases.
 
-- The chunk is in a list, block quote or footnote, where the configured
-  code formatter is unavailable.
+- The chunk is in a list, block quote or footnote. For example, in a block quote, use `{md, echo=FALSE}` with a space after the comma to wrap the prose.
 - The chunk is in a YAML value marked as Markdown, even when an inline
   value becomes a block scalar.
 - The opening or leading option lines contain `engine` or a backslash,
@@ -176,7 +175,7 @@ Yamark leaves compact YAML chunks such as `{yaml,echo=FALSE}`, `{yml,echo=FALSE}
 
 Yamark wraps prose and formats nested fences in compact Markdown chunks such as `{md,echo=FALSE}` and `{markdown,echo=FALSE}`. It keeps the header as written because adding `#|` lines can change the scope of a leading directive.
 
-Yamark preserves the whole compact Markdown chunk when the opening or leading option lines contain `engine` or a backslash, or when a body line looks like a horizontal rule, even in a list or block quote. This protects YAML front matter and avoids changing a rule such as `***` to `---`, which can turn visible prose into metadata. Inline emphasis such as `Some ***important***` still wraps.
+Yamark preserves the whole compact Markdown chunk if a line looks like a horizontal rule or could become one during formatting. For example, normalizing the bullet in `* --` would turn a list item into a rule. Keeping original rules also protects YAML front matter and prevents a pair of `***` rules from becoming `---` delimiters that hide visible text as metadata. Inline emphasis such as `Some ***important***` still wraps.
 
 For Quarto header promotion, a supported fence is a YAML or Markdown fence, a
 language with a built-in or configured formatter, or one of the opaque
