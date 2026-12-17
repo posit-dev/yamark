@@ -131,7 +131,9 @@ Knitr expressions such as `#| echo = FALSE`, other prefixes such as `--|`, and b
 
 #### Compact headers
 
-When the first option immediately follows a comma, as in `{r,echo=FALSE}`, Yamark recognizes only R and Python (including `ipython3`). Other languages may use different markers, such as `//|` in JavaScript. Compact YAML and Markdown chunks, including `{yaml,example}` and the `yml` and `md` aliases, stay unchanged down to the fences and trailing spaces. Use a space after the comma, as in `{yaml, echo=FALSE}` or `{md, echo=FALSE}`, to format the body.
+When the first option immediately follows a comma, as in `{r,echo=FALSE}`, Yamark recognizes only R and Python (including `ipython3`). Other languages may use different markers, such as `//|` in JavaScript.
+
+Yamark preserves the entire chunk for `{yaml,echo=FALSE}` and `{md,echo=FALSE}`, including both fences and trailing spaces. Add a space after the comma to format the body. With just a label, Yamark preserves `{yaml,example}` and can wrap prose in `{md,example}`. The same rules apply to `yml` and `markdown`.
 
 Yamark also preserves compact R and Python chunks in these cases.
 
@@ -142,7 +144,7 @@ Yamark also preserves compact R and Python chunks in these cases.
 
 #### Long headers
 
-Yamark moves simple options from the opening fence to `#|` lines when the opening exceeds the wrap column. The limit is 72 in `paragraph` and `sentence` modes. With `--wrap none`, the opening stays unchanged.
+Yamark moves simple options from the opening fence to `#|` lines when the opening exceeds the wrap column. The limit is 72 in `paragraph` and `sentence` modes. With `--wrap none`, Yamark keeps the options in the opening fence but may normalize their spacing.
 
 This applies to YAML and Markdown fences and to languages with a built-in or configured formatter. For a delegated language, the embedded formatter must succeed. If it fails, is missing, or is disabled, the opening stays unchanged.
 
