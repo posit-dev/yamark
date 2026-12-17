@@ -2,23 +2,25 @@
 {
   "config": {"core.autocrlf": "false"},
   "files": {
-    "yamark.toml": "[format]\nexclude = [\"slides/\"]\n",
+    "yamark.toml": "[format]\nexclude = [\"slides/\"]\n[paths.\"post.md\".template]\nadd_delimiters = [{ open = \"<<\", close = \">>\" }]\n",
     "slides/deck.qmd": "#   Deck\n",
     "slides/nested/notes.md": "#   Notes\n",
-    "post.md": "#   Post\n"
+    "post.md": "#   Post\n\nKeep << these   spaces >>.\n",
+    "notes.md": "Keep << these   spaces >>.\n"
   }
 }
 -- args
 format .
 -- stdin
 -- stdout
-4 files scanned, 1 formatted, 0 unchanged, 3 skipped, 0 failed
+5 files scanned, 2 formatted, 0 unchanged, 3 skipped, 0 failed
 -- stderr
 -- git-worktree
 {
   "slides/deck.qmd": "#   Deck\n",
   "slides/nested/notes.md": "#   Notes\n",
-  "post.md": "# Post\n"
+  "post.md": "# Post\n\nKeep << these   spaces >>.\n",
+  "notes.md": "Keep << these spaces >>.\n"
 }
 -- status
 0

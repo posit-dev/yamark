@@ -1,6 +1,6 @@
-//! File discovery, per-directory configuration caching, and worker scheduling.
+//! File discovery, selection, and worker scheduling.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
@@ -12,11 +12,10 @@ use ignore::overrides::Override;
 use super::diff::simple_diff;
 use super::{
     FileChange, FileFormatResult, FormatExecutionOptions, FormatMode, IndexedOutcome,
-    format_source_with_config, load_config_for_formatted_path,
+    format_source_with_config,
 };
 use crate::config::{
-    Config, build_globs, discover_format_config_path, should_descend, written_absolute_path,
-    written_path_below,
+    Config, SelectionCache, build_globs, should_descend, written_absolute_path, written_path_below,
 };
 use crate::core::document::{FileKind, FormatOptions};
 use crate::diagnostic::{Diagnostic, Result, YamarkError};
@@ -87,21 +86,23 @@ struct FormatCandidate {
 
 impl FormatCandidate {
     fn new(
-        path: PathBuf,
+        path: &Path,
+        absolute: &Path,
         globs: &GlobFilter,
-        load_config: impl FnOnce(&Path) -> Result<Config>,
+        explicit: Option<&Config>,
+        cache: &mut SelectionCache,
     ) -> Result<Self> {
-        let kind = FileKind::for_path(&path);
-        let mut excluded = !globs.matches(&path);
+        let kind = FileKind::for_path(path);
+        let mut excluded = !globs.matches(absolute);
         let config = if kind.is_supported() && !excluded {
-            let config = load_config(&path)?;
-            excluded = config.excludes(&path);
-            Some(config)
+            let config = cache.select(absolute, explicit)?;
+            excluded = config.is_none();
+            config.map(|config| config.for_formatted_path(path))
         } else {
             None
         };
         Ok(Self {
-            path,
+            path: path.to_owned(),
             kind,
             config,
             excluded,
@@ -185,9 +186,13 @@ pub(super) fn format_single_explicit_file(
         )));
     }
 
-    let candidate = FormatCandidate::new(path.clone(), globs, |path| {
-        load_config_for_formatted_path(path, config)
-    });
+    let candidate = FormatCandidate::new(
+        path,
+        &written_absolute_path(path),
+        globs,
+        config,
+        &mut SelectionCache::default(),
+    );
     Some(candidate.map(|candidate| format_candidate(0, &candidate, options, mode, execution)))
 }
 
@@ -242,7 +247,7 @@ pub(super) fn format_streaming_candidates(
 struct CandidateProducer<'a> {
     explicit_config: Option<Config>,
     globs: &'a GlobFilter,
-    config_cache: BTreeMap<PathBuf, Config>,
+    selection: SelectionCache,
     seen: BTreeSet<(bool, PathBuf)>,
     sender: mpsc::SyncSender<FormatJob>,
     next_index: usize,
@@ -257,7 +262,7 @@ impl<'a> CandidateProducer<'a> {
         Self {
             explicit_config,
             globs,
-            config_cache: BTreeMap::new(),
+            selection: SelectionCache::default(),
             seen: BTreeSet::new(),
             sender,
             next_index: 0,
@@ -286,12 +291,12 @@ impl<'a> CandidateProducer<'a> {
                 YamarkError::from(Diagnostic::error("path does not exist").with_path(&root))
             })?;
             if target.is_file() {
-                self.push_candidate(root)?;
+                self.push_candidate(&root, &written_absolute_path(&root))?;
             } else if target.is_dir() {
                 self.stream_directory(&root)?;
             }
         } else if file_type.is_file() {
-            self.push_candidate(root)?;
+            self.push_candidate(&root, &written_absolute_path(&root))?;
         } else if file_type.is_dir() {
             self.stream_directory(&root)?;
         } else {
@@ -338,18 +343,29 @@ impl<'a> CandidateProducer<'a> {
             let entry = entry
                 .map_err(|err| YamarkError::new(format!("failed to walk directory: {err}")))?;
             if entry.file_type().is_some_and(|ty| ty.is_file()) {
-                self.push_candidate(entry.path().to_path_buf())?;
+                // Only the supplied root can contain `..`. Resolve it once,
+                // keeping the original spelling for diagnostics and writes.
+                let relative = entry
+                    .path()
+                    .strip_prefix(root)
+                    .expect("a file under the walk root");
+                self.push_candidate(entry.path(), &absolute.join(relative))?;
             }
         }
         Ok(())
     }
 
-    fn push_candidate(&mut self, path: PathBuf) -> Result<()> {
-        let candidate = FormatCandidate::new(path, self.globs, |path| self.config_for_path(path))?;
+    fn push_candidate(&mut self, path: &Path, absolute: &Path) -> Result<()> {
+        let candidate = FormatCandidate::new(
+            path,
+            absolute,
+            self.globs,
+            self.explicit_config.as_ref(),
+            &mut self.selection,
+        )?;
         // An exclusion matches a symlink by its own name, so an excluded
         // symlink must not hide its target from the same run.
-        let canonical =
-            fs::canonicalize(&candidate.path).unwrap_or_else(|_| candidate.path.clone());
+        let canonical = fs::canonicalize(absolute).unwrap_or_else(|_| path.to_owned());
         if !self.seen.insert((candidate.excluded, canonical)) {
             return Ok(());
         }
@@ -359,24 +375,6 @@ impl<'a> CandidateProducer<'a> {
             .send(FormatJob { index, candidate })
             .map_err(|_| YamarkError::new("formatter worker queue closed"))?;
         Ok(())
-    }
-
-    fn config_for_path(&mut self, path: &Path) -> Result<Config> {
-        if let Some(config) = &self.explicit_config {
-            return Ok(config.for_formatted_path(path));
-        }
-        let Some(config_path) = discover_format_config_path(path) else {
-            return Ok(Config::default().for_formatted_path(path));
-        };
-        if !self.config_cache.contains_key(&config_path) {
-            self.config_cache
-                .insert(config_path.clone(), Config::from_path(&config_path)?);
-        }
-        Ok(self
-            .config_cache
-            .get(&config_path)
-            .expect("config was cached")
-            .for_formatted_path(path))
     }
 
     fn scanned(&self) -> usize {
