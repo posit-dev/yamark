@@ -3,22 +3,19 @@ title: Formatting settings
 description: Formatting controls, defaults, accepted values, scopes, and interactions.
 ---
 
-Start here when you know which output should change but not where Yamark exposes
-the control. This page groups settings by behavior; the linked
-[configuration](reference-config.qmd),
-[directive](reference-directives.qmd), and [command-line](cli-help.qmd) pages
-give the exact syntax for each surface.
-
 ## Markdown settings
 
-| Behavior | [Directive](reference-directives.qmd#markdown-targets-and-settings) | [Front matter](#document-markdown-options) | [`yamark.toml`](reference-config.qmd#format) | [Command line](cli-help.qmd#yamark-format) | Default |
-| --- | --- | --- | --- | --- | --- |
-| Prose wrapping | `wrap=` | `editor_options.markdown.wrap` | `[format].wrap` | `--wrap` | Column 72 |
-| Table widths | `table-widths=` | `editor_options.markdown.table-widths` | `[format].table_widths` | `--table-widths` | `fit` |
-| Canonical spelling | `canonical=` or `canonical` | `editor_options.markdown.canonical` | - | `--canonical` | Off |
-| Footnote definitions | `footnotes=` | `editor_options.markdown.footnotes` | - | `--preserve-footnotes` | Format |
-| Abbreviations | `abbreviations.add`, `abbreviations.remove` | - | [`[format.abbreviations]`](reference-config.qmd#format.abbreviations) | - | [Built-in rules](#wrapping-values) |
-| Horizontal-rule marker | - | - | `[format].markdown_horizontal_rule` | - | `---` |
+| Behavior | Default | [Command line](cli-help.qmd#yamark-format) | [Directive](reference-directives.qmd#markdown-targets-and-settings) |
+| --- | --- | --- | --- |
+| Prose wrapping | Column 72 | `--wrap` | `wrap=` |
+| Table widths | `fit` | `--table-widths` | `table-widths=` |
+| Canonical spelling | Off | `--canonical` | `canonical=` or `canonical` |
+| Footnote definitions | Format | `--preserve-footnotes` | `footnotes=` |
+| Abbreviations | [Built-in rules](#wrapping-values) | - | `abbreviations.add`, `abbreviations.remove` |
+
+In [front matter](#document-markdown-options), set `wrap`, `table-widths`, `canonical`, or `footnotes` under `editor_options.markdown`.
+
+In [`yamark.toml`](reference-config.qmd#format), set `wrap`, `table_widths`, or `markdown_horizontal_rule` (default `---`) under `[format]`. Use [`[format.abbreviations]`](reference-config.qmd#format.abbreviations) to add or remove abbreviations.
 
 ### Wrapping values
 
