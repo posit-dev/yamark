@@ -3,6 +3,7 @@ format --stdin-file-path input.yaml --verify
 -- stdin
 entries:
   - See {{ label("name: # fmt: skip") }}
+  - See {{ value or "item:   fallback # fmt: skip" }}
   - See << label("name: # fmt: skip") >>
   - See {label("item:   title")}
   - Time {now: value}
@@ -35,6 +36,7 @@ list: [a,b]
 -- stdout
 entries:
   - See {{ label("name: # fmt: skip") }}
+  - See {{ value or "item:   fallback # fmt: skip" }}
   - See << label("name: # fmt: skip") >>
   - See {label("item:   title")}
   - Time {now: value}

@@ -1,6 +1,6 @@
 //! Source-level YAML indicators, scalar boundaries, properties, and preservation checks.
 
-use super::simple::{colon_in_quoted_argument, simple_mapping_colon, strip_newline};
+use super::simple::{colon_in_quoted_expression, simple_mapping_colon, strip_newline};
 use crate::core::directives::DirectiveTargetKind;
 use crate::core::source::{SourceBuffer, Span};
 use crate::core::yaml_model::{YamlBlockChomp, YamlBlockScalarHeader, YamlScalarStyle};
@@ -272,7 +272,7 @@ fn possible_mapping_separator(value: &str) -> bool {
     value.split_once(": ").is_some_and(|(prefix, _)| {
         !prefix.starts_with('#')
             && plain_scalar_comment_start(prefix).is_none()
-            && !colon_in_quoted_argument(value, prefix.len())
+            && !colon_in_quoted_expression(value, prefix.len())
     })
 }
 
@@ -1153,7 +1153,7 @@ pub(super) struct FlowCollectionBlock {
     pub(super) value: Span,
     pub(super) collection: Span,
     pub(super) trailing_comment: Option<Span>,
-    pub(super) plain_quote: bool,
+    pub(super) preserve_source: bool,
     multiline_quote: bool,
 }
 
@@ -1328,7 +1328,7 @@ fn flow_collection_block_at(
     let mut in_double = false;
     let mut escaped = false;
     let mut in_plain = false;
-    let mut plain_quote = false;
+    let mut preserve_source = false;
     let mut multiline_quote = false;
 
     for i in line..end {
@@ -1374,7 +1374,7 @@ fn flow_collection_block_at(
                 // A quote can open a scalar only at the start of an item.
                 // Keep scanning through O'Brien to find the real closing
                 // delimiter, even if the collection spans several lines.
-                b'\'' | b'"' if in_plain => plain_quote = true,
+                b'\'' | b'"' if in_plain => preserve_source = true,
                 b'\'' => in_single = true,
                 b'"' => in_double = true,
                 b'#' if depth > 0 && comment_can_start(text, scan_start, index) => break,
@@ -1385,6 +1385,12 @@ fn flow_collection_block_at(
                 b',' => in_plain = false,
                 b':' if flow_colon_is_value_indicator(text, index, !in_plain) => in_plain = false,
                 b'?' if !in_plain && explicit_indicator_at(text, index, byte).is_some() => {}
+                // A verbatim tag can contain flow punctuation, including
+                // the comma in !<tag:yaml.org,2002:str>.
+                b'!' if !in_plain && bytes.get(index + 1) == Some(&b'<') => {
+                    index += memchr(b'>', &bytes[index..])?;
+                    preserve_source = true;
+                }
                 b'&' | b'!' if !in_plain => {
                     while bytes.get(index + 1).is_some_and(|next| {
                         !next.is_ascii_whitespace()
@@ -1414,7 +1420,7 @@ fn flow_collection_block_at(
                                 line_info.text.start() + value_end,
                             ),
                             trailing_comment,
-                            plain_quote,
+                            preserve_source,
                             multiline_quote,
                         }));
                     }

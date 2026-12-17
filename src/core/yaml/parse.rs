@@ -879,9 +879,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                     scalar.tag.map(|tag| self.source.slice(tag)),
                     scalar.style,
                 );
-                // Parent properties arrive after the child was initially
-                // planned; tags can make it an explicit Markdown target.
-                node.reset_parent_entry_preservation();
+                // A parent tag can change the target without making an
+                // ambiguous scalar safe to rewrite.
+                node.invalidate_policy_caches();
             }
             YamlAstKind::Empty | YamlAstKind::Alias(_) | YamlAstKind::Opaque(_) => {}
         }
@@ -1685,7 +1685,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
     ) -> Result<YamlNodeId> {
         self.reject_same_line_yaml_directive(block.trailing_comment)?;
 
-        if block.plain_quote {
+        if block.preserve_source {
             return self.parse_opaque_flow_node(block.span, leading);
         }
         let target = flow_collection_directive_target(self.source, block.collection);
@@ -1902,30 +1902,28 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             metadata.content.end = extension.value_end;
             trailing_comment = extension.trailing_comment;
         } else if scalar_style(source) == YamlScalarStyle::Plain
-            && let Some(colon) = content
-                .as_bytes()
-                .windows(2)
-                .position(|pair| matches!(pair, [b':', b' ' | b'\t']))
-            && super::simple::colon_in_quoted_argument(content, colon)
-        {
-            preserve_entry = true;
-        } else if scalar_style(source) == YamlScalarStyle::Plain
-            && let Some(offset) = plain_scalar_comment_start(content)
+            && content.contains([':', '#'])
             && !preserves_yaml_template_span(
                 self.source.slice(span),
                 &self.doc.state(state).template_delimiters,
             )
         {
-            let prefix = &content[..offset];
+            let comment = plain_scalar_comment_start(content);
+            let prefix = &content[..comment.unwrap_or(content.len())];
             // A Python replacement field such as `{label("item #1")}`
             // may contain a hash that YAML would read as a comment.
             // Neither splitting the field nor quoting it is safe.
-            if prefix.contains('{') && content[offset..].contains('}')
-                || prefix.contains(": ")
-                || prefix.contains(":\t")
+            let colon = prefix
+                .as_bytes()
+                .windows(2)
+                .position(|pair| matches!(pair, [b':', b' ' | b'\t']));
+            if colon.is_some_and(|index| {
+                comment.is_some() || super::simple::colon_in_quoted_expression(content, index)
+            }) || prefix.contains('{')
+                && comment.is_some_and(|offset| content[offset..].contains('}'))
             {
                 preserve_entry = true;
-            } else {
+            } else if let Some(offset) = comment {
                 original = Some(super::syntax::LineValue {
                     value,
                     trailing_comment,

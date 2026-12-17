@@ -1,0 +1,11 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+v: [!<tag:yaml.org,2002:str> "a ] # z",
+  b]
+-- stdout
+v: [!<tag:yaml.org,2002:str> "a ] # z",
+  b]
+-- stderr
+-- status
+0

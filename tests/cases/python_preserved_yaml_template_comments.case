@@ -25,6 +25,8 @@ tags: [a,b]
 
 ```yaml
 - See {label("item:   title #1")}
+- See {value or "item:   fallback #1"}
+- See {label(r"item:   title #1")}
 ```
 """
 -- stdout
@@ -52,6 +54,8 @@ tags: [a, b]
 
 ```yaml
 - See {label("item:   title #1")}
+- See {value or "item:   fallback #1"}
+- See {label(r"item:   title #1")}
 ```
 """
 -- stderr

@@ -93,19 +93,30 @@ pub fn format_flow_table(source: &str) -> String {
 
 // Embedded expressions such as `See {label("item:   title")}` are still
 // opaque when the host document supplies the delimiters after YAML parsing.
-pub(super) fn colon_in_quoted_argument(text: &str, colon: usize) -> bool {
+pub(super) fn colon_in_quoted_expression(text: &str, colon: usize) -> bool {
+    let Some(first_opener) = text[..colon].find(['{', '[', '(', '<']) else {
+        return false;
+    };
     let mut quoted_until = 0;
     for (open, _) in text[..colon].match_indices(['\'', '"']) {
-        if open < quoted_until || text[..open].ends_with(char::is_alphanumeric) {
+        // Before the expression, an apostrophe in a word is plain text.
+        // Inside it, the host can prefix a string (for example r"...").
+        if open < quoted_until
+            || open < first_opener && text[..open].ends_with(char::is_alphanumeric)
+        {
             continue;
         }
         let Some(close) = quoted_scalar_close(text, open, text.as_bytes()[open]) else {
             continue;
         };
         if close > colon {
-            return text[..open]
-                .trim_ascii_end()
-                .ends_with(['(', '{', '[', '<', ',', '=']);
+            // A call and a fallback (`value or "a: b"`) have the same
+            // boundary. The host language owns the intervening syntax.
+            return [('{', '}'), ('[', ']'), ('(', ')'), ('<', '>')]
+                .into_iter()
+                .any(|(left, right)| {
+                    text[..open].contains(left) && text[close + 1..].contains(right)
+                });
         }
         // The closing quote of `Type "["` cannot open a new argument.
         quoted_until = close + 1;
@@ -155,7 +166,7 @@ pub(super) fn simple_mapping_colon(text: &str) -> Option<usize> {
             '#' if flow_depth == 0 && separated => return None,
             // A colon within a plain key (e.g. 12:30) is text too.
             ':' if flow_depth == 0 && bytes.get(index + 1).is_none_or(u8::is_ascii_whitespace) => {
-                return (!colon_in_quoted_argument(text, index)).then_some(index);
+                return (!colon_in_quoted_expression(text, index)).then_some(index);
             }
             _ => {}
         }

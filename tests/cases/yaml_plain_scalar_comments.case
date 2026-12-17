@@ -1,6 +1,10 @@
 -- args
 format --stdin-file-path input.yaml --verify
 -- stdin
+desc: !md
+  It's fine # example("name: value")
+field: !md
+  See {label("item #1")}
 summary: It's sunny # note
 Today's note: It's [sunny](link) # note
 Today's rank: item #1
@@ -17,6 +21,10 @@ title: 'It''s #1' # rank
 body: !md "---\nsummary: It's sunny # fmt: skip\n---"
 items: ["a \" # b",c] # list
 -- stdout
+desc: !md | # example("name: value")
+  It's fine
+field: !md
+  See {label("item #1")}
 summary: It's sunny # note
 Today's note: It's [sunny](link) # note
 Today's rank: item #1

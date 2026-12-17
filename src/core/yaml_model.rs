@@ -120,13 +120,6 @@ impl YamlAstNode {
         self.invalidate_layout_caches();
     }
 
-    pub(crate) fn reset_parent_entry_preservation(&mut self) {
-        // Attached properties can change whether this scalar is an explicit
-        // target. Its enclosing parser reestablishes any required boundary.
-        self.parent_entry_requires_source = false;
-        self.invalidate_policy_caches();
-    }
-
     pub(crate) fn invalidate_layout_caches(&self) {
         self.clear_inline_width();
         self.clear_flow_inline_width();
