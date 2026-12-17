@@ -774,7 +774,7 @@ fn parse_markdown_blocks(
                 }
                 if compact_markdown {
                     // A rule can be a YAML delimiter, or become one during formatting.
-                    (i + 1..closing).any(|line| nested_markdown_rule(source.line_text(line)))
+                    contains_markdown_rule(source.slice(content))
                 } else {
                     !supports_quarto_comments(name)
                 }
@@ -1719,27 +1719,36 @@ fn heading_ranges(source: &SourceBuffer, line_index: usize) -> Option<(Span, Spa
     ))
 }
 
-// Count a whole line of markers after container prefixes. List formatting
-// can change '*' or '+' to '-', turning even '* --' into a rule. A line
-// ending in inline emphasis must still be parsed on the verification pass.
+// Only accept a rewrite that the same parser will still recognize as a
+// formatted Markdown chunk. Wrapping or changing a YAML value's spelling
+// can put a rule on a line of its own.
+pub(super) fn preserve_rendered_chunk(opening: &str, body: &str) -> bool {
+    matches!(
+        fences::compact_quarto_language(opening).as_deref(),
+        Some("md" | "markdown")
+    ) && contains_markdown_rule(body)
+}
+
+fn contains_markdown_rule(body: &str) -> bool {
+    crate::core::lines::text_lines(body).any(|line| nested_markdown_rule(line.body))
+}
+
+// Only remove container prefixes. Inline emphasis can end a wrapped line
+// immediately before a nested document that must still be verified.
 fn nested_markdown_rule(mut text: &str) -> bool {
-    let prefix =
-        text.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '-' | '*' | '+' | '_'));
-    let markers = &text[prefix.len()..];
-    if markers
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .nth(2)
-        .is_none()
-    {
+    // Find the start of the run once. Rechecking a long line of spaced
+    // bullets for a thematic break after every bullet would be quadratic.
+    let Some(marker @ ('-' | '*' | '_')) = text.trim_end().chars().next_back() else {
         return false;
-    }
+    };
+    let prefix = text.trim_end_matches(|c: char| c == marker || c.is_whitespace());
+    let run_len = text.len() - prefix.len();
     loop {
         text = text.trim_start_matches(|c: char| {
             c.is_whitespace() || matches!(c, '\u{feff}' | '>' | ':' | '~')
         });
-        if text.len() <= markers.len() {
-            return true;
+        if text.len() <= run_len {
+            return thematic_break_at(text);
         }
         if let Some((_, body)) = markdown_list_marker(text) {
             text = body.trim_start();
