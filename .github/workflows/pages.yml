@@ -73,6 +73,13 @@ jobs:
         with:
           path: website/_site
 
+      # deploy-pages looks up the artifact only once. In one reported run,
+      # the first successful lookup came 46 seconds after upload.
+      # https://github.com/actions/deploy-pages/issues/451#issuecomment-7154187216
+      # Revisit this delay when https://github.com/actions/deploy-pages/pull/455 ships.
+      - name: Wait for the Pages artifact to appear
+        run: sleep 60
+
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5.0.1
