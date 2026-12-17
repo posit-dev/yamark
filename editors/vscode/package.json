@@ -7,12 +7,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/t-kalinowski/yamark.git"
+    "url": "https://github.com/posit-dev/yamark.git"
   },
   "bugs": {
-    "url": "https://github.com/t-kalinowski/yamark/issues"
+    "url": "https://github.com/posit-dev/yamark/issues"
   },
-  "homepage": "https://t-kalinowski.github.io/yamark/",
+  "homepage": "https://posit-dev.github.io/yamark/",
   "categories": [
     "Formatters"
   ],

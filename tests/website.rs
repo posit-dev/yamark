@@ -115,8 +115,8 @@ fn public_repo_metadata_is_ready() {
 
     for field in [
         r#"description = "A fast formatter for YAML and Markdown.""#,
-        r#"repository = "https://github.com/t-kalinowski/yamark""#,
-        r#"homepage = "https://t-kalinowski.github.io/yamark/""#,
+        r#"repository = "https://github.com/posit-dev/yamark""#,
+        r#"homepage = "https://posit-dev.github.io/yamark/""#,
         r#"readme = "README.md""#,
     ] {
         assert!(cargo.contains(field), "Cargo.toml should include {field}");
@@ -128,6 +128,17 @@ fn public_repo_metadata_is_ready() {
         "pyproject description should not be a template placeholder"
     );
     assert!(pyproject.contains("description = \"A fast formatter for YAML and Markdown.\""));
+    for field in [
+        r#"Homepage = "https://posit-dev.github.io/yamark/""#,
+        r#"Repository = "https://github.com/posit-dev/yamark""#,
+        r#"Documentation = "https://posit-dev.github.io/yamark/""#,
+        r#"Issues = "https://github.com/posit-dev/yamark/issues""#,
+    ] {
+        assert!(
+            pyproject.contains(field),
+            "pyproject.toml should include {field}"
+        );
+    }
     assert!(pyproject.contains("[build-system]"));
     assert!(pyproject.contains(r#"build-backend = "maturin""#));
     assert!(pyproject.contains("[tool.maturin]"));
@@ -293,9 +304,8 @@ fn release_process_uses_pending_curated_notes() {
     let cargo: toml::Value = toml::from_str(&cargo).unwrap();
     let package_version = cargo["package"]["version"].as_str().unwrap();
     assert!(
-        readme.contains(
-            "[release guide](https://github.com/t-kalinowski/yamark/blob/main/RELEASE.md)"
-        )
+        readme
+            .contains("[release guide](https://github.com/posit-dev/yamark/blob/main/RELEASE.md)")
     );
     for contract in [
         "scripts/set-version.py 0.4.0",

@@ -88,9 +88,9 @@ test("package contributes formatted preview commands for supported files", () =>
 
 test("package has public repository metadata", () => {
   assert.equal(packageJson.repository.type, "git");
-  assert.equal(packageJson.repository.url, "https://github.com/t-kalinowski/yamark.git");
-  assert.equal(packageJson.bugs.url, "https://github.com/t-kalinowski/yamark/issues");
-  assert.equal(packageJson.homepage, "https://t-kalinowski.github.io/yamark/");
+  assert.equal(packageJson.repository.url, "https://github.com/posit-dev/yamark.git");
+  assert.equal(packageJson.bugs.url, "https://github.com/posit-dev/yamark/issues");
+  assert.equal(packageJson.homepage, "https://posit-dev.github.io/yamark/");
 });
 
 test("activates format selection command", () => {

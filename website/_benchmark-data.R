@@ -324,7 +324,7 @@ front_matter_label <- function(outcome) {
 artifact_url <- function(rows) {
   artifact_kind <- basename(dirname(rows$artifact_path[[1]]))
   paste0(
-    "https://github.com/t-kalinowski/yamark/blob/main/docs/benchmarks/",
+    "https://github.com/posit-dev/yamark/blob/main/docs/benchmarks/",
     artifact_kind,
     "/",
     rows$artifact_file[[1]]

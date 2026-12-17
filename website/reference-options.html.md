@@ -3,22 +3,19 @@ title: Formatting settings
 description: Formatting controls, defaults, accepted values, scopes, and interactions.
 ---
 
-Start here when you know which output should change but not where Yamark exposes
-the control. This page groups settings by behavior; the linked
-[configuration](reference-config.qmd),
-[directive](reference-directives.qmd), and [command-line](cli-help.qmd) pages
-give the exact syntax for each surface.
-
 ## Markdown settings
 
-| Behavior | [Directive](reference-directives.qmd#markdown-targets-and-settings) | [Front matter](#document-markdown-options) | [`yamark.toml`](reference-config.qmd#format) | [Command line](cli-help.qmd#yamark-format) | Default |
-| --- | --- | --- | --- | --- | --- |
-| Prose wrapping | `wrap=` | `editor_options.markdown.wrap` | `[format].wrap` | `--wrap` | Column 72 |
-| Table widths | `table-widths=` | `editor_options.markdown.table-widths` | `[format].table_widths` | `--table-widths` | `fit` |
-| Canonical spelling | `canonical=` or `canonical` | `editor_options.markdown.canonical` | - | `--canonical` | Off |
-| Footnote definitions | `footnotes=` | `editor_options.markdown.footnotes` | - | `--preserve-footnotes` | Format |
-| Abbreviations | `abbreviations.add`, `abbreviations.remove` | - | [`[format.abbreviations]`](reference-config.qmd#format.abbreviations) | - | [Built-in rules](#wrapping-values) |
-| Horizontal-rule marker | - | - | `[format].markdown_horizontal_rule` | - | `---` |
+| Behavior | Default | [Command line](cli-help.qmd#yamark-format) | [Directive](reference-directives.qmd#markdown-targets-and-settings) |
+| --- | --- | --- | --- |
+| Prose wrapping | Column 72 | `--wrap` | `wrap=` |
+| Table widths | `fit` | `--table-widths` | `table-widths=` |
+| Canonical spelling | Off | `--canonical` | `canonical=` or `canonical` |
+| Footnote definitions | Format | `--preserve-footnotes` | `footnotes=` |
+| Abbreviations | [Built-in rules](#wrapping-values) | - | `abbreviations.add`, `abbreviations.remove` |
+
+In [front matter](#document-markdown-options), set `wrap`, `table-widths`, `canonical`, or `footnotes` under `editor_options.markdown`.
+
+In [`yamark.toml`](reference-config.qmd#format), set `wrap`, `table_widths`, or `markdown_horizontal_rule` (default `---`) under `[format]`. Use [`[format.abbreviations]`](reference-config.qmd#format.abbreviations) to add or remove abbreviations.
 
 ### Wrapping values
 
@@ -39,11 +36,17 @@ Pandoc's default abbreviations, such as `Dr.`, `fig.`, and `e.g.`, stay on the s
 
 An abbreviation followed by closing quotation marks or brackets, as in `(e.g.)` or `(lists, vectors, etc.) and`, does not end a sentence either. The word after the closing punctuation may move to the next line.
 
-`c.`, `d.`, `f.`, `ill.`, `n.`, `No.`, `p.`, `pt.`, and `sec.` are treated as abbreviations only when the next whitespace-separated source token starts with an ASCII digit, as in `p. 5` or `No. 5`. Otherwise, they end a sentence, as in `a sample of size n.` or an answer `No.`: sentence wrapping starts a new line after them, and column wrapping may break there. One of these words followed by a sentence starting with a digit, as in `No. 5 people asked.`, is still treated as an abbreviation. Pandoc renders a non-breaking space after these words when the next word is on the same line. A line break after them renders as an ordinary space instead.
+For these words, the next whitespace-separated token in the source determines whether the period ends a sentence.
 
-`al.` is treated as an abbreviation unless the next whitespace-separated source token starts with an uppercase letter: `et al. (2020)` and `et al. showed` continue a sentence, and `et al. We` ends one. Pandoc renders a non-breaking space after `al.` when the next word is on the same line. A line break after it renders as an ordinary space instead.
+| Words | Continue the sentence when the next token… | Examples |
+| --- | --- | --- |
+| `c.`, `d.`, `f.`, `ill.`, `n.`, `No.`, `p.`, `pt.`, `sec.` | Starts with an ASCII digit | `p. 5` and `No. 5 people asked.` both continue. `a sample of size n. We` starts a new sentence at `We`. |
+| `al.` | Does not start with an uppercase letter | `et al. (2020)` and `et al. showed` continue. `et al. We` starts a new sentence at `We`. |
+| `etc.`, `i.i.d.` | Starts with a lowercase letter | `etc. and more` continues. |
 
-Yamark also treats these words, common in technical prose, as abbreviations: `a.k.a.`, `approx.`, `E.g.`, `eg.`, `Eq.`, `Eqs.`, `Fig.`, `Figs.`, `I.e.`, `ie.`, `resp.`, and `w.r.t.`. It treats `etc.` and `i.i.d.` as abbreviations only when the next whitespace-separated source token starts with a lowercase letter, as in `etc. and more`. Otherwise, they end a sentence. Pandoc does not list any of these words and renders an ordinary space after them.
+For the first two rows, Pandoc renders a non-breaking space after the abbreviation when the next word is on the same line and an ordinary space at a line break.
+
+Yamark also recognizes `a.k.a.`, `approx.`, `E.g.`, `eg.`, `Eq.`, `Eqs.`, `Fig.`, `Figs.`, `I.e.`, `ie.`, `resp.`, and `w.r.t.` in technical prose. Pandoc renders an ordinary space after these words, `etc.`, and `i.i.d.`.
 
 ### Correcting a sentence boundary
 

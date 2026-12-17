@@ -321,8 +321,8 @@ Yamark `0.3.0+dev`, built from commit
 Tool versions: `yamark 0.3.0+dev`, `dprint 0.57.4`, `deno 2.9.7 (stable, release, aarch64-apple-darwin)`, `yamlfmt 0.21.0 (Homebrew)`, `prettier 3.8.3`, `yamlfix 1.19.1`, `panache 2.46.0`, `mdformat 1.0.0`.
 
 The tables use the latest complete checked-in
-[single-file results](https://github.com/t-kalinowski/yamark/blob/main/docs/benchmarks/big/240432ea9f6829d4f783514ceba42c3aac0a6e18.json) and
-[directory results](https://github.com/t-kalinowski/yamark/blob/main/docs/benchmarks/yaml/240432ea9f6829d4f783514ceba42c3aac0a6e18.json). The artifacts
+[single-file results](https://github.com/posit-dev/yamark/blob/main/docs/benchmarks/big/240432ea9f6829d4f783514ceba42c3aac0a6e18.json) and
+[directory results](https://github.com/posit-dev/yamark/blob/main/docs/benchmarks/yaml/240432ea9f6829d4f783514ceba42c3aac0a6e18.json). The artifacts
 record the full per-run timings, output hashes, git commit, and host details. A
 table renders only when every tool in its roster completes the benchmark.
 
@@ -330,7 +330,7 @@ table renders only when every tool in its roster completes the benchmark.
 
 ```sh
 tools/bench/big.py --reps 20 --warmups 2
-tools/bench/run.py --invocation directory --files 500 --items 540 \
+tools/bench/run.py --corpus-shape flow-heavy --invocation directory --files 500 --items 540 \
   --reps 7 --warmups 1 \
   --tools yamark,yamlfmt,prettier,yamlfix,dprint-yaml,deno-fmt
 ```

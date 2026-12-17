@@ -1,21 +1,39 @@
 <!-- Draft notes for the next release here as user-facing changes land. See RELEASE.md. -->
 
-`--wrap sentence` and `--wrap sentence:<n>` now use compact Markdown pipe tables. Editing a cell no longer changes the padding in other rows, keeping Git diffs small. `--table-widths preserve` still keeps the original widths.
+Yamark 0.7.0 adds file selection with globs, a pre-commit hook, and YAML formatting for Quarto chunk options.
 
-Use `yamark format -g '*.md' .` to format only `.md` files. Repeat `-g` or `--glob` to combine patterns, as in `yamark format -g '*.{md,qmd}' -g '!template/' .`. The same filters work with `--check` and `--diff`.
+## Command line
 
-To format the current directory in place, use `yamark format .`. Running `yamark format` by itself now shows help. In-place writes require a path, even when the directory contains a `yamark.toml`. To check or preview changes, use `yamark format --check .` or `yamark format --diff .`. Both still default to the current directory when the path is omitted.
+### Before you upgrade
 
-Directory walks now include hidden paths such as `.agents/skills` and `.github/workflows`. Yamark still respects ignore files and skips common dependency directories, Quarto output and pkgdown sites by default.
+- **Pass a path to write files.** Use `yamark format .` for the current directory. Bare `yamark format` now shows help, even with a `yamark.toml`. Both `--check` and `--diff` still default to the current directory.
+- **Preview hidden files.** Directory walks now include paths such as `.github/workflows`. Run `yamark format --diff .` to see what would change. Yamark respects ignore files and skips common dependency directories, Quarto output and pkgdown sites by default.
+- **Retire the experimental Git filter.** If you enabled it, [remove the driver and attributes](https://posit-dev.github.io/yamark/git-filter.html) in each clone before upgrading. Yamark no longer provides the `git-filter` commands.
 
-Set `include` and `exclude` under `[format]` in `yamark.toml` to select files for directory walks, explicit paths and editor formatting. For example, `include = ["**/*", "_site/README.md"]` adds one file to the default selection. `exclude` always wins. Excluded stdin passes through unchanged.
+### Choosing files
 
-The experimental `yamark git-filter` commands and the VS Code filtered diff have been removed. If you enabled the filter, [remove the driver and attributes](https://posit-dev.github.io/yamark/git-filter.html) in each clone before upgrading.
+- Use `yamark format -g '*.{md,qmd}' -g '!template/' .` to format Markdown and Quarto files outside directories named `template`. The same globs work with `--check` and `--diff`.
+- Set [`include` and `exclude`](https://posit-dev.github.io/yamark/reference-config.html#excluded-files) under `[format]` in `yamark.toml` to share ripgrep globs across the CLI and editors. Exclusions take precedence, even for explicit paths. Excluded stdin passes through unchanged.
+- A symlinked `yamark.toml` uses the directory containing the link as the project root. `[paths]` overrides now match new files on Windows and through symlinked directories.
+- The [`yamark-format` pre-commit hook](https://posit-dev.github.io/yamark/usage.html#pre-commit) formats staged files. If a file changes, the commit stops so you can review and stage the edits.
 
-Yamark now provides a [pre-commit hook](https://posit-dev.github.io/yamark/usage.html#pre-commit) named `yamark-format`. It formats staged files when you commit. If a file changes, the commit stops so you can review and stage the edits.
+### Markdown and Quarto
 
-`[paths]` overrides now match a `--stdin-file-path` that does not exist on disk on Windows, or when the path passes through a symlinked directory. Previously these paths could fail to match the config directory.
+- Sentence wrapping now uses compact pipe tables. Widening a cell changes only its row. Use `--table-widths preserve` to keep the original widths.
+- Yamark formats [leading `#|` options](https://posit-dev.github.io/yamark/reference-files.html#quarto-chunks) separately from code and prose. For example, `#| fig-width: [3,4]` becomes `#| fig-width: [3, 4]`. In top-level R chunks using knitr, `--prose-width` can also wrap long captions.
+- Compact R and Python headers such as `{r,echo=FALSE}` now select the configured formatter. Yamark preserves blank lines that keep code comments from becoming chunk options.
+- Fenced Markdown examples retain trailing spaces in YAML front matter.
 
-Yamark now preserves quotes around YAML 1.1 boolean spellings such as `"yes"`, `"no"`, `"on"`, and `"off"`. This prevents Helm and kubectl from interpreting those strings as booleans.
+### YAML
 
-Yamark leaves a YAML file unchanged when any line starts with a configured template opener such as `{{` after optional whitespace. This preserves indentation that can affect the rendered YAML.
+- Strings such as `"yes"` and `"off"` keep their quotes so Helm and kubectl read them as strings. Plain `yes` stays plain.
+- A line starting with a configured template opener such as `{{` after optional whitespace leaves the entire file unchanged. Inline expressions such as `name: {{ value }}` still allow surrounding YAML to format.
+- Trailing comments stay outside plain values such as `summary: It's sunny # note`.
+- Tagged or anchored block scalars on the document marker line, such as `--- !!str |`, stay intact. Empty literal blocks targeted by an embedded formatter keep their block style.
+- When a nested flow collection cannot expand at its final indentation, Yamark preserves the document instead of panicking.
+
+## VS Code and Positron
+
+The `Yamark: Open Filtered Working Tree Diff` command was removed with the Git filter.
+
+[Full changelog](https://github.com/posit-dev/yamark/compare/v0.6.1...v0.7.0)

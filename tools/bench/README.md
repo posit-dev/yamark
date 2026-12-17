@@ -107,7 +107,7 @@ Directory mode passes the copied corpus root to the formatter once and lets the 
 
 ```sh
 tools/bench/run.py --corpus-shape flow-heavy --invocation directory --files 500 --items 540 \
-  --reps 3 --warmups 1 \
+  --reps 7 --warmups 1 \
   --tools yamark,yamlfmt,prettier,yamlfix,dprint-yaml,deno-fmt
 ```
 

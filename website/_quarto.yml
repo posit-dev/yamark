@@ -9,9 +9,9 @@ project:
 website:
   title: Yamark
   description: A fast formatter for YAML and Markdown.
-  site-url: https://t-kalinowski.github.io/yamark/
+  site-url: https://posit-dev.github.io/yamark/
   favicon: assets/favicon.svg
-  repo-url: https://github.com/t-kalinowski/yamark
+  repo-url: https://github.com/posit-dev/yamark
   repo-branch: main
   repo-subdir: website
   repo-actions: [edit, issue]
@@ -52,7 +52,7 @@ website:
         href: https://pypi.org/project/yamark/
         target: _blank
       - icon: github
-        href: https://github.com/t-kalinowski/yamark
+        href: https://github.com/posit-dev/yamark
         target: _blank
         aria-label: Yamark on GitHub
   page-footer:

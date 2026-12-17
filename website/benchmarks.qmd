@@ -176,7 +176,7 @@ table renders only when every tool in its roster completes the benchmark.
 
 ```sh
 tools/bench/big.py --reps 20 --warmups 2
-tools/bench/run.py --invocation directory --files 500 --items 540 \
+tools/bench/run.py --corpus-shape flow-heavy --invocation directory --files 500 --items 540 \
   --reps 7 --warmups 1 \
   --tools yamark,yamlfmt,prettier,yamlfix,dprint-yaml,deno-fmt
 ```

@@ -75,6 +75,11 @@ a:hover {
   color: var(--yamark-teal-strong);
 }
 
+/* The browser can jump to a section before Quarto measures the fixed navbar. */
+body.nav-fixed:not([data-bs-offset]) section:target {
+  scroll-margin-top: 4.5rem;
+}
+
 #quarto-content.page-layout-article .content {
   max-width: 1120px;
 }
@@ -341,6 +346,20 @@ pre.yamark-cli-help span[style*="#555555"] {
 
 code {
   color: color-mix(in srgb, var(--yamark-teal-strong) 75%, var(--yamark-ink));
+}
+
+main :is(p, li, h2, h3) > code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+main table.table {
+  display: block;
+  overflow-x: auto;
+}
+
+#markdown-settings > table code {
+  white-space: nowrap;
 }
 
 .perf-table,
