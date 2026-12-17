@@ -121,6 +121,32 @@ pub(super) fn code_fence_language(text: &str) -> Option<String> {
     code_fence_info(text).and_then(code_fence_language_from_info)
 }
 
+// In {yaml,echo=FALSE} the language and first option share a token.
+// Read the language before a quoted option can be mistaken for a class.
+pub(super) fn compact_quarto_language(text: &str) -> Option<String> {
+    let inner = braced_code_fence_inner(code_fence_info(text)?)?;
+    let (name, options) = inner.trim_start().split_once(',')?;
+    if name.contains(char::is_whitespace)
+        || options.is_empty()
+        || options.starts_with(char::is_whitespace)
+    {
+        return None;
+    }
+    let language = code_fence_language_token(name)?;
+    // An attached label alone also makes a YAML header compact.
+    (options.contains('=') || matches!(language.as_str(), "yaml" | "yml")).then_some(language)
+}
+
+// knitr can override the header language in either set of options.
+// A quoted key can use escapes, e.g. "\u0065ngine". Leave ambiguous
+// chunks intact instead of evaluating R expressions or decoding YAML.
+pub(super) fn may_override_engine(opening: &str, body: &str) -> bool {
+    let (preamble, _) = crate::core::emit::split_renderer_preamble(body);
+    [opening, preamble]
+        .iter()
+        .any(|text| text.contains("engine") || text.contains('\\'))
+}
+
 pub(super) fn code_fence_info(text: &str) -> Option<&str> {
     let fence = code_fence_at(text)?;
     Some(text.trim_start()[fence.len..].trim())
@@ -252,7 +278,7 @@ pub(super) fn code_cell_formatter_body(
 
 pub(super) fn normalized_code_fence_opening(
     line: &str,
-    normalize_generic_info: bool,
+    supported_language_behavior: bool,
     options: FormatOptions,
 ) -> Option<String> {
     let (body, newline) = split_line_ending(line);
@@ -264,12 +290,13 @@ pub(super) fn normalized_code_fence_opening(
     if info.is_empty() {
         return None;
     }
-    let promote_quarto_options = !matches!(options.markdown_wrap, MarkdownWrap::None)
+    let promote_quarto_options = supported_language_behavior
+        && !matches!(options.markdown_wrap, MarkdownWrap::None)
         && body.chars().count() > options.markdown_wrap.column_width().unwrap_or(72);
     let normalized_info = normalize_code_fence_info(
         info,
         newline,
-        normalize_generic_info,
+        supported_language_behavior,
         promote_quarto_options,
     )
     .or_else(|| {
@@ -326,7 +353,7 @@ pub(super) fn quarto_option_language(text: &str) -> Option<String> {
     code_fence_language_token(first).filter(|name| !matches!(name.as_str(), "yaml" | "yml"))
 }
 
-pub(super) fn promoted_quarto_opening(opening: &str) -> Option<(&str, &str)> {
+pub(crate) fn promoted_quarto_opening(opening: &str) -> Option<(&str, &str)> {
     let header = text_lines(opening).next()?.full;
     let options = &opening[header.len()..];
     (!options.is_empty()).then_some((header, options))
@@ -585,7 +612,12 @@ fn promote_quarto_chunk_header(inner: &str, newline: &str) -> Option<String> {
         {
             return None;
         }
-        lines.push(format!("#| {key}: {value}"));
+        let line = format!("#| {key}: {value}");
+        // Moving an option must not create a directive on the next pass.
+        if quarto_skip_line(line.trim_start_matches("#|")) {
+            return None;
+        }
+        lines.push(line);
     }
     Some(format!("{{{language}}}{newline}{}", lines.join(newline)))
 }

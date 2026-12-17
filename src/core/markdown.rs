@@ -24,7 +24,6 @@ use containers::{
     definition_list_supported, footnote_block_end, footnote_definition_at, list_block_end,
     list_block_supported, list_item_at,
 };
-pub(crate) use fences::simple_quarto_options;
 use fences::{
     backtick_fence_has_trailing_info, code_cell_formatter_body, code_fence_at,
     code_fence_code_cell_without_language, code_fence_info, code_fence_is_code_cell,
@@ -32,6 +31,7 @@ use fences::{
     code_fence_raw_format, find_code_fence_closing, normalized_code_fence_opening,
     quarto_options_end,
 };
+pub(crate) use fences::{promoted_quarto_opening, simple_quarto_options};
 use frontmatter::{find_front_matter_closing, front_matter_markdown_delta, front_matter_opening};
 pub(crate) use list::{
     ListBlockKind, ListItem, ListStructure, leading_spaces as leading_list_spaces,
@@ -42,6 +42,12 @@ use planning::{
     push_structural_markdown_format_node, validate_markdown_format_target,
 };
 pub(crate) use planning::{document_emit_options, finalize_document, release_planning};
+
+// Other languages can use different markers. A leading `#|` in a Markdown
+// example can even be part of an indented code block.
+pub(super) fn supports_quarto_comments(language: &str) -> bool {
+    matches!(language, "r" | "python")
+}
 
 pub(crate) fn parse_markdown(
     source: &SourceBuffer,
@@ -751,7 +757,15 @@ fn parse_markdown_blocks(
                 i = closing + 1;
                 continue;
             }
-            let language = code_fence_language(text);
+            let compact = fences::compact_quarto_language(text);
+            // Container fragments lack the caller's formatter registry.
+            let preserve_compact = compact.as_deref().is_some_and(|name| {
+                in_container
+                    || !supports_quarto_comments(name)
+                    || fences::may_override_engine(text, source.slice(content))
+            });
+            let is_compact = compact.is_some();
+            let language = compact.or_else(|| code_fence_language(text));
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
             let prefix_end = quarto_options_end(source, i + 1, closing);
@@ -761,7 +775,8 @@ fn parse_markdown_blocks(
             let option_language = has_options
                 .then(|| fences::quarto_option_language(text))
                 .flatten();
-            let local_skip = code_fence_local_skip(text) || prefix_end.is_none();
+            let local_skip =
+                code_fence_local_skip(text) || prefix_end.is_none() || preserve_compact;
             let language_has_formatter = language.as_deref().is_some_and(|language| {
                 crate::plugins::PluginRegistry::is_known_formatter(config, language)
             });
@@ -778,7 +793,8 @@ fn parse_markdown_blocks(
                 || raw_format
                 || code_cell_without_language;
             if local_skip
-                && (matches!(language.as_deref(), Some("markdown" | "md"))
+                && (is_compact
+                    || matches!(language.as_deref(), Some("markdown" | "md"))
                     || option_language.is_some())
             {
                 // Keep the fence plan so enclosing fragments retain verbatim spans.
@@ -806,8 +822,8 @@ fn parse_markdown_blocks(
                 local_skip || supported_language_behavior,
             )?;
             let nested_config = config_for_directive_state(config, &state_value);
-            // When the body parser cannot identify a compact header, keep
-            // its options untouched unless promotion supplies a new opening.
+            // A Pandoc class such as {.julia, echo=TRUE} only becomes a
+            // Quarto opening if promotion rewrites it to {julia}.
             let authored_chunk = option_language.is_some() && option_language == language;
             let promoted_language = if has_options && !authored_chunk {
                 normalized_opening
@@ -817,7 +833,7 @@ fn parse_markdown_blocks(
             } else {
                 None
             };
-            let nested = if local_skip {
+            let nested = if local_skip || state_value.preserve {
                 None
             } else {
                 match language.as_deref().or(promoted_language.as_deref()) {

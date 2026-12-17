@@ -1,5 +1,5 @@
 -- args
-format --stdin-file-path post.qmd --verify --wrap 32 --config tests/fixtures/external_formatter_line_endings.toml
+format --stdin-file-path post.qmd --verify --wrap 32 --config tests/fixtures/fence_info_formatters.toml
 -- stdin
 ```{python, echo=FALSE, warning=FALSE}
 #| # Notebook tags
@@ -10,6 +10,13 @@ x=1
 
 ```python
 #| values: [a,b]
+x=1
+```
+
+```{python}
+
+
+#| tags: [hide-cell]
 x=1
 ```
 
@@ -30,6 +37,13 @@ x = 1
 
 ```python
 #| values: [a,b]
+x = 1
+```
+
+```{python}
+
+
+#| tags: [hide-cell]
 x = 1
 ```
 

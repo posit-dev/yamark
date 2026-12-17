@@ -1,0 +1,48 @@
+-- args
+format --stdin-file-path post.qmd --wrap 24 --verify
+-- stdin
+~~~~{md,echo=FALSE}
+Some ***important*** information
+
+```yaml
+x: 1
+```
+~~~~
+
+```{markdown,echo=FALSE,warning=FALSE}
+#| tags: [a,b]
+This line is longer than the limit.
+```
+
+```{md,caption="This .yaml title"}
+tags: [a,b]
+```
+
+```{md, echo=FALSE}
+This line is longer than the limit.
+```
+-- stdout
+~~~~{md,echo=FALSE}
+Some ***important*** information
+
+```yaml
+x: 1
+```
+~~~~
+
+```{markdown,echo=FALSE,warning=FALSE}
+#| tags: [a,b]
+This line is longer than the limit.
+```
+
+```{md,caption="This .yaml title"}
+tags: [a,b]
+```
+
+```{md, echo=FALSE}
+This line is longer than
+the limit.
+```
+-- stderr
+-- status
+0
