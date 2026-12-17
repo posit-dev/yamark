@@ -8,7 +8,8 @@ use super::scalar::{
 };
 use super::simple::{format_markdown_yaml_block_value, format_simple_yaml_line, strip_newline};
 use super::syntax::{
-    find_trailing_comment, indentation, line_ending_for_span, scalar_metadata, yaml_error_at,
+    block_scalar_value_start, find_trailing_comment, indentation, line_ending_for_span,
+    scalar_metadata, yaml_error_at,
 };
 use crate::core::document::{Document, FormatOptions};
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
@@ -605,7 +606,8 @@ fn formatted_ends_with_multiple_line_endings(formatted: &str) -> bool {
 
 fn rewrite_yaml_block_chomp(header: &str, chomp: YamlBlockChomp) -> String {
     let (body, newline) = strip_newline(header);
-    let comment_start = find_trailing_comment(body, 0).unwrap_or(body.len());
+    let (value_start, _) = block_scalar_value_start(body);
+    let comment_start = find_trailing_comment(body, value_start).unwrap_or(body.len());
     let Some(marker) = body[..comment_start].rfind(['|', '>']) else {
         return header.to_owned();
     };

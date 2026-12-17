@@ -5,8 +5,10 @@ outer:
  scope:
   title: ok
   Today's picks: ["item #1"]
+  Today's title: 'item #1'
   6" shelf: [a,b]
 Today's names: [O'Keefe, D'Arcy]
+Today's note: !md It's fine # note
 entries:
   - O'Keefe: [x,y]
     'quoted: key': [p,q]
@@ -15,8 +17,11 @@ outer:
   scope:
     title: ok
     Today's picks: ["item #1"]
+    Today's title: 'item #1'
     6" shelf: [a, b]
 Today's names: [O'Keefe, D'Arcy]
+Today's note: !md | # note
+  It's fine
 entries:
   - O'Keefe: [x, y]
     'quoted: key': [p, q]

@@ -301,19 +301,14 @@ fn unsupported_sequence_entry_line(text: &str, indent: usize) -> bool {
 }
 
 fn line_starts_unclosed_quoted_scalar(text: &str) -> bool {
-    let end = find_trailing_comment(text, 0).unwrap_or(text.len());
     let Some(start) = yaml_line_value_content_start(text) else {
         return false;
     };
-    if start >= end {
-        return false;
-    }
-    let start = skip_ascii_whitespace(text, start);
-    let start = node_properties_content_start(&text[..end], start);
+    let start = node_properties_content_start(text, start);
     let Some(quote @ (b'\'' | b'"')) = text.as_bytes().get(start).copied() else {
         return false;
     };
-    quoted_scalar_close(&text[..end], start, quote).is_none()
+    quoted_scalar_close(text, start, quote).is_none()
 }
 
 fn yaml_line_value_content_start(text: &str) -> Option<usize> {
@@ -1101,15 +1096,21 @@ fn block_scalar_at_impl(
     } else {
         None
     };
-    // Quotes in tags and anchors do not open a quoted scalar.
-    let header_start = document_value.map_or(0, |start| node_properties_content_start(text, start));
-    let trailing_comment = find_trailing_comment(text, header_start);
+    // Start at the value. Quotes in a key, tag or anchor cannot hide a
+    // comment on a block header such as `Today's picks: !md | # note`.
+    let (value_start, base_indent) = value_start
+        .or(document_value.map(|start| (start, 0)))
+        .unwrap_or_else(|| block_scalar_value_start(text));
+    let marker_index = node_properties_content_start(text, value_start);
+    if !matches!(text.as_bytes().get(marker_index), Some(b'|' | b'>')) {
+        return None;
+    }
+    let trailing_comment = find_trailing_comment(text, marker_index);
     let content_end = trailing_comment
         .map(|comment_start| trim_end_before(text, 0, comment_start))
         .unwrap_or(text.len());
     let trimmed_end = trim_end_before(text, 0, content_end);
     let trimmed = &text[..trimmed_end];
-    let marker_index = trimmed.rfind(['|', '>'])?;
     if !trimmed[marker_index + 1..]
         .chars()
         .all(|ch| matches!(ch, '+' | '-' | '0'..='9' | ' '))
@@ -1117,20 +1118,6 @@ fn block_scalar_at_impl(
         return None;
     }
     let mut header_info = block_scalar_header_info(&trimmed[marker_index + 1..])?;
-    let (value_start, base_indent) = match value_start.or(document_value.map(|start| (start, 0))) {
-        Some((value_start, base_indent)) if value_start <= marker_index => {
-            (value_start, base_indent)
-        }
-        Some(_) => return None,
-        None => block_scalar_value_start(text, marker_index)?,
-    };
-    if document_value.is_some() {
-        if header_start != marker_index {
-            return None;
-        }
-    } else if !block_scalar_metadata_prefix(&text[value_start..marker_index]) {
-        return None;
-    }
     header_info.base_indent = base_indent;
     let mut content_indent = header_info
         .indent
@@ -1205,31 +1192,20 @@ fn block_scalar_header_info(indicators: &str) -> Option<YamlBlockScalarHeader> {
     })
 }
 
-fn block_scalar_value_start(text: &str, marker_index: usize) -> Option<(usize, usize)> {
+pub(super) fn block_scalar_value_start(text: &str) -> (usize, usize) {
     let mut value_start = indentation(text);
     let mut base_indent = value_start;
-    while let Some(marker) = compact_sequence_marker_at(text, value_start)
-        && marker < marker_index
-    {
+    while let Some(marker) = compact_sequence_marker_at(text, value_start) {
         base_indent = marker;
         value_start = skip_ascii_whitespace(text, marker + 1);
     }
     if let Some(marker) = mapping_colon_from(text, value_start)
         .or_else(|| explicit_indicator_at(text, value_start, b'?'))
-        && marker < marker_index
     {
         base_indent = value_start;
         value_start = skip_ascii_whitespace(text, marker + 1);
     }
-    Some((value_start, base_indent))
-}
-
-fn block_scalar_metadata_prefix(prefix: &str) -> bool {
-    let prefix = prefix.trim_ascii();
-    prefix.is_empty()
-        || prefix
-            .split_whitespace()
-            .all(|token| token.starts_with('!') || token.starts_with('&'))
+    (value_start, base_indent)
 }
 
 #[derive(Debug, Clone, Copy)]
