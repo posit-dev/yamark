@@ -1,0 +1,29 @@
+-- args
+format --wrap sentence --stdin-file-path table.md
+-- stdin
+| Key   | Description      |
+|---|---------|
+| id    | A unique identifier for each user in the application. |
+
+| Left   | Plain  | Center |
+|:---|----|:--:|
+| a      | b      | c      |
+
+| Item   | Price  |
+|------|-------:|
+| Apple  |      2 |
+-- stdout
+| Key | Description |
+|---|---------|
+| id | A unique identifier for each user in the application. |
+
+| Left | Plain | Center |
+|:---|----|:--:|
+| a | b | c |
+
+| Item | Price |
+| --- | ---: |
+| Apple | 2 |
+-- stderr
+-- status
+0

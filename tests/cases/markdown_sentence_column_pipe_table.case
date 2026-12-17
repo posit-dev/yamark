@@ -17,7 +17,7 @@ format --stdin-file-path input.md --wrap sentence:72
 | Apples   |      2 |
 -- stdout
 | Item | Qty |
-| :--- | ---: |
+| :----- | ---: |
 | Apples | 2 |
 | Pear | 10 |
 
