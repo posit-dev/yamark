@@ -3,7 +3,7 @@
   "config": {"core.autocrlf": "false"},
   "files": {
     "yamark.toml": "[template]\nreplace_delimiters = [{ open = '<<', close = '>>' }, { open = \" [[\\n\", close = ']]' }]\n",
-    "literal.yml": "body: |\n  << unfinished\ntags: [a,b]\n",
+    "literal.yml": "name: '<< value >>'\r\nbody: |\r\n  << unfinished\r\ntags: [a,b]\r\n",
     "multiline.yml": "body: |\n  [[\n  value ]]\ntags: [a,b]\n",
     "inline.yaml": "body: |\n  {{ value }}\n  [[ value ]]\n  \ufeff<< value >>\nname: '<< value >>'\ntags: [a,b]\n"
   }
@@ -16,7 +16,7 @@ format --verify literal.yml multiline.yml inline.yaml
 -- stderr
 -- git-worktree
 {
-  "literal.yml": "body: |\n  << unfinished\ntags: [a,b]\n",
+  "literal.yml": "name: '<< value >>'\r\nbody: |\r\n  << unfinished\r\ntags: [a,b]\r\n",
   "multiline.yml": "body: |\n  [[\n  value ]]\ntags: [a,b]\n",
   "inline.yaml": "body: |\n  {{ value }}\n  [[ value ]]\n  \ufeff<< value >>\nname: '<< value >>'\ntags: [a, b]\n"
 }

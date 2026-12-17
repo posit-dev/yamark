@@ -110,20 +110,31 @@ fn parse_source_for_formatting(
 // Only the start of an opener is constrained to the line. The opener itself
 // can include indentation or a line break, so match against the full source.
 fn yaml_has_line_leading_template_opener(source: &SourceBuffer, config: &Config) -> bool {
+    let text = source.as_str();
     let content_start = source.bom.map_or(0, Span::end);
-    for line in &source.lines {
-        let tail = &source.as_str()[line.text.start().max(content_start)..];
-        for (offset, ch) in tail.char_indices() {
-            if config
-                .template_delimiters
-                .iter()
-                .any(|d| tail[offset..].starts_with(&d.open))
+    for delimiter in &config.template_delimiters {
+        let opener = memchr::memmem::Finder::new(&delimiter.open);
+        let mut lines = source.lines.iter();
+        let mut start = content_start;
+        while start < text.len() {
+            let Some(offset) = opener.find(&text.as_bytes()[start..]) else {
+                break;
+            };
+            let at = start + offset;
+            let line = lines
+                .find(|line| at < line.full.end())
+                .expect("each match starts on a source line");
+            // The LF in CRLF is not a separate line start.
+            if at <= line.text.end()
+                && text[line.text.start().max(content_start)..at]
+                    .chars()
+                    .all(char::is_whitespace)
             {
                 return true;
             }
-            if matches!(ch, '\r' | '\n') || !ch.is_whitespace() {
-                break;
-            }
+            // Later matches on this line are also inline. An opener can
+            // cross a line break and overlap a match on the next line.
+            start = line.full.end();
         }
     }
     false
