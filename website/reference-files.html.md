@@ -89,7 +89,7 @@ projection.
 | Inline code and math | Preserves contents; formats around | Recognized spans retain authored whitespace and line endings while surrounding prose formats. |
 | Nested image links | Formats when safe | Normalizes and wraps simple nested image labels and long destinations. |
 | Pandoc citations | Formats around | Protects citation spans such as `[@key]` and `[-@key]` while wrapping. |
-| Quarto divs | Formats when supported | Formats supported fenced div bodies recursively. |
+| Quarto divs | Formats when supported | Formats supported fenced div bodies recursively. Skipping a div also skips directives inside it. |
 | YAML fences | Formats | Formats fenced `yaml` and `yml` blocks as YAML unless locally skipped. |
 | Markdown fences | Formats | Formats fenced `markdown` and `md` blocks recursively. |
 | Quarto chunk options | Formats when safe | Formats leading `#|` YAML options separately from the chunk body, even with `--skip-embedded-formatters`. |

@@ -76,6 +76,15 @@ This line is longer than the limit.
 > ```{md,echo=FALSE}
 > This line is longer than the limit.
 > ```
+
+<!-- fmt: skip -->
+::: note
+~~~~{md,echo=FALSE}
+```yaml
+# fmt: off
+```
+~~~~
+:::
 -- stdout
 ~~~~{md,echo=FALSE}
 Some ***important***
@@ -155,6 +164,15 @@ the limit.
 > ```{md,echo=FALSE}
 > This line is longer than the limit.
 > ```
+
+<!-- fmt: skip -->
+::: note
+~~~~{md,echo=FALSE}
+```yaml
+# fmt: off
+```
+~~~~
+:::
 -- stderr
 -- status
 0

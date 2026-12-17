@@ -371,19 +371,23 @@ fn parse_markdown_blocks(
             let closing_span = source.lines[closing].full;
             let content = Span::new(opening.end(), closing_span.start());
             let state_value = doc.state(state).clone();
-            let nested_options = state_value.markdown_options(options);
-            let nested_config = config_for_directive_state(config, &state_value);
-            let nested = doc.push_nested(parse_markdown_blocks(
-                source,
-                content,
-                nested_options,
-                &nested_config,
-                mode,
-                MarkdownScope::Fragment {
-                    options_end: None,
-                    in_container,
-                },
-            )?);
+            let nested = doc.push_nested(if state_value.preserve {
+                // Keep the div boundary for spacing and diagnostics without
+                // interpreting directives inside explicitly skipped content.
+                Document::new(DocumentKind::Markdown, content)
+            } else {
+                parse_markdown_blocks(
+                    source,
+                    content,
+                    state_value.markdown_options(options),
+                    &config_for_directive_state(config, &state_value),
+                    mode,
+                    MarkdownScope::Fragment {
+                        options_end: None,
+                        in_container,
+                    },
+                )?
+            });
             let span = Span::new(opening.start(), closing_span.end());
             validate_markdown_format_target(source, &doc, state, span, true)?;
             doc.push_node(Node {
