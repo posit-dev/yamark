@@ -3,8 +3,8 @@
 use super::YamlParser;
 use super::parse::config_for_directive_state;
 use super::syntax::{
-    LineValue, document_marker, document_marker_line_info, scalar_metadata,
-    standard_yaml_directive, tab_in_indentation, yaml_error_at,
+    LineValue, document_marker, document_marker_line_info, plain_scalar_comment_start,
+    scalar_metadata, standard_yaml_directive, tab_in_indentation, yaml_error_at,
 };
 use crate::config::Config;
 use crate::core::directives::{
@@ -154,8 +154,19 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         &self,
         line_value: LineValue,
     ) -> Result<()> {
+        if line_value.trailing_comment.is_none() {
+            return Ok(());
+        }
         let metadata = scalar_metadata(self.source, line_value.value);
-        if !self.source.slice(metadata.content).trim_ascii().is_empty() {
+        let content = self.source.slice(metadata.content).trim_ascii();
+        // The line scanner can see a second hash inside an ordinary comment.
+        // Let the plain scalar parser resolve the first hash before checking it.
+        if !content.starts_with(['\'', '"', '[', '{'])
+            && plain_scalar_comment_start(content).is_some()
+        {
+            return Ok(());
+        }
+        if !content.is_empty() {
             self.reject_same_line_yaml_directive(line_value.trailing_comment)?;
         }
         Ok(())

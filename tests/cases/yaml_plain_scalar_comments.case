@@ -7,6 +7,10 @@ Today's rank: item #1
 label: See {label("item #1")}
 size: 6" tall # inches
 weather: It's sunny # It's dry # forecast
+Today's label: It's fine # don't use # fmt: skip
+entries:
+  - # Bob's note: hi
+    [x,y]
 link: https://example.org/it's#top # section
 tagged: !!str &key It's fine # note
 title: 'It''s #1' # rank
@@ -19,6 +23,10 @@ Today's rank: item #1
 label: See {label("item #1")}
 size: 6" tall # inches
 weather: It's sunny # It's dry # forecast
+Today's label: It's fine # don't use # fmt: skip
+entries:
+  - # Bob's note: hi
+    [x,y]
 link: https://example.org/it's#top # section
 tagged: !!str &key It's fine # note
 title: "It's #1" # rank

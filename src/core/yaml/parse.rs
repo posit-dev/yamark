@@ -574,7 +574,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             }
         };
 
-        self.preserve_scalar_entry_header(value, value_line.full.into(), pair_trailing_comment);
+        self.preserve_entry_header(value, value_line.full.into(), pair_trailing_comment);
         Ok((
             YamlMappingPair {
                 leading_trivia: leading.into(),
@@ -826,7 +826,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             }
         };
 
-        self.preserve_scalar_entry_header(value, line.full.into(), pair_trailing_comment);
+        self.preserve_entry_header(value, line.full.into(), pair_trailing_comment);
         Ok((
             YamlMappingPair {
                 leading_trivia: leading.into(),
@@ -903,7 +903,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         Ok(())
     }
 
-    fn preserve_scalar_entry_header(
+    fn preserve_entry_header(
         &mut self,
         value: Option<YamlNodeId>,
         parent_line: Span,
@@ -914,6 +914,17 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         };
         let node = self.ast.node(value);
         let YamlAstKind::Scalar(scalar) = &node.kind else {
+            // Moving a flow value onto the marker line would erase its comment.
+            if parent_comment.is_some()
+                && matches!(
+                    node.kind,
+                    YamlAstKind::FlowSequence(_)
+                        | YamlAstKind::FlowMapping(_)
+                        | YamlAstKind::Alias(_)
+                )
+            {
+                self.ast.node_mut(value).require_parent_entry_preservation();
+            }
             return;
         };
         let state = self.doc.state(node.state);
@@ -1302,7 +1313,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             }
         };
 
-        self.preserve_scalar_entry_header(value, line.full.into(), item_trailing_comment);
+        self.preserve_entry_header(value, line.full.into(), item_trailing_comment);
         Ok((
             YamlSequenceItem {
                 leading_trivia: leading.into(),
@@ -1470,6 +1481,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         }
 
         let line_value = split_line_value_comment(text, value_start, line.text.start());
+        self.reject_populated_same_line_yaml_directive(line_value)?;
         self.line += 1;
         let id = self.push_scalar_line_with_comment(
             line.full.into(),
@@ -1852,9 +1864,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         continuation: PlainScalarContinuation,
     ) -> Result<YamlNodeId> {
         let mut metadata = scalar_metadata(self.source, value);
-        if !self.source.slice(metadata.content).trim_ascii().is_empty() {
-            self.reject_same_line_yaml_directive(trailing_comment)?;
-        }
         if scalar_content_flow_collection_target(self.source, metadata.content).is_some() {
             // Complete flow collections were handled before plain scalars.
             // Do not reinterpret an incomplete collection as a single line.
@@ -1892,7 +1901,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             value.end = extension.value_end;
             metadata.content.end = extension.value_end;
             trailing_comment = extension.trailing_comment;
-            self.reject_same_line_yaml_directive(trailing_comment)?;
         } else if scalar_style(source) == YamlScalarStyle::Plain
             && let Some(offset) = plain_scalar_comment_start(content)
             && !preserves_yaml_template_span(
@@ -1922,6 +1930,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             }
         }
         let source = self.source.slice(metadata.content).trim_ascii();
+        if original.is_none() && !source.is_empty() {
+            self.reject_same_line_yaml_directive(trailing_comment)?;
+        }
         let id = self.push_planned_yaml_node(YamlAstNode::semantic(
             YamlAstKind::Scalar(YamlScalar {
                 style: scalar_style(source),
