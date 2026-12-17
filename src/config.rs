@@ -1,7 +1,7 @@
 mod selection;
 
 use selection::Include;
-pub(crate) use selection::{discover_format_config_path, should_descend};
+pub(crate) use selection::{SelectionCache, discover_format_config_path, should_descend};
 
 use std::collections::BTreeMap;
 use std::env;
