@@ -6,6 +6,8 @@ Some ***important*** information
 
 ```yaml
 tags: [a,b]
+items:
+  - "--"
 ```
 ~~~~
 
@@ -23,30 +25,26 @@ tags: [a,b]
 This line is longer than the limit.
 ```
 
-```{md,echo=FALSE,warning=FALSE}
+~~~~{md,echo=FALSE}
+```{md, echo=FALSE,warning=FALSE}
 <!-- fmt: template.delimiters "<<" ">>" -->
 
-This line is longer than the limit.
+First. Second.
+```
+~~~~
+
+```{md,echo=FALSE}
+#| label: sample
+# | fig-cap: |
+# |   Caption
 ```
 
 ```{md,echo=FALSE}
-> > * * *
-> > title: Visible
-> >
-> > * * *
+> * * *
+> title: Visible
+>
+> * * *
 ```
-
-~~~~{md,echo=FALSE}
-* -- `a-very-long-option-value`
-* Real entry
-~~~~
-
-~~~~{md,echo=FALSE}
-#| tags: [a,b]
-```yaml
-- "--"
-```
-~~~~
 
 ```{md,echo=FALSE}
 #| label: demo
@@ -69,6 +67,8 @@ information
 
 ```yaml
 tags: [a, b]
+items:
+  - --
 ```
 ~~~~
 
@@ -87,31 +87,26 @@ tags: [a,b]
 This line is longer than the limit.
 ```
 
-```{md,echo=FALSE,warning=FALSE}
+~~~~{md,echo=FALSE}
+```{md, echo=FALSE,warning=FALSE}
 <!-- fmt: template.delimiters "<<" ">>" -->
 
-This line is longer than
-the limit.
+First. Second.
+```
+~~~~
+
+```{md,echo=FALSE}
+#| label: sample
+# | fig-cap: |
+# |   Caption
 ```
 
 ```{md,echo=FALSE}
-> > * * *
-> > title: Visible
-> >
-> > * * *
+> * * *
+> title: Visible
+>
+> * * *
 ```
-
-~~~~{md,echo=FALSE}
-* -- `a-very-long-option-value`
-* Real entry
-~~~~
-
-~~~~{md,echo=FALSE}
-#| tags: [a,b]
-```yaml
-- "--"
-```
-~~~~
 
 ```{md,echo=FALSE}
 #| label: demo

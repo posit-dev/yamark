@@ -305,7 +305,14 @@ fn emit_document_inner(
                 safety,
                 ..
             } => {
-                let rendered = if let Some(nested) = nested {
+                let start = emit_opening(
+                    &mut out,
+                    source,
+                    *opening,
+                    normalized_opening.as_deref(),
+                    quarto,
+                );
+                if let Some(nested) = nested {
                     let mut nested_output = emit_document_inner(
                         source,
                         &document.nested[*nested],
@@ -323,35 +330,13 @@ fn emit_document_inner(
                             .push_str(line_ending_for_span(source, *opening));
                     }
                     ensure_code_fence_safe(&nested_output.text, *safety, source, *opening)?;
-                    Some(nested_output)
+                    // The nested Markdown parser preserved the option prefix
+                    // while classifying blocks across this boundary.
+                    out.push_fragment_from(&nested_output, start - opening.end);
                 } else {
-                    None
-                };
-                // Decide before writing the opening or any formatted #| lines.
-                if let Some(body) = &rendered
-                    && crate::core::markdown::preserve_rendered_chunk(
-                        source.slice(*opening),
-                        &body.text,
-                    )
-                {
-                    out.push_verbatim(source.slice(node.span), true);
-                } else {
-                    let start = emit_opening(
-                        &mut out,
-                        source,
-                        *opening,
-                        normalized_opening.as_deref(),
-                        quarto,
-                    );
-                    if let Some(body) = rendered {
-                        // The nested Markdown parser preserved the option prefix
-                        // while classifying blocks across this boundary.
-                        out.push_fragment_from(&body, start - opening.end);
-                    } else {
-                        out.push_str(source.slice(Span::new(start, closing.start)));
-                    }
-                    out.push_str(source.slice(*closing));
+                    out.push_str(source.slice(Span::new(start, closing.start)));
                 }
+                out.push_str(source.slice(*closing));
             }
             EmitPlan::MarkdownDiv {
                 opening,

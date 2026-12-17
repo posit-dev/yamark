@@ -28,6 +28,11 @@ Outside   first. Outside   second.
 ```{yaml,echo=FALSE}
 values: [a,b]
 ```
+
+```{md,echo=FALSE}
+* -- `a-very-long-option-value`
+* Real entry
+```
 -- stdout
 <!-- fmt: skip -->
 ```markdown
@@ -57,6 +62,11 @@ Outside second.
 ```{yaml,echo=FALSE}
 values: [a,b]
 ```
+
+```{md,echo=FALSE}
+* -- `a-very-long-option-value`
+* Real entry
+```
 -- stderr
 input.md:2:1: note: markdown trace: skipped kind=CodeFence emit=MarkdownCodeFence reason=formatting_disabled
 input.md:7:1: note: markdown trace: skipped kind=QuartoDiv emit=MarkdownDiv reason=formatting_disabled
@@ -64,6 +74,7 @@ input.md:11:1: note: markdown trace: formatted kind=Paragraph emit=MarkdownParag
 input.md:13:1: note: markdown trace: formatted kind=CodeFence emit=MarkdownCodeFence
 input.md:17:1: note: markdown trace: formatted kind=CodeFence emit=MarkdownCodeFence
 input.md:25:1: note: markdown trace: skipped kind=CodeFence emit=MarkdownCodeFence reason=formatting_disabled
+input.md:29:1: note: markdown trace: skipped kind=CodeFence emit=MarkdownCodeFence reason=formatting_disabled
 input.md:14:1: note: markdown trace: formatted kind=Heading emit=MarkdownHeading
 input.md:18:1: note: markdown trace: skipped kind=CodeFence emit=MarkdownCodeFence reason=skip_file
 -- status

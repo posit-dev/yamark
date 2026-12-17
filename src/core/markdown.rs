@@ -17,7 +17,6 @@ use crate::core::directives::{
 use crate::core::document::{
     Document, DocumentKind, EmitPlan, FormatOptions, MarkdownNodeKind, Node, NodeKind,
 };
-use crate::core::markdown_marker::markdown_list_marker;
 use crate::core::source::{SourceBuffer, Span};
 use crate::diagnostic::Result;
 use containers::{
@@ -759,6 +758,7 @@ fn parse_markdown_blocks(
             }
             let compact = fences::compact_quarto_language(text);
             let compact_markdown = matches!(compact.as_deref(), Some("md" | "markdown"));
+            let prefix_end = quarto_options_end(source, i + 1, closing);
             let preserve_compact = compact.as_deref().is_some_and(|name| {
                 // Inline YAML scalars use the same fragments as containers.
                 // If one becomes a block scalar, keep compact fences out of
@@ -773,8 +773,8 @@ fn parse_markdown_blocks(
                     return true;
                 }
                 if compact_markdown {
-                    // A rule can be a YAML delimiter, or become one during formatting.
-                    contains_markdown_rule(source.slice(content))
+                    !prefix_end
+                        .is_some_and(|start| simple_compact_markdown_body(source, start, closing))
                 } else {
                     !supports_quarto_comments(name)
                 }
@@ -783,7 +783,6 @@ fn parse_markdown_blocks(
             let language = compact.or_else(|| code_fence_language(text));
             let raw_format = code_fence_raw_format(text);
             let code_cell_without_language = code_fence_code_cell_without_language(text);
-            let prefix_end = quarto_options_end(source, i + 1, closing);
             // A YAML fence owns its comments, including leading `#|` lines.
             let has_options =
                 prefix_end != Some(i + 1) && !matches!(language.as_deref(), Some("yaml" | "yml"));
@@ -818,7 +817,7 @@ fn parse_markdown_blocks(
             let state = engine.state_for_node(&mut doc, true);
             let state_value = doc.state(state).clone();
             let nested_options = state_value.markdown_options(options);
-            // Adding #| lines to compact Markdown can change a leading directive's scope.
+            // Keep the compact opening and its option boundary on both passes.
             let normalized_opening = (!local_skip && !compact_markdown)
                 .then(|| {
                     normalized_code_fence_opening(
@@ -1719,51 +1718,31 @@ fn heading_ranges(source: &SourceBuffer, line_index: usize) -> Option<(Span, Spa
     ))
 }
 
-// Only accept a rewrite that the same parser will still recognize as a
-// formatted Markdown chunk. Wrapping or changing a YAML value's spelling
-// can put a rule on a line of its own.
-pub(super) fn preserve_rendered_chunk(opening: &str, body: &str) -> bool {
-    matches!(
-        fences::compact_quarto_language(opening).as_deref(),
-        Some("md" | "markdown")
-    ) && contains_markdown_rule(body)
-}
-
-fn contains_markdown_rule(body: &str) -> bool {
-    crate::core::lines::text_lines(body).any(|line| nested_markdown_rule(line.body))
-}
-
-// Only remove container prefixes. Inline emphasis can end a wrapped line
-// immediately before a nested document that must still be verified.
-fn nested_markdown_rule(mut text: &str) -> bool {
-    // Find the start of the run once. Rechecking a long line of spaced
-    // bullets for a thematic break after every bullet would be quadratic.
-    let Some(marker @ ('-' | '*' | '_')) = text.trim_end().chars().next_back() else {
-        return false;
-    };
-    let prefix = text.trim_end_matches(|c: char| c == marker || c.is_whitespace());
-    let run_len = text.len() - prefix.len();
-    loop {
-        text = text.trim_start_matches(|c: char| {
-            c.is_whitespace() || matches!(c, '\u{feff}' | '>' | ':' | '~')
-        });
-        if text.len() <= run_len {
-            return thematic_break_at(text);
-        }
-        if let Some((_, body)) = markdown_list_marker(text) {
-            text = body.trim_start();
-            if let Some(checkbox) = list::task_checkbox(text) {
-                text = &text[checkbox.len()..];
+// Limit compact Markdown to prose and plain YAML fences. Use the same
+// block starts that wrapping avoids creating, and leave the contents of
+// a YAML fence to its parser on both formatting and verification passes.
+fn simple_compact_markdown_body(source: &SourceBuffer, mut line: usize, end: usize) -> bool {
+    while line < end {
+        let text = source.line_text(line);
+        if let Some(fence) = code_fence_at(text) {
+            if !matches!(code_fence_info(text), Some("yaml" | "yml")) {
+                return false;
             }
-        } else if let Some((_, body)) = text
-            .strip_prefix("[^")
-            .and_then(|label| label.split_once("]:"))
+            let Some(closing) = find_code_fence_closing(source, line + 1, end, fence) else {
+                return false;
+            };
+            line = closing + 1;
+            continue;
+        }
+        if text.starts_with('\u{feff}')
+            || markdown_indented_code_at(text)
+            || crate::core::wrap::markdown_block_start_line(text)
         {
-            text = body;
-        } else {
             return false;
         }
+        line += 1;
     }
+    true
 }
 
 fn thematic_break_at(text: &str) -> bool {

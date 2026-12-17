@@ -232,7 +232,7 @@ fn line_span(lines: &[TextLine<'_>], start: usize, end: usize) -> SourceSpan {
     ))
 }
 
-pub(super) fn task_checkbox(body: &str) -> Option<&str> {
+fn task_checkbox(body: &str) -> Option<&str> {
     let bytes = body.as_bytes();
     (bytes.len() >= 3
         && bytes[0] == b'['

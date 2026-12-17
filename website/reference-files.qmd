@@ -173,9 +173,9 @@ Yamark removes trailing ASCII spaces and tabs from YAML fences before formatting
 
 Yamark leaves compact YAML chunks such as `{yaml,echo=FALSE}`, `{yml,echo=FALSE}`, and `{yaml,example}` unchanged, including both fences, any `#|` lines and trailing spaces. Use a space after the comma, as in `{yaml, echo=FALSE}`, to format the body.
 
-Yamark wraps prose and formats nested fences in compact Markdown chunks such as `{md,echo=FALSE}` and `{markdown,echo=FALSE}`. It keeps the header as written because adding `#|` lines can change the scope of a leading directive.
+For compact Markdown chunks such as `{md,echo=FALSE}` and `{markdown,echo=FALSE}`, Yamark formats ordinary paragraphs, supported leading `#|` options, and plain `yaml` or `yml` fences. It keeps the opening as written. This applies to chunks in the document and inside Quarto divs.
 
-Yamark preserves the whole compact Markdown chunk if a line looks like a horizontal rule or could become one during formatting. For example, normalizing the bullet in `* --` would turn a list item into a rule. Keeping original rules also protects YAML front matter and prevents a pair of `***` rules from becoming `---` delimiters that hide visible text as metadata. Inline emphasis such as `Some ***important***` still wraps.
+Yamark leaves the whole compact Markdown chunk unchanged when it sees other block markers, including lists, headings, horizontal rules, Markdown directives, or other nested fences. It also preserves chunks with spaced `# |` option lines. This keeps rules from becoming YAML delimiters and avoids treating option values as headings.
 
 For Quarto header promotion, a supported fence is a YAML or Markdown fence, a
 language with a built-in or configured formatter, or one of the opaque

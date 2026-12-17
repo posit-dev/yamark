@@ -290,7 +290,7 @@ fn single_line_body(source: &str) -> bool {
     !source.contains('\n') && !source.contains('\r')
 }
 
-fn markdown_block_start_line(line: &str) -> bool {
+pub(super) fn markdown_block_start_line(line: &str) -> bool {
     let trimmed = line.trim_start_matches([' ', '\t']);
     let indent = line.len() - trimmed.len();
     indent <= 3
