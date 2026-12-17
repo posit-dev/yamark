@@ -377,6 +377,31 @@ pub(crate) fn apply_plain_comment_policy(
                 return Err((*diagnostic).into());
             }
         }
+        // Only Markdown block scalars own child documents in YAML. A
+        // template anywhere in the scalar protects its entire body, even
+        // when the delimiter was declared after the scalar.
+        if !doc.nested.is_empty() {
+            for node in &ast.nodes {
+                let YamlAstKind::Scalar(scalar) = &node.kind else {
+                    continue;
+                };
+                let Some(child) = scalar.nested else {
+                    continue;
+                };
+                let state = doc.states.get(node.state);
+                let child_policy = if state.preserve
+                    || syntax::preserves_yaml_template_span(
+                        source.slice(node.span),
+                        &state.template_delimiters,
+                    ) {
+                    PlainCommentPolicy::Preserve
+                } else {
+                    policy
+                };
+                apply_plain_comment_policy(source, &mut doc.nested[child as usize], child_policy)?;
+            }
+        }
+        return Ok(());
     }
     for nested in &mut doc.nested {
         apply_plain_comment_policy(source, nested, policy)?;

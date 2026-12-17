@@ -20,6 +20,11 @@ body: !markdown |
 late: See [[ item #3 ]]
   for details
 delayed: See [[ "item # fmt: skip" ]]
+protected: !md |
+  ---
+  title: It's sunny # fmt: skip
+  ---
+  [[ example ]]
 list: [a,b]
 # fmt: template.delimiters "[[" "]]" scope=file
 -- stdout
@@ -42,6 +47,11 @@ body: !markdown |
 late: See [[ item #3 ]]
   for details
 delayed: See [[ "item # fmt: skip" ]]
+protected: !md |
+  ---
+  title: It's sunny # fmt: skip
+  ---
+  [[ example ]]
 list: [a, b]
 # fmt: template.delimiters "[[" "]]" scope=file
 -- stderr

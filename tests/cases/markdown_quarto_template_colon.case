@@ -1,0 +1,27 @@
+-- args
+format --stdin-file-path input.qmd --prose-width 27 --skip-embedded-formatters --verify
+-- stdin
+---
+title: See << "item: #1" >>
+# fmt: template.delimiters "<<" ">>" scope=file
+---
+
+```{r}
+#| fig-cap: Average daily temperatures in June
+plot(x)
+```
+-- stdout
+---
+title: See << "item: #1" >>
+# fmt: template.delimiters "<<" ">>" scope=file
+---
+
+```{r}
+#| fig-cap: >-
+#|   Average daily temperatures
+#|   in June
+plot(x)
+```
+-- stderr
+-- status
+0

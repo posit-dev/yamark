@@ -1812,8 +1812,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let nested_source = SourceBuffer::new(reindent_block_lines(source_body, indent, 0))
             .with_diagnostic_origin(line, column + indent);
         let range = Span::new(0, nested_source.as_str().len());
-        let state = self.doc.state(state);
-        let options = state.markdown_options(self.options);
+        let options = self.doc.state(state).markdown_options(self.options);
         let mut nested = if self.plan_emits {
             crate::core::markdown::parse_markdown(&nested_source, range, options, self.config)?
         } else {
@@ -1824,15 +1823,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 self.config,
             )?
         };
-        // A template can preserve the whole scalar without changing how
-        // explicit Markdown targets in its body are validated.
-        if preserves_yaml_template_span(source_body, &state.template_delimiters) {
-            super::apply_plain_comment_policy(
-                &nested_source,
-                &mut nested,
-                super::PlainCommentPolicy::Preserve,
-            )?;
-        }
         nested.source = Some(nested_source);
         Ok(Some(compact_nested_document_index(
             self.doc.push_nested(nested),
@@ -1919,39 +1909,25 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.reject_same_line_yaml_directive(trailing_comment)?;
         } else if scalar_style(source) == YamlScalarStyle::Plain
             && let Some(offset) = plain_scalar_comment_start(content)
+            // Recover comments hidden by quotes only. A flow opener, a
+            // host expression or a mapping separator makes this ambiguous.
+            && !content[..offset].contains(['[', '{'])
+            && !content[..offset].contains(": ")
+            && !content[..offset].contains(":\t")
             && !preserves_yaml_template_span(
                 self.source.slice(span),
                 &self.doc.state(state).template_delimiters,
             )
         {
-            let prefix = &content[..offset];
-            let opener = prefix.find(['[', '{']);
-            let before_flow = &prefix[..opener.unwrap_or(prefix.len())];
-            // An apostrophe in a key can hide its mapping colon as well.
-            // A plain scalar cannot contain a colon followed by separation.
-            if before_flow.contains(": ") || before_flow.contains(":\t") {
-                return Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
-                    YamlAstKind::Opaque(YamlOpaque {
-                        reason: YamlOpaqueReason::UnsupportedLine,
-                    }),
-                    span,
-                    Vec::new(),
-                    state,
-                )));
-            }
-            // Recover comments hidden by quotes only. Keep the original
-            // boundary when a flow opener or host expression precedes '#'.
-            if opener.is_none() {
-                original = Some(super::syntax::LineValue {
-                    value,
-                    trailing_comment,
-                });
-                let start = metadata.content.start + offset;
-                let end = trailing_comment.map_or(value.end, |comment| comment.end);
-                trailing_comment = Some(Span::new(start, end));
-                value.end = metadata.content.start + prefix.trim_ascii_end().len();
-                metadata.content.end = value.end;
-            }
+            original = Some(super::syntax::LineValue {
+                value,
+                trailing_comment,
+            });
+            let start = metadata.content.start + offset;
+            let end = trailing_comment.map_or(value.end, |comment| comment.end);
+            trailing_comment = Some(Span::new(start, end));
+            value.end = metadata.content.start + content[..offset].trim_ascii_end().len();
+            metadata.content.end = value.end;
         }
         let source = self.source.slice(metadata.content).trim_ascii();
         let id = self.push_planned_yaml_node(YamlAstNode::semantic(
