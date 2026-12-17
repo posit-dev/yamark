@@ -13,8 +13,8 @@ use super::syntax::{
     explicit_key_line, explicit_value_line, flow_collapse_hint_from_standalone_opener,
     flow_collapse_hint_from_value, flow_collection_block_from_value,
     flow_collection_directive_target, indentation, line_has_flow_collapse_hint_value,
-    mapping_colon_at, mapping_colon_from, plain_scalar_continuation_line,
-    preserves_yaml_template_span, quoted_scalar_block_from_value,
+    mapping_colon_at, mapping_colon_from, plain_scalar_comment_start,
+    plain_scalar_continuation_line, preserves_yaml_template_span, quoted_scalar_block_from_value,
     scalar_content_flow_collection_target, scalar_metadata, scalar_style, sequence_line,
     skip_ascii_whitespace, split_line_value_comment, tab_in_indentation, tab_indented_block_at,
     trim_span_ascii, unsupported_flow_block_at, yaml_error_at, yaml_scan_has_active_fmt_directive,
@@ -34,14 +34,6 @@ fn trivia_has_document_marker(trivia: &[YamlTrivia]) -> bool {
     trivia
         .iter()
         .any(|trivia| trivia.kind == YamlTriviaKind::DocumentMarker)
-}
-
-// Only a space or tab can separate a plain scalar from a comment.
-fn plain_scalar_comment_start(text: &str) -> Option<usize> {
-    text.as_bytes()
-        .windows(2)
-        .position(|pair| matches!(pair[0], b' ' | b'\t') && pair[1] == b'#')
-        .map(|offset| offset + 1)
 }
 
 pub(super) fn config_for_directive_state(config: &Config, state: &DirectiveState) -> Config {
@@ -1950,20 +1942,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             Vec::new(),
             state,
         ));
-        // An apostrophe can hide the mapping separator before a flow value,
-        // as in `Today's picks: ["item #1"]`. Keep just that entry intact.
-        // A colon already parsed before the value rules out a missed key.
-        if scalar_style(source) == YamlScalarStyle::Plain
-            && let Some((prefix, _)) = source.split_once(['[', '{'])
-            && (prefix.contains(": ") || prefix.contains(":\t"))
-            && !self
-                .source
-                .slice(Span::new(span.start, value.start))
-                .trim_ascii_end()
-                .ends_with(':')
-        {
-            self.ast.node_mut(id).require_parent_entry_preservation();
-        }
         if let Some(original) = original {
             let diagnostic = self
                 .reject_same_line_yaml_directive(trailing_comment)

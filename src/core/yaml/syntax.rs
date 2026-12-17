@@ -269,9 +269,9 @@ fn unsupported_plain_mapping_key_line(text: &str, indent: usize) -> bool {
 // A colon in a comment such as `# fmt: skip` does not make the key
 // unsupported. The parser still needs to check the directive.
 fn possible_mapping_separator(value: &str) -> bool {
-    value
-        .split_once(": ")
-        .is_some_and(|(prefix, _)| find_trailing_comment(prefix, 0).is_none())
+    value.split_once(": ").is_some_and(|(prefix, _)| {
+        !prefix.starts_with('#') && plain_scalar_comment_start(prefix).is_none()
+    })
 }
 
 fn unsupported_sequence_entry_line(text: &str, indent: usize) -> bool {
@@ -486,6 +486,14 @@ pub(super) fn split_line_value_comment(
         trailing_comment: comment_start
             .map(|comment_start| Span::new(line_start + comment_start, line_start + text.len())),
     }
+}
+
+// Only a space or tab can separate a plain scalar from a comment.
+pub(super) fn plain_scalar_comment_start(text: &str) -> Option<usize> {
+    text.as_bytes()
+        .windows(2)
+        .position(|pair| matches!(pair[0], b' ' | b'\t') && pair[1] == b'#')
+        .map(|offset| offset + 1)
 }
 
 pub(super) fn find_trailing_comment(text: &str, value_start: usize) -> Option<usize> {
