@@ -263,7 +263,15 @@ fn unsupported_plain_mapping_key_line(text: &str, indent: usize) -> bool {
     {
         return false;
     }
-    text[indent..].contains(": ")
+    possible_mapping_separator(&text[indent..])
+}
+
+// A colon in a comment such as `# fmt: skip` does not make the key
+// unsupported. The parser still needs to check the directive.
+fn possible_mapping_separator(value: &str) -> bool {
+    value
+        .split_once(": ")
+        .is_some_and(|(prefix, _)| find_trailing_comment(prefix, 0).is_none())
 }
 
 fn unsupported_sequence_entry_line(text: &str, indent: usize) -> bool {
@@ -289,7 +297,7 @@ fn unsupported_sequence_entry_line(text: &str, indent: usize) -> bool {
     if value.starts_with(['&', '!']) && value.contains(" : ") {
         return true;
     }
-    mapping_colon_from(text, value_start).is_none() && value.contains(": ")
+    mapping_colon_from(text, value_start).is_none() && possible_mapping_separator(value)
 }
 
 fn line_starts_unclosed_quoted_scalar(text: &str) -> bool {

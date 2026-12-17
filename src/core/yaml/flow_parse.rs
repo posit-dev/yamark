@@ -534,6 +534,11 @@ impl<'src, 'ast, 'cfg> FlowParser<'src, 'ast, 'cfg> {
             }
 
             let byte = self.peek_byte()?;
+            // A quote inside plain text must not swallow a comma between
+            // items such as [O'Keefe, D'Arcy]. Keep the collection intact.
+            if self.pos != start && matches!(byte, b'\'' | b'"') {
+                return None;
+            }
             if byte == b'\'' {
                 in_single = true;
                 self.pos += 1;
@@ -870,6 +875,7 @@ impl<'src, 'ast, 'cfg> FlowParser<'src, 'ast, 'cfg> {
             }
 
             match ch {
+                '\'' | '"' if flow_depth == 0 => return None,
                 '\'' => in_single = true,
                 '"' => in_double = true,
                 '#' if flow_depth == 0 && comment_can_start(self.text, start, pos) => break,

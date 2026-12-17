@@ -120,11 +120,15 @@ pub(super) fn simple_mapping_colon(text: &str) -> Option<usize> {
             }
             continue;
         }
+        let separated = index == 0 || matches!(text.as_bytes()[index - 1], b' ' | b'\t');
         match ch {
+            // The apostrophe in `Today's picks` is part of the plain key.
+            '\'' | '"' if flow_depth == 0 && !separated => {}
             '\'' => in_single = true,
             '"' => in_double = true,
             '[' | '{' => flow_depth += 1,
             ']' | '}' => flow_depth = flow_depth.saturating_sub(1),
+            '#' if flow_depth == 0 && separated => return None,
             ':' if flow_depth == 0 => return Some(index),
             _ => {}
         }

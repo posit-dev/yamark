@@ -72,6 +72,8 @@ With `format-trace` enabled, diagnostics inspect finalized retained preservation
 
 ## YAML parsing and planning
 
+The block mapping scanner must recognize the separator in a key like `Today's picks` before deciding where the mapping ends. A quote within a word is plain text. In flow collections the parser preserves ambiguous entries such as `[O'Keefe, D'Arcy]` so a pair of apostrophes cannot hide the comma between items.
+
 `YamlParser` owns the input cursor, trivia, directive engine, and construction of semantic nodes. `YamlPlanner` in `yaml/plan.rs` borrows the source, effective options, document, and YAML arena to select emission plans. It has no input cursor or directive engine. Replanning an existing document uses this borrowed view directly; it does not construct a parser or ingest the YAML again.
 
 These are ownership boundaries, not additional physical passes. Parsing still invokes planning at the existing node-completion points. Constructing a planner only borrows existing storage; it does not allocate a second representation or scan the source. `YamlTemplatePresence` retains conservative source/configuration facts and per-state memoization across these short-lived planner calls.
