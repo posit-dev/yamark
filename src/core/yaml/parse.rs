@@ -1688,6 +1688,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
     ) -> Result<YamlNodeId> {
         self.reject_same_line_yaml_directive(block.trailing_comment)?;
 
+        if block.plain_quote {
+            return self.parse_opaque_flow_node(block.span, leading);
+        }
         let target = flow_collection_directive_target(self.source, block.collection);
         let needs_rollback = self.engine.has_pending_target_directives();
         let engine_checkpoint = needs_rollback.then(|| self.engine.clone());

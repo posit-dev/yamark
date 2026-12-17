@@ -190,7 +190,7 @@ fn unsupported_multiline_flow_collection(source: &SourceBuffer, line: usize, end
         || collection.contains(" : ")
         || collection.contains("::")
         || collection.contains('#')
-        || flow_collection_contains_multiline_quote(collection)
+        || block.multiline_quote
 }
 
 fn flow_collection_closes_at_line_end(text: &str, collection_start: usize) -> bool {
@@ -322,45 +322,6 @@ fn yaml_line_value_content_start(text: &str) -> Option<usize> {
     } else {
         Some(indent)
     }
-}
-
-fn flow_collection_contains_multiline_quote(text: &str) -> bool {
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut escaped = false;
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if in_double {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                in_double = false;
-            } else if ch == '\n' || ch == '\r' {
-                return true;
-            }
-            continue;
-        }
-        if in_single {
-            if ch == '\'' {
-                if chars.peek().is_some_and(|next| *next == '\'') {
-                    chars.next();
-                } else {
-                    in_single = false;
-                }
-            } else if ch == '\n' || ch == '\r' {
-                return true;
-            }
-            continue;
-        }
-        if ch == '\'' {
-            in_single = true;
-        } else if ch == '"' {
-            in_double = true;
-        }
-    }
-    false
 }
 
 pub(super) fn compact_nested_document_index(index: usize) -> u32 {
@@ -1186,8 +1147,8 @@ pub(super) fn block_scalar_value_start(text: &str) -> (usize, usize) {
         base_indent = marker;
         value_start = skip_ascii_whitespace(text, marker + 1);
     }
-    if let Some(marker) = mapping_colon_from(text, value_start)
-        .or_else(|| explicit_indicator_at(text, value_start, b'?'))
+    if let Some(marker) = explicit_indicator_at(text, value_start, b'?')
+        .or_else(|| mapping_colon_from(text, value_start))
     {
         base_indent = value_start;
         value_start = skip_ascii_whitespace(text, marker + 1);
@@ -1201,6 +1162,8 @@ pub(super) struct FlowCollectionBlock {
     pub(super) value: Span,
     pub(super) collection: Span,
     pub(super) trailing_comment: Option<Span>,
+    pub(super) plain_quote: bool,
+    multiline_quote: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1373,6 +1336,9 @@ fn flow_collection_block_at(
     let mut in_single = false;
     let mut in_double = false;
     let mut escaped = false;
+    let mut in_plain = false;
+    let mut plain_quote = false;
+    let mut multiline_quote = false;
 
     for i in line..end {
         let line_info = source.lines[i];
@@ -1414,12 +1380,31 @@ fn flow_collection_block_at(
             }
 
             match byte {
+                // A quote can open a scalar only at the start of an item.
+                // Keep scanning through O'Brien to find the real closing
+                // delimiter, even if the collection spans several lines.
+                b'\'' | b'"' if in_plain => plain_quote = true,
                 b'\'' => in_single = true,
                 b'"' => in_double = true,
                 b'#' if depth > 0 && comment_can_start(text, scan_start, index) => break,
-                b'[' | b'{' => depth += 1,
+                b'[' | b'{' => {
+                    depth += 1;
+                    in_plain = false;
+                }
+                b',' => in_plain = false,
+                b':' if flow_colon_is_value_indicator(text, index, !in_plain) => in_plain = false,
+                b'?' if !in_plain && explicit_indicator_at(text, index, byte).is_some() => {}
+                b'&' | b'!' if !in_plain => {
+                    while bytes.get(index + 1).is_some_and(|next| {
+                        !next.is_ascii_whitespace()
+                            && !matches!(next, b',' | b']' | b'}' | b'[' | b'{')
+                    }) {
+                        index += 1;
+                    }
+                }
                 b']' | b'}' if depth > 0 => {
                     depth -= 1;
+                    in_plain = false;
                     if depth == 0 {
                         let value_end = index + 1;
                         let trailing_comment = trailing_comment_after_flow_close(
@@ -1438,13 +1423,17 @@ fn flow_collection_block_at(
                                 line_info.text.start() + value_end,
                             ),
                             trailing_comment,
+                            plain_quote,
+                            multiline_quote,
                         }));
                     }
                 }
+                _ if !byte.is_ascii_whitespace() => in_plain = true,
                 _ => {}
             }
             index += 1;
         }
+        multiline_quote |= in_double || in_single;
     }
 
     Some(FlowCollectionScan::Incomplete)

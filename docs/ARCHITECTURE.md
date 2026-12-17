@@ -72,7 +72,7 @@ With `format-trace` enabled, diagnostics inspect finalized retained preservation
 
 ## YAML parsing and planning
 
-The block mapping scanner must recognize the separator in a key like `Today's picks` before deciding where the mapping ends. Once a plain key or flow item starts, quotes are ordinary text. The comma in `[O'Keefe, D'Arcy]` still separates two names. The parser preserves incomplete flow collections, including those used as explicit mapping values.
+The block mapping scanner must recognize the separator in a key like `Today's picks` before deciding where the mapping ends. Once a plain key or flow item starts, quotes are ordinary text. The comma in `[O'Keefe, D'Arcy]` still separates two names. The collection scanner locates the closing delimiter before considering a collapse hint. A flow value containing a quote inside a plain item keeps its entire source span, including any continuation lines.
 
 `YamlParser` owns the input cursor, trivia, directive engine, and construction of semantic nodes. `YamlPlanner` in `yaml/plan.rs` borrows the source, effective options, document, and YAML arena to select emission plans. It has no input cursor or directive engine. Replanning an existing document uses this borrowed view directly; it does not construct a parser or ingest the YAML again.
 

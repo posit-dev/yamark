@@ -1,0 +1,21 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+names: {O'Brien: blue, Chris: rose}
+Today's picks: [O'Keefe,
+  James]
+foo:
+  ? 'foo: | # note'
+  : value
+other: [x,y]
+-- stdout
+names: {O'Brien: blue, Chris: rose}
+Today's picks: [O'Keefe,
+  James]
+foo:
+  ? 'foo: | # note'
+  : value
+other: [x, y]
+-- stderr
+-- status
+0
