@@ -1920,6 +1920,12 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 self.source.slice(span),
                 &self.doc.state(state).template_delimiters,
             )
+            // A Python f-string uses its own replacement fields even when
+            // generic template delimiters are disabled in embedded Markdown.
+            && !preserves_yaml_template_span(
+                self.source.slice(span),
+                &self.config.markdown_standalone_template_delimiters,
+            )
         {
             original = Some(super::syntax::LineValue {
                 value,

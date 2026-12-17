@@ -11,6 +11,14 @@ text = """
 title: See << "item # fmt: skip" >>
 ```
 """
+
+# fmt: markdown
+body = f"""
+```yaml
+note: !md See {label("item #1")}
+tags: [a,b]
+```
+"""
 -- stdout
 # fmt: template.delimiters "<<" ">>" scope=next
 #| title: See << "item # fmt: skip" >>
@@ -20,6 +28,15 @@ title: See << "item # fmt: skip" >>
 text = """
 ```yaml
 title: See << "item # fmt: skip" >>
+```
+"""
+
+# fmt: markdown
+body = f"""
+```yaml
+note: !md |
+  See {label("item #1")}
+tags: [a, b]
 ```
 """
 -- stderr
