@@ -5,22 +5,19 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Deploy website
+  build:
+    name: Build website
     runs-on: macos-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact_id }}
 
     steps:
       - name: Checkout
@@ -69,10 +66,76 @@ jobs:
         run: quarto render website
 
       - name: Upload artifact
+        id: upload
         uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: website/_site
 
-      - name: Deploy
+  deploy:
+    name: Deploy website
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      # deploy-pages v5 lists artifacts by name. That list can omit the new
+      # upload or include an earlier attempt. See actions/deploy-pages#451.
+      - name: Deploy the uploaded artifact by ID
         id: deployment
-        uses: actions/deploy-pages@v5.0.1
+        uses: actions/github-script@v9.0.0
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        with:
+          script: |
+            const artifactId = Number(process.env.ARTIFACT_ID)
+            if (!Number.isSafeInteger(artifactId) || artifactId < 1) {
+              throw new Error("Missing or invalid Pages artifact ID")
+            }
+            const { data } = await github.rest.repos.createPagesDeployment({
+              ...context.repo,
+              artifact_id: artifactId,
+              pages_build_version: context.sha,
+              oidc_token: await core.getIDToken(),
+            })
+            core.setOutput("id", data.id)
+            core.setOutput("page_url", data.page_url)
+
+      - name: Wait for Pages
+        id: wait
+        timeout-minutes: 10
+        uses: actions/github-script@v9.0.0
+        env:
+          DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
+        with:
+          retries: 3
+          script: |
+            const { setTimeout: sleep } = require("node:timers/promises")
+            const failures = [
+              "deployment_cancelled", "deployment_failed",
+              "deployment_content_failed", "deployment_lost",
+            ]
+            for (let delay = 5000; ; delay = Math.min(30000, delay * 2)) {
+              await sleep(delay)
+              const { data } = await github.rest.repos.getPagesDeployment({
+                ...context.repo,
+                pages_deployment_id: process.env.DEPLOYMENT_ID,
+              })
+              core.info(`Pages status: ${data.status}`)
+              if (data.status === "succeed") return data.status
+              if (failures.includes(data.status)) {
+                core.setFailed(`Pages deployment ended with ${data.status}`)
+                return data.status
+              }
+            }
+
+      - name: Cancel unfinished deployment
+        if: (cancelled() || failure()) && steps.deployment.outputs.id && !steps.wait.outputs.result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/deployments/$DEPLOYMENT_ID/cancel"
