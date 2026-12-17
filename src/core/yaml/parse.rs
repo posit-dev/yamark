@@ -433,13 +433,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let line_value = split_line_value_comment(value_text, value_start, value_line.text.start());
         self.reject_populated_same_line_yaml_directive(line_value)?;
 
-        let flow = flow_collection_block_from_value(
-            self.source,
-            self.line,
-            self.end,
-            value_start,
-            value_line.full.start(),
-        );
         let mut pair_trailing_comment = None;
         let end;
         let value = if let Some(block) = quoted_scalar_block_from_value(
@@ -452,7 +445,15 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             let value = self.parse_quoted_scalar_block(block)?;
             end = self.ast.node(value).span.end();
             Some(value)
-        } else if let Some(FlowCollectionScan::Complete(block)) = flow {
+        } else if let Some(block) = flow_collection_block_from_value(
+            self.source,
+            self.line,
+            self.end,
+            value_start,
+            value_line.full.start(),
+        )
+        .and_then(FlowCollectionScan::complete)
+        {
             let value = self.parse_flow_collection_block(block, Vec::new())?;
             end = self.ast.node(value).span.end();
             Some(value)
@@ -463,9 +464,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 self.parse_flow_collapse_hint_collection(indent, Vec::new(), hint, false)?;
             end = self.ast.node(value).span.end();
             Some(value)
-        } else if let Some(FlowCollectionScan::Incomplete) = flow {
-            end = value_line.full.end();
-            self.parse_opaque_flow(value_line.full.into(), Vec::new())?
         } else if let Some(block) =
             block_scalar_at_value(self.source, self.line, self.end, value_start, indent)
         {
@@ -1623,10 +1621,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             || state_value.embedded_formatter.is_some()
             || state_value.table_compact.is_some()
         {
-            let line = self.source.lines[self.line];
             return Err(yaml_error_at(
                 self.source,
-                line.text.start(),
+                block.start,
                 "fmt directive targets unsupported YAML flow syntax",
             ));
         }
@@ -1859,15 +1856,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.reject_same_line_yaml_directive(trailing_comment)?;
         }
         if scalar_content_flow_collection_target(self.source, metadata.content).is_some() {
-            return self.parse_flow_collection_block(
-                FlowCollectionBlock {
-                    span,
-                    value,
-                    collection: metadata.content,
-                    trailing_comment,
-                },
-                Vec::new(),
-            );
+            // Complete flow collections were handled before plain scalars.
+            // Do not reinterpret an incomplete collection as a single line.
+            return self.parse_opaque_flow_node(span, Vec::new());
         }
         let state = self
             .engine
