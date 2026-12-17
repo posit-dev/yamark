@@ -351,6 +351,8 @@ fn github_pages_workflow_publishes_website() {
     assert!(pages.contains("branches: [main]"));
     assert!(pages.contains("workflow_dispatch:"));
     assert!(pages.contains("contents: read"));
+    assert!(pages.contains("pages: write"));
+    assert!(pages.contains("id-token: write"));
     assert!(pages.contains("actions/configure-pages@v6"));
     assert!(pages.contains("quarto-dev/quarto-actions/setup@v2"));
     for package in ["jsonlite", "knitr", "rmarkdown", "htmltools", "fansi"] {
@@ -362,16 +364,9 @@ fn github_pages_workflow_publishes_website() {
     assert!(pages.contains("cargo build --release --bin yamark"));
     assert!(pages.contains("YAMARK_BIN="));
     assert!(pages.contains("quarto render website"));
-    let (build, deploy) = pages.split_once("\n  deploy:\n").unwrap();
-    assert!(build.contains("actions/upload-pages-artifact@v5"));
-    assert!(build.contains("path: website/_site"));
-    assert!(build.contains("artifact_id: ${{ steps.upload.outputs.artifact_id }}"));
-    assert!(deploy.contains("needs: build"));
-    assert!(deploy.contains("pages: write"));
-    assert!(deploy.contains("id-token: write"));
-    assert!(deploy.contains("${{ needs.build.outputs.artifact_id }}"));
-    assert!(deploy.contains("createPagesDeployment("));
-    assert!(deploy.contains("getPagesDeployment("));
+    assert!(pages.contains("actions/upload-pages-artifact@v5"));
+    assert!(pages.contains("path: website/_site"));
+    assert!(pages.contains("actions/deploy-pages@v5"));
 }
 
 #[test]
