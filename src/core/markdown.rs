@@ -1734,7 +1734,9 @@ fn simple_compact_markdown_body(source: &SourceBuffer, mut line: usize, end: usi
             line = closing + 1;
             continue;
         }
-        if text.starts_with('\u{feff}')
+        // Pandoc's #) and (@id) lists and pipe tables go beyond the wrap
+        // guard. Check the entire line since wrapping can move a marker.
+        if text.contains(['\u{feff}', '#', '@', '|'])
             || markdown_indented_code_at(text)
             || crate::core::wrap::markdown_block_start_line(text)
         {

@@ -40,6 +40,22 @@ First. Second.
 ```
 
 ```{md,echo=FALSE}
+a | b
+--- | ---
+x | y
+```
+
+```{md,echo=FALSE}
+#) One
+#) Two
+```
+
+```{md,echo=FALSE}
+(@first) One
+(@second) Two
+```
+
+```{md,echo=FALSE}
 > * * *
 > title: Visible
 >
@@ -99,6 +115,22 @@ First. Second.
 #| label: sample
 # | fig-cap: |
 # |   Caption
+```
+
+```{md,echo=FALSE}
+a | b
+--- | ---
+x | y
+```
+
+```{md,echo=FALSE}
+#) One
+#) Two
+```
+
+```{md,echo=FALSE}
+(@first) One
+(@second) Two
 ```
 
 ```{md,echo=FALSE}
