@@ -1710,22 +1710,27 @@ fn heading_ranges(source: &SourceBuffer, line_index: usize) -> Option<(Span, Spa
     ))
 }
 
-// Only remove container prefixes. Inline emphasis can end a wrapped line
-// immediately before a nested document that must still be verified.
+// Count a whole line of markers after container prefixes. List formatting
+// can change '*' or '+' to '-', turning even '* --' into a rule. A line
+// ending in inline emphasis must still be parsed on the verification pass.
 fn nested_markdown_rule(mut text: &str) -> bool {
-    // Find the start of the run once. Rechecking a long line of spaced
-    // bullets for a thematic break after every bullet would be quadratic.
-    let Some(marker @ ('-' | '*' | '_')) = text.trim_end().chars().next_back() else {
+    let prefix =
+        text.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '-' | '*' | '+' | '_'));
+    let markers = &text[prefix.len()..];
+    if markers
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .nth(2)
+        .is_none()
+    {
         return false;
-    };
-    let prefix = text.trim_end_matches(|c: char| c == marker || c.is_whitespace());
-    let run_len = text.len() - prefix.len();
+    }
     loop {
         text = text.trim_start_matches(|c: char| {
             c.is_whitespace() || matches!(c, '\u{feff}' | '>' | ':' | '~')
         });
-        if text.len() <= run_len {
-            return thematic_break_at(text);
+        if text.len() <= markers.len() {
+            return true;
         }
         if let Some((_, body)) = markdown_list_marker(text) {
             text = body.trim_start();

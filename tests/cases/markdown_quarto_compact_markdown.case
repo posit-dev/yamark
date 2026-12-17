@@ -36,6 +36,15 @@ This line is longer than the limit.
 > > * * *
 ```
 
+~~~~{md,echo=FALSE}
+* --
+* Real entry
+
+```yaml
+tags: [a,b]
+```
+~~~~
+
 ```{md,echo=FALSE}
 #| label: demo
 ---
@@ -84,6 +93,15 @@ the limit.
 > >
 > > * * *
 ```
+
+~~~~{md,echo=FALSE}
+* --
+* Real entry
+
+```yaml
+tags: [a,b]
+```
+~~~~
 
 ```{md,echo=FALSE}
 #| label: demo
