@@ -404,6 +404,7 @@ fn apply_config_options(
     {
         options.yaml_compact = compact;
     }
+    options.skip_embedded_formatters |= config.format.skip_embedded_formatters;
     if let Some(wrap) = config.format.markdown_wrap {
         options.markdown_wrap = wrap;
     }

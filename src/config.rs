@@ -40,6 +40,7 @@ pub struct Config {
 #[derive(Debug, Clone, Default)]
 pub struct FormatConfig {
     pub compact: Option<bool>,
+    pub skip_embedded_formatters: bool,
     pub markdown_wrap: Option<MarkdownWrap>,
     pub markdown_table_widths: Option<MarkdownTableWidths>,
     pub markdown_horizontal_rule: Option<&'static str>,
@@ -351,6 +352,7 @@ fn apply_format_layer(value: &toml::Value, format: &mut FormatConfig) -> Result<
         if !matches!(
             key.as_str(),
             "compact"
+                | "skip_embedded_formatters"
                 | "wrap"
                 | "table_widths"
                 | "markdown_horizontal_rule"
@@ -369,6 +371,11 @@ fn apply_format_layer(value: &toml::Value, format: &mut FormatConfig) -> Result<
                 .as_bool()
                 .ok_or_else(|| YamarkError::new("format.compact must be a boolean"))?,
         );
+    }
+    if let Some(value) = table.get("skip_embedded_formatters") {
+        format.skip_embedded_formatters = value
+            .as_bool()
+            .ok_or_else(|| YamarkError::new("format.skip_embedded_formatters must be a boolean"))?;
     }
     if let Some(value) = table.get("wrap") {
         let value = value

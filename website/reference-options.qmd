@@ -147,6 +147,7 @@ prose scalars when their value stays unchanged.
 | --- | --- |
 | Select a target | Use a recognized Markdown fence language or a [`fmt: <name>` directive](reference-directives.qmd#templates-and-embedded-formatters). |
 | Register or replace a formatter | Add an [`[embedded.<name>]` table](reference-config.qmd#embedded) to `yamark.toml`. |
+| Disable external formatters for a project | Set `skip_embedded_formatters = true` under [`[format]`](reference-config.qmd#format) in `yamark.toml`. |
 | Disable external formatters for one run | Pass `--skip-embedded-formatters`. |
 | Explain an optional formatter skip | Pass `--diagnostics`. |
 
