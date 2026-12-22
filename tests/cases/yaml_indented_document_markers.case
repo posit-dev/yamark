@@ -1,0 +1,36 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+-
+  --- hello
+- | # note
+  TRUE
+---
+root:
+  first:
+    --- hello
+  body: | # note
+    flags: [a,b]
+end: [c,d]
+---
+  --- hello
+---
+  ... end
+-- stdout
+- --- hello
+- | # note
+  TRUE
+---
+root:
+  first:
+    --- hello
+  body: | # note
+    flags: [a,b]
+end: [c, d]
+---
+  --- hello
+---
+  ... end
+-- stderr
+-- status
+0

@@ -33,6 +33,9 @@ def test_cli_reflows_multiline_yaml_prose(
     indent: str,
     suffix: str,
 ) -> None:
+    if not prefix and not quote:
+        # At the root, any extra indentation marks a hanging plain scalar.
+        indent = ""
     source = (
         f"{prefix}{quote}Lorem ipsum dolor sit amet,\n"
         f"{indent}consectetur adipiscing elit, sed do eiusmod tempor incididunt "
@@ -60,6 +63,28 @@ def test_cli_reflows_multiline_yaml_prose(
         "yamark", "format", "--prose-width", "36", "--verify", path, cwd=tmp_path
     )
     assert path.read_bytes() == output
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"], ids=["lf", "crlf", "cr"])
+@pytest.mark.parametrize(
+    "source",
+    [
+        "git log\n  --oneline --no-decorate\n",
+        "- git log\n    --oneline --no-decorate\n",
+        "-\n  git log\n    --oneline --no-decorate\n",
+        "run: git log\n     --oneline\n       --no-decorate\n",
+        "run:\n  git log --oneline --no-decorate\n",
+        "run:\n  git\tlog\n",
+    ],
+    ids=["root", "item", "below-dash", "hanging", "below-key", "internal-tab"],
+)
+def test_cli_keeps_plain_scalar_layout(tmp_path: Path, newline: str, source: str) -> None:
+    path = tmp_path / "commands.yaml"
+    original = source.replace("\n", newline).encode()
+    path.write_bytes(original)
+    args = ("yamark", "format", "--prose-width", "16", "--verify", path)
+    run_command(*args, cwd=tmp_path)
+    assert path.read_bytes() == original
 
 
 @pytest.mark.parametrize(

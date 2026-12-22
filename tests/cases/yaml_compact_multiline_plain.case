@@ -1,13 +1,51 @@
 -- args
-format --stdin-file-path input.yaml --compact
+format --stdin-file-path input.yaml --compact --verify
 -- stdin
 items:
   - first
     continuation
+task:
+  command:
+    git log
+  text:
+    !!str true
+  verbose:
+    TRUE
+paths:
+  - src
+  - tests
+checks: [
+  cmd: run
+]
+nested:
+ flow: {cmd:
+  git status, verbose: true}
+ other: [src,tests]
+---
+echo
+  ---
+- arg
 -- stdout
 items:
   - first
     continuation
+task:
+  command:
+    git log
+  text:
+    !!str true
+  verbose:
+    true
+paths: [src, tests]
+checks: [cmd: run]
+nested:
+ flow: {cmd:
+  git status, verbose: true}
+ other: [src, tests]
+---
+echo
+  ---
+- arg
 -- stderr
 -- status
 0

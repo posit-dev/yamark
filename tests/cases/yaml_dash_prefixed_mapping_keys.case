@@ -12,11 +12,14 @@ format --stdin-file-path lorem.yaml --prose-width 12 --verify
   -ipsum: [dolor,sit]
 - [amet,elit]
 -- stdout
--1: lorem ipsum
+-1:
+  lorem ipsum
 ---
--lorem: dolor sit
+-lorem:
+  dolor sit
 ---
-- -1: lorem ipsum
+- -1:
+    lorem ipsum
   -ipsum: [dolor, sit]
 - [amet, elit]
 -- stderr

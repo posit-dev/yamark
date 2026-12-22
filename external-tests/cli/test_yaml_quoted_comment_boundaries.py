@@ -47,6 +47,9 @@ def test_cli_keeps_following_comments_outside_converted_scalars(
     comment_delta: int,
     gap: str,
 ) -> None:
+    if not prefix and not quote:
+        # Keep root plain prose eligible for folding.
+        continuation = ""
     value = (
         f"Lorem ipsum\n\n{continuation}dolor sit amet."
         if literal

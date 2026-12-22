@@ -161,10 +161,11 @@ Yamark can also move options while preserving the body in
 | Block mappings and sequences | Formats | Normalizes indentation and spacing. Does not reorder keys. |
 | Flow mappings and sequences | Formats | Normalizes spacing. Expands multiline or over-width collections to block style when safe. |
 | Compact collections | Formats when enabled | Collapses eligible block collections to flow style with `--compact`, `[format].compact`, or `fmt: compact`. |
-| Scalar folding | Formats when safe | Can emit and rewrap folded prose scalars at the active prose width, including prose already split across plain or quoted continuation lines. Preserves decoded whitespace and comments. |
+| Scalar folding | Formats when safe | Wraps eligible plain and quoted prose at the active prose width. Rewraps folded blocks when safe. Preserves decoded whitespace and comments. |
+| [Plain scalar layout](#plain-scalar-layout) | Keeps line breaks and relative indentation | Applies when the value starts below its key or has a hanging indent, even if it fits on one line. |
 | Literal scalars | Preserves by default | Changes a literal scalar only when it is explicitly marked as Markdown or an embedded formatter target. |
 | Quoted scalars with hard newlines | Formats when safe | Can emit literal block style when the YAML value stays unchanged. |
-| Scalars below a mapping key or sequence marker | Formats when safe | Retains the complete entry when preserving a value. Ordinary scalar entries with parent tags, anchors, or comments retain their layout; editable siblings still format. |
+| Tags, anchors, or comments on a parent line | Preserves | Keeps the complete entry when moving a scalar up to its key or sequence marker would lose these details. Editable siblings still format. |
 | Unsafe plain scalars | Quotes | Quotes scalars whose meaning would change in block or flow context. |
 | Quoted strings resembling booleans | Keeps quotes | Preserves quotes around YAML 1.1 boolean spellings such as `"yes"`, `'OFF'`, and `"n"`. Plain `yes` stays plain. |
 | Core booleans and nulls | Formats | Normalizes plain values to YAML 1.2 spellings such as `true`, `false`, and `null`. Normalizes explicit core tags when safe. |
@@ -188,6 +189,39 @@ both. This can happen when an empty value such as `empty:` precedes `---`
 and the next document starts with a list.
 
 Ordinary scalars remain plain or quoted when conversion to block style would absorb a following indented comment into the value, including across blank lines. Explicit Markdown targets still format; their block content uses deeper indentation when needed to keep the following comment outside the value.
+
+### Keeping line breaks in plain scalars {#plain-scalar-layout}
+
+To keep a command or a list of names on the lines you chose, start the unquoted value below its key. Even a short value stays there.
+
+```yaml
+run:
+  docker buildx imagetools create
+    --tag "$GHCR_IMAGE:$VERSION"
+    "$ECR_IMAGE:$VERSION"
+packages:
+  data.table
+  dplyr
+  tibble
+```
+
+You can also start the value beside the key and use a **hanging indent**. At least one continuation line must start farther right than the first word of the value. Here, `--tag` starts two columns to the right of `docker`.
+
+```yaml
+run: docker buildx imagetools create
+       --tag "$GHCR_IMAGE:$VERSION"
+       "$ECR_IMAGE:$VERSION"
+```
+
+Both commands decode to the same single line. Yamark keeps the breaks and relative indentation even with `--compact`. The whole value can move when Yamark indents the surrounding YAML. A hanging indent also works in a sequence item or at the document root.
+
+Inside `{...}`, Yamark keeps the enclosing flow mapping intact. If you deliberately type an [unmatched opener](#layout-repair) to collapse a collection, Yamark can move a single-line value up beside its key.
+
+For prose, start the text beside the key and keep continuation lines at or to the left of the first word. A blank line inside a plain scalar represents a newline in the value, so Yamark keeps it even with an explicit `!!str` tag.
+
+You can also use `>-` with evenly indented lines to let Yamark rewrap the text at [`--prose-width`](reference-options.qmd#yaml-settings). In a folded block, extra indentation can turn line breaks into newlines in the value.
+
+Explicit [Markdown targets](reference-directives.qmd#markdown-targets-and-settings) still use Markdown formatting.
 
 ### JSON Lines (JSONL) as YAML streams
 

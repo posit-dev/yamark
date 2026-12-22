@@ -4,10 +4,16 @@ format --stdin-file-path input.yaml --verify
 lorem: !!str &ipsum Lorem ipsum
   dolor sit amet.
 dolor: *ipsum
+run: !!str hello
+
+  ---
 sit: [lorem,ipsum]
 -- stdout
 lorem: !!str &ipsum Lorem ipsum dolor sit amet.
 dolor: *ipsum
+run: !!str hello
+
+  ---
 sit: [lorem, ipsum]
 -- stderr
 -- status
