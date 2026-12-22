@@ -1,0 +1,17 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+task: {
+  cmd:
+    git log
+  next: true
+jobs: [
+  - cmd:
+      git log
+  - cmd: stop
+-- stdout
+task: {cmd: git log, next: true}
+jobs: [{cmd: git log}, {cmd: stop}]
+-- stderr
+-- status
+0

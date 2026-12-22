@@ -132,7 +132,9 @@ preflight: |
 Yamark changes scalar spelling only when the parsed YAML value and tag
 stay equivalent. It can simplify safe quoted strings, keep strings that
 would be misread as booleans, convert hard newlines to literal blocks,
-and fold long prose strings.
+and fold long prose strings. The command below keeps its
+[hanging indent](reference-files.qmd#plain-scalar-layout) even as Yamark
+wraps the summary.
 
 :::: {.showcase-before-after}
 **Before**
@@ -142,6 +144,9 @@ title: "hello"
 boolish: "true"
 body: "alpha\nbeta\n"
 summary: "This package formats YAML front matter and configuration files while preserving semantics, comments, and repository-friendly diffs."
+run: docker buildx imagetools create
+       --tag "$GHCR_IMAGE:$VERSION"
+       "$ECR_IMAGE:$VERSION"
 ```
 
 **After**
@@ -155,6 +160,9 @@ body: |
 summary: >-
   This package formats YAML front matter and configuration files while
   preserving semantics, comments, and repository-friendly diffs.
+run: docker buildx imagetools create
+       --tag "$GHCR_IMAGE:$VERSION"
+       "$ECR_IMAGE:$VERSION"
 ```
 ::::
 

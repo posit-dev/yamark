@@ -50,6 +50,8 @@ Ordinary conversion from plain or quoted scalars to block style checks the first
 
 Explicit inline Markdown targets still format when followed by an indented comment. Their new block content uses indentation beyond the comment, keeping the comment outside the value. Empty targets remain quoted empty strings.
 
+Plain scalars below a mapping key or with a hanging indent keep their line breaks. The emitter shifts all lines by the same amount. For a value below its key, the leftmost nonblank line sets the baseline. For an inline value, the emitter leaves enough space before the first word to keep every continuation indented past the enclosing key or dash. A retained root scalar stays in its original column so an indented `---` cannot become a document marker. A flow mapping that cannot render a retained break keeps its source indentation even in compact mode.
+
 Retained quoted continuations keep their source indentation when the parent moves left. YAML quoted line folding discards that physical indentation; retaining it accommodates continuations left of the opening quote and keeps indented document-marker text inside the scalar. Moving the parent right still shifts the continuation lines with it.
 
 ## Markdown list recognition and layout

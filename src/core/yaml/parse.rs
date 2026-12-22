@@ -136,7 +136,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             return self.parse_flow_collection_block(block, leading).map(Some);
         }
 
-        self.parse_plain_scalar_line(leading).map(Some)
+        self.parse_plain_scalar_line(leading, indent).map(Some)
     }
 
     fn document_marker_inline_content_start(&self, leading: &[YamlTrivia]) -> Option<usize> {
@@ -200,7 +200,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 Span::new(start, line.full.end()),
                 line_value.value,
                 line_value.trailing_comment,
-                PlainScalarContinuation::None,
+                PlainScalarContinuation::Root,
             )?
         };
         // Inline Markdown would also create a block header in this position.
@@ -565,7 +565,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                     value_line.full.into(),
                     line_value.value,
                     line_value.trailing_comment,
-                    PlainScalarContinuation::Inline {
+                    PlainScalarContinuation::Nested {
                         parent_indent: indent,
                     },
                 )?;
@@ -817,7 +817,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                     line.full.into(),
                     line_value.value,
                     line_value.trailing_comment,
-                    PlainScalarContinuation::Inline {
+                    PlainScalarContinuation::Nested {
                         parent_indent: key_start_column,
                     },
                 )?;
@@ -1293,7 +1293,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                     line.full.into(),
                     line_value.value,
                     line_value.trailing_comment,
-                    PlainScalarContinuation::Inline {
+                    PlainScalarContinuation::Nested {
                         parent_indent: indent,
                     },
                 )?;
@@ -1453,7 +1453,11 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         Ok(Some(id))
     }
 
-    fn parse_plain_scalar_line(&mut self, leading: Vec<YamlTrivia>) -> Result<YamlNodeId> {
+    fn parse_plain_scalar_line(
+        &mut self,
+        leading: Vec<YamlTrivia>,
+        min_indent: usize,
+    ) -> Result<YamlNodeId> {
         let line = self.source.lines[self.line];
         let text = self.source.line_text(self.line);
         let value_start = indentation(text);
@@ -1475,8 +1479,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             line.full.into(),
             line_value.value,
             line_value.trailing_comment,
-            PlainScalarContinuation::Block {
-                indent: value_start,
+            match min_indent.checked_sub(1) {
+                Some(parent_indent) => PlainScalarContinuation::Nested { parent_indent },
+                None => PlainScalarContinuation::Root,
             },
         )?;
         self.ast.node_mut(id).leading_trivia = leading.into();

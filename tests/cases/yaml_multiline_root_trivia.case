@@ -1,17 +1,34 @@
 -- args
-format --stdin-file-path input.yaml --verify
+format --stdin-file-path input.yaml --prose-width 12 --verify
 -- stdin
 ---
 # Lorem ipsum
 |2-
    Lorem ipsum
   dolor sit amet
+--- echo
+      first
+      --- second
+--- first word
+  second word
+---
+first word
+second word
 -- stdout
 ---
 # Lorem ipsum
 |2-
    Lorem ipsum
   dolor sit amet
+--- echo
+      first
+      --- second
+--- first word
+  second word
+---
+>-
+  first word
+  second word
 -- stderr
 -- status
 0

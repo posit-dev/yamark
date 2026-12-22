@@ -3,3 +3,5 @@
 With `--wrap sentence` or `--wrap sentence:<n>`, Yamark now keeps the column proportions in a pipe table's separator row while removing extra padding from header and body cells.
 
 Set `skip_embedded_formatters = true` under `[format]` in `yamark.toml` to skip external formatters for the project. Yamark still formats Markdown and YAML, including front matter and Quarto chunk options.
+
+Yamark now keeps line breaks and relative indentation in plain YAML scalars that start below their key or have a hanging indent. Even a short command stays below its key. Use `>-` with evenly indented lines for prose you want Yamark to rewrap.

@@ -11,19 +11,85 @@ use super::block_scalar::{
 use super::flow_emit::{emit_inline_comment, emit_spaces, scalar_has_properties};
 use super::simple::strip_newline;
 use super::syntax::{
-    ScalarMetadata, document_marker, find_trailing_comment, indentation, line_ending_for_span,
-    scalar_metadata, scalar_style,
+    ScalarMetadata, document_marker, find_trailing_comment, indentation, leading_spaces,
+    line_ending_for_span, scalar_metadata, scalar_style,
 };
 use crate::core::document::{Document, FormatOptions};
-use crate::core::source::{SourceBuffer, Span};
+use crate::core::lines::text_lines;
+use crate::core::source::{SourceBuffer, SourceSpan, Span};
 use crate::core::yaml_model::{
-    YamlAstNode, YamlEmitPlan, YamlRenderedKind, YamlScalar, YamlScalarSemantic, YamlScalarStyle,
+    YamlAstKind, YamlAstNode, YamlEmitPlan, YamlRenderedKind, YamlScalar, YamlScalarSemantic,
+    YamlScalarStyle, YamlTriviaKind,
 };
 use crate::core::yaml_scalar;
 use crate::core::yaml_scalar::{DecodePolicy, decode_quoted_chars};
 use crate::diagnostic::Result;
 use crate::plugins::PluginRegistry;
 use std::borrow::Cow;
+use unicode_width::UnicodeWidthStr;
+
+pub(super) fn plain_scalar_below(node: &YamlAstNode, parent_line: SourceSpan) -> bool {
+    matches!(&node.kind, YamlAstKind::Scalar(scalar)
+        if scalar.style == YamlScalarStyle::Plain
+            && !scalar.value.is_empty()
+            && scalar.value.start() >= parent_line.end()
+            && matches!(node.emit, YamlEmitPlan::Rendered(YamlRenderedKind::Scalar)))
+}
+
+fn continuation_indents(raw: &str) -> impl Iterator<Item = usize> {
+    text_lines(raw)
+        .skip(1)
+        .filter(|line| !line.body.trim_ascii().is_empty())
+        .map(|line| leading_spaces(line.body))
+}
+
+fn plain_scalar_keeps_line_breaks(source: &SourceBuffer, scalar: &YamlScalar) -> bool {
+    if scalar.style != YamlScalarStyle::Plain || !source.slice(scalar.value).contains(['\r', '\n'])
+    {
+        return false;
+    }
+    let content = scalar_metadata(source, scalar.value).content;
+    let line = source.lines[source.line_at_byte(content.start)];
+    let column = source.as_str()[line.text.start()..content.start].width();
+    // A hanging indent carries layout. A blank line carries a decoded
+    // newline, even when an explicit string tag would allow requoting.
+    text_lines(source.slice(content))
+        .skip(1)
+        .any(|line| line.body.trim_ascii().is_empty() || leading_spaces(line.body) > column)
+}
+
+pub(super) fn plain_item_stays_below_dash(
+    source: &SourceBuffer,
+    scalar: &YamlScalar,
+    node: &YamlAstNode,
+) -> bool {
+    // Leave room for continuations to the left of the whole scalar.
+    // Lines aligned with a tag or the first word can still wrap as prose.
+    let start = scalar.value.start() - node.span.start();
+    plain_scalar_keeps_line_breaks(source, scalar)
+        || continuation_indents(source.slice(scalar.value)).any(|indent| indent < start)
+}
+
+pub(super) fn emit_plain_scalar_below_parent(
+    output: &mut String,
+    source: &SourceBuffer,
+    scalar: &YamlScalar,
+    node: &YamlAstNode,
+    parent_line: SourceSpan,
+    indent: usize,
+) {
+    output.push_str(line_ending_for_span(source, parent_line));
+    emit_spaces(output, indent);
+    // Quoting a plain string would move it beside its key on the next pass.
+    if scalar.semantic != YamlScalarSemantic::String
+        && !source.slice(scalar.value).contains(['\r', '\n'])
+        && (emit_non_string_plain_scalar_plan_output_into(output, source, scalar, node).is_some()
+            || emit_normalized_core_scalar(output, source, scalar, node).is_some())
+    {
+        return;
+    }
+    emit_scalar_source(output, source, scalar, node, Some(indent));
+}
 
 pub(super) fn emit_yaml_scalar(
     out: &mut String,
@@ -131,15 +197,7 @@ pub(super) fn emit_yaml_rendered_scalar_plan(
             }
         }
         YamlEmitPlan::Rendered(YamlRenderedKind::Scalar) => {
-            emit_yaml_scalar_plan_output_into(
-                out,
-                source,
-                scalar,
-                node,
-                options,
-                position.body_indent,
-                position.root_line_start,
-            );
+            emit_yaml_scalar_plan_output_into(out, source, scalar, node, options, position);
         }
         _ => unreachable!("non-scalar YAML render plan used for scalar output"),
     }
@@ -151,9 +209,9 @@ fn emit_yaml_scalar_plan_output_into(
     scalar: &YamlScalar,
     node: &YamlAstNode,
     options: FormatOptions,
-    body_indent: Option<usize>,
-    root_line_start: bool,
+    position: YamlScalarEmitPosition,
 ) {
+    let body_indent = position.body_indent;
     if let Some(body) = scalar.body {
         output.push_str(&render_yaml_block_scalar_value_header(source, scalar));
         let body_indent = body_indent.map(|body_indent| {
@@ -190,7 +248,26 @@ fn emit_yaml_scalar_plan_output_into(
         output.push_str(newline);
         return;
     }
+    if position.root_line_start
+        && scalar.style == YamlScalarStyle::Plain
+        && document_marker(source.slice(scalar.value))
+    {
+        // Removing the original indentation would start or end a document.
+        output.push_str(source.slice(node.span));
+        return;
+    }
     if emit_non_string_plain_scalar_plan_output_into(output, source, scalar, node).is_some() {
+        return;
+    }
+    // Plain continuations need only clear the enclosing key or dash. A
+    // quoted value may instead be moved up from its own line.
+    let continuation_indent = if scalar.style == YamlScalarStyle::Plain {
+        body_indent.map(|indent| indent - options.indent_width + 1)
+    } else {
+        body_indent
+    };
+    if plain_scalar_keeps_line_breaks(source, scalar) {
+        emit_scalar_source(output, source, scalar, node, continuation_indent);
         return;
     }
     // A new literal header follows the emitted prefix, not the source indentation.
@@ -207,19 +284,11 @@ fn emit_yaml_scalar_plan_output_into(
         output.push_str(&rendered);
         return;
     }
-    if emit_plain_scalar_plan_output_into(output, source, scalar, node, body_indent).is_some() {
-        return;
-    }
-    if scalar.body.is_none()
-        && let Some(normalized) = normalize_core_scalar(source, scalar, false)
-    {
-        output.push_str(&normalized);
-        emit_inline_comment(output, source, scalar.trailing_comment);
-        output.push_str(line_ending_for_span(source, node.span));
+    if emit_normalized_core_scalar(output, source, scalar, node).is_some() {
         return;
     }
     if let Some(mut normalized) = normalize_quoted_string_scalar(source, scalar, false) {
-        if root_line_start && document_marker(&normalized) {
+        if position.root_line_start && document_marker(&normalized) {
             normalized = quote_yaml_string(&normalized, scalar.style);
         }
         output.push_str(&normalized);
@@ -231,96 +300,97 @@ fn emit_yaml_scalar_plan_output_into(
         output.push_str(&rendered);
         return;
     }
-    let raw = source.slice(scalar.value).trim_ascii();
-    let continuation_indent_delta = if raw.contains(['\r', '\n']) {
-        yaml_scalar_continuation_indent_delta(output, source, scalar, body_indent)
-    } else {
-        0
-    };
-    output.push_str(&reindent_yaml_scalar_continuations(
-        raw,
-        continuation_indent_delta,
-    ));
-    emit_inline_comment(output, source, scalar.trailing_comment);
-    output.push_str(line_ending_for_span(source, node.span));
+    emit_scalar_source(output, source, scalar, node, continuation_indent);
 }
 
-fn emit_plain_scalar_plan_output_into(
+fn emit_normalized_core_scalar(
     output: &mut String,
     source: &SourceBuffer,
     scalar: &YamlScalar,
     node: &YamlAstNode,
-    body_indent: Option<usize>,
 ) -> Option<()> {
-    if scalar.body.is_some()
-        || scalar.header.is_some()
-        || scalar.style != YamlScalarStyle::Plain
-        || scalar.tag.is_some()
-        || scalar.anchor.is_some()
-    {
-        return None;
-    }
-    let raw = source.slice(scalar.value).trim_ascii();
-    match scalar.semantic {
-        YamlScalarSemantic::Boolean => {
-            let normalized = match raw {
-                "true" | "True" | "TRUE" => "true",
-                "false" | "False" | "FALSE" => "false",
-                _ => return None,
-            };
-            output.push_str(normalized);
-        }
-        YamlScalarSemantic::Null => output.push_str(normalize_yaml_null(raw)?),
-        _ => {
-            if let Some(rendered) = render_unsafe_plain_string_scalar(source, scalar, node) {
-                output.push_str(&rendered);
-                return Some(());
-            }
-            let continuation_indent_delta = if raw.contains(['\r', '\n']) {
-                yaml_scalar_continuation_indent_delta(output, source, scalar, body_indent)
-            } else {
-                0
-            };
-            output.push_str(&reindent_yaml_scalar_continuations(
-                raw,
-                continuation_indent_delta,
-            ));
-        }
-    }
+    let normalized = normalize_core_scalar(source, scalar, false)?;
+    output.push_str(&normalized);
     emit_inline_comment(output, source, scalar.trailing_comment);
     output.push_str(line_ending_for_span(source, node.span));
     Some(())
 }
 
-fn yaml_scalar_continuation_indent_delta(
-    output: &str,
+fn emit_scalar_source(
+    output: &mut String,
     source: &SourceBuffer,
     scalar: &YamlScalar,
-    body_indent: Option<usize>,
-) -> isize {
-    let source_line = source.line_at_byte(scalar.value.start());
-    let source_line_info = source.lines[source_line];
-    let source_indent = indentation(source.line_text(source_line));
-    let value_column = scalar
-        .value
-        .start()
-        .saturating_sub(source_line_info.text.start());
-    let output_indent = if value_column == source_indent {
-        body_indent.unwrap_or_else(|| yaml_output_line_indent(output))
+    node: &YamlAstNode,
+    continuation_indent: Option<usize>,
+) {
+    let raw = source.slice(scalar.value).trim_ascii();
+    if raw.contains(['\r', '\n']) {
+        emit_scalar_continuations(output, source, scalar, continuation_indent, raw);
     } else {
-        yaml_output_line_indent(output)
+        output.push_str(raw);
+    }
+    emit_inline_comment(output, source, scalar.trailing_comment);
+    output.push_str(line_ending_for_span(source, node.span));
+}
+
+fn emit_scalar_continuations(
+    output: &mut String,
+    source: &SourceBuffer,
+    scalar: &YamlScalar,
+    continuation_indent: Option<usize>,
+    raw: &str,
+) {
+    let line = source.lines[source.line_at_byte(scalar.value.start())];
+    let prefix = &source.as_str()[line.text.start()..scalar.value.start()];
+    let output_line = output.rsplit(['\r', '\n']).next().unwrap();
+    let shift = if scalar.style == YamlScalarStyle::Plain {
+        let Some(min_indent) = continuation_indent else {
+            // Root scalars keep their source column so an indented "---"
+            // cannot become a document marker. A marker prefix is already emitted.
+            if output_line.is_empty() {
+                output.push_str(prefix);
+            }
+            output.push_str(raw);
+            return;
+        };
+        // Move the whole value by one offset. Leave enough space before
+        // the first word to keep the leftmost continuation inside its parent.
+        let column = prefix.width();
+        let leftmost = continuation_indents(raw).fold(column, usize::min);
+        let output_column = output_line.width();
+        let padding = (min_indent + column - leftmost).saturating_sub(output_column);
+        emit_spaces(output, padding);
+        (output_column + padding) as isize - column as isize
+    } else {
+        // Moving a quoted continuation left could put --- or ... in the
+        // document-marker column.
+        let source_indent = indentation(prefix);
+        let output_indent = if prefix.len() == source_indent {
+            continuation_indent.unwrap_or_else(|| indentation(output_line))
+        } else {
+            indentation(output_line)
+        };
+        output_indent.saturating_sub(source_indent) as isize
     };
-    let delta = output_indent as isize - source_indent as isize;
-    if matches!(
-        scalar.style,
-        YamlScalarStyle::SingleQuoted | YamlScalarStyle::DoubleQuoted
-    ) {
-        // Quoted continuations can start left of the opening quote. Keeping
-        // their indentation when the parent moves left preserves the value and
-        // avoids moving quoted --- or ... content to the document-marker column.
-        delta.max(0)
-    } else {
-        delta
+    if shift == 0 {
+        output.push_str(raw);
+        return;
+    }
+    for (index, line) in text_lines(raw).enumerate() {
+        if index == 0 || line.body.is_empty() {
+            output.push_str(line.full);
+            continue;
+        }
+        let spaces = leading_spaces(line.body);
+        if let Some(indent) = spaces.checked_add_signed(shift) {
+            emit_spaces(output, indent);
+            output.push_str(&line.body[spaces..]);
+            output.push_str(line.newline);
+        } else {
+            // Blank lines need not reach the parent's indentation.
+            debug_assert!(line.body.trim_ascii().is_empty());
+            output.push_str(line.full);
+        }
     }
 }
 
@@ -333,37 +403,6 @@ fn yaml_output_line_indent(output: &str) -> usize {
         .bytes()
         .take_while(|byte| *byte == b' ')
         .count()
-}
-
-fn reindent_yaml_scalar_continuations(raw: &str, indent_delta: isize) -> Cow<'_, str> {
-    if indent_delta == 0 || !raw.contains(['\r', '\n']) {
-        return Cow::Borrowed(raw);
-    }
-
-    let source = SourceBuffer::new(raw.to_owned());
-    let mut output = String::with_capacity(raw.len());
-    for (index, line) in source.lines.iter().enumerate() {
-        let body = source.slice(line.text);
-        if index == 0 || body.is_empty() {
-            output.push_str(body);
-        } else if indent_delta > 0 {
-            emit_spaces(&mut output, indent_delta as usize);
-            output.push_str(body);
-        } else {
-            let remove = (-indent_delta) as usize;
-            let leading = body.bytes().take_while(|byte| *byte == b' ').count();
-            if body.trim_ascii().is_empty() && leading < remove {
-                output.push_str(body);
-            } else {
-                output.push_str(
-                    body.strip_prefix(&" ".repeat(remove))
-                        .expect("YAML scalar continuation indentation follows its parent"),
-                );
-            }
-        }
-        output.push_str(line.ending.as_str());
-    }
-    Cow::Owned(output)
 }
 
 fn emit_non_string_plain_scalar_plan_output_into(
@@ -485,6 +524,13 @@ fn render_scalar_block_layout(
     body_indent: Option<usize>,
     literal_body_indent: usize,
 ) -> Option<String> {
+    // A block header on the document marker line is opaque on reparse.
+    if node.leading_trivia.last().is_some_and(|trivia| {
+        trivia.kind == YamlTriviaKind::DocumentMarker
+            && line_ending_for_span(source, trivia.span).is_empty()
+    }) {
+        return None;
+    }
     // Literal and folded layouts share the decoded value for this emission.
     let text = scalar_text_for_block_layout(source, scalar)?;
     let newline = line_ending_or_default(source, node.span, options);

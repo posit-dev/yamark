@@ -123,7 +123,7 @@ definitions. `preserve`, `none`, `false`, `no`, and `0` preserve them.
 | Behavior | Control | Default | Effect |
 | --- | --- | --- | --- |
 | Structural line width | `--line-width <n>` | 80 | Expands block-renderable flow collections when they exceed the width. Over-width flow collections that cannot be rendered safely in block style may be preserved. Also bounds compact and layout-repair output. |
-| Folded scalar prose width | `--prose-width <n>` | 72 | Wraps eligible folded YAML prose. |
+| Scalar prose width | `--prose-width <n>` | 72 | Wraps eligible YAML prose. [Plain values below a key or with a hanging indent](reference-files.qmd#plain-scalar-layout) keep their line breaks. |
 | Block indentation | `--indent-width <n>` | 2 | Sets indentation for emitted block mappings and sequences. |
 | Compact collections | `--compact`, `[format].compact`, or `fmt: compact` | Off | Collapses eligible block collections to flow style when they fit. |
 | Aligned flow mappings | `fmt: table` or `fmt: compact table` | Off | Aligns a following sequence of compatible flow mappings. The compact form first collapses eligible block rows. |

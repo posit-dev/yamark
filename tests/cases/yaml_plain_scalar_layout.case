@@ -1,0 +1,96 @@
+-- args
+format --stdin-file-path input.yaml --prose-width 24 --verify
+-- stdin
+draft:
+  git status
+packages:
+  data.table
+  dplyr
+  rstudioapi
+run: docker buildx imagetools create
+       --tag "$GHCR_IMAGE:$VERSION"
+       "$ECR_IMAGE:$VERSION"
+log:    !!str git log
+                --oneline
+query:
+      SELECT id
+    FROM jobs
+    WHERE active
+steps:
+    - run:
+        git log
+          --oneline
+      paths: [src,tests]
+summary: This long description
+  needs a second line.
+aligned: This long description
+         needs a second line.
+jobs: [cmd:
+  git log]
+checks: [
+  cmd: run
+]
+separator: printf '%s'
+             ---
+             end
+---
+    echo
+      start
+  ---
+  end
+---
+-
+     paste
+ - data.csv
+-
+  !!str This long description
+        needs a second line.
+-- stdout
+draft:
+  git status
+packages:
+  data.table
+  dplyr
+  rstudioapi
+run: docker buildx imagetools create
+       --tag "$GHCR_IMAGE:$VERSION"
+       "$ECR_IMAGE:$VERSION"
+log: !!str git log
+             --oneline
+query:
+    SELECT id
+  FROM jobs
+  WHERE active
+steps:
+  - run:
+      git log
+        --oneline
+    paths: [src, tests]
+summary: >-
+  This long description
+  needs a second line.
+aligned: >-
+  This long description
+  needs a second line.
+jobs: [cmd:
+  git log]
+checks:
+  - cmd: run
+separator: printf '%s'
+             ---
+             end
+---
+    echo
+      start
+  ---
+  end
+---
+-
+      paste
+  - data.csv
+- !!str >-
+  This long description
+  needs a second line.
+-- stderr
+-- status
+0

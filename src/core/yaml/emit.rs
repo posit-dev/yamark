@@ -11,7 +11,10 @@ use super::flow_emit::{
     emit_yaml_flow_collection_block_into, emit_yaml_node_properties, mapping_pair_child_indent,
     yaml_output_is_at_line_start,
 };
-use super::scalar::{YamlScalarEmitPosition, emit_yaml_rendered_scalar_plan, emit_yaml_scalar};
+use super::scalar::{
+    YamlScalarEmitPosition, emit_plain_scalar_below_parent, emit_yaml_rendered_scalar_plan,
+    emit_yaml_scalar, plain_item_stays_below_dash, plain_scalar_below,
+};
 use super::simple::strip_newline;
 use super::syntax::{explicit_indicator_at, indentation, line_ending_for_span};
 use super::table::{
@@ -536,6 +539,20 @@ fn emit_yaml_node(
                             emit_inline_comment(out, source, item.trailing_comment);
                             out.push_str(line_ending_for_span(source, item.line));
                         }
+                    }
+                    YamlAstKind::Scalar(scalar)
+                        if plain_scalar_below(value_node, item.line)
+                            && plain_item_stays_below_dash(source, scalar, value_node) =>
+                    {
+                        stats.emitted_nodes += 1;
+                        emit_plain_scalar_below_parent(
+                            out,
+                            source,
+                            scalar,
+                            value_node,
+                            item.line,
+                            indent + options.indent_width,
+                        );
                     }
                     YamlAstKind::Scalar(scalar) => {
                         out.push(' ');
@@ -1170,6 +1187,17 @@ fn emit_yaml_mapping_value_after_colon(
                 emit_inline_comment(out, source, pair.trailing_comment);
                 out.push_str(line_ending_for_span(source, pair.line));
             }
+        }
+        YamlAstKind::Scalar(scalar) if plain_scalar_below(value_node, pair.line) => {
+            stats.emitted_nodes += 1;
+            emit_plain_scalar_below_parent(
+                out,
+                source,
+                scalar,
+                value_node,
+                pair.line,
+                mapping_pair_child_indent(value_node, scalar_body_indent),
+            );
         }
         YamlAstKind::Scalar(scalar) => {
             out.push(' ');

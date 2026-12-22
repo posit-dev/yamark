@@ -10,8 +10,8 @@ use super::syntax::{indentation, line_ending_for_span, preserves_yaml_template_s
 use crate::core::document::{Document, FormatOptions};
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
 use crate::core::yaml_model::{
-    YamlAstKind, YamlAstNode, YamlDocumentAst, YamlEmitPlan, YamlNodeId, YamlRenderedKind,
-    YamlScalar, YamlScalarStyle,
+    YamlAstKind, YamlAstNode, YamlDocumentAst, YamlEmitPlan, YamlFlowMapping, YamlNodeId,
+    YamlRenderedKind, YamlScalar, YamlScalarStyle,
 };
 use memchr::memchr;
 
@@ -83,6 +83,37 @@ pub(super) fn planned_yaml_inline_width_or_source(
         }
         _ => source.slice(node.span).trim_ascii().chars().count(),
     }
+}
+
+pub(super) fn flow_mapping_keeps_layout(
+    source: &SourceBuffer,
+    ast: &YamlDocumentAst,
+    mapping: &YamlFlowMapping,
+) -> bool {
+    if !mapping.braced {
+        // A pair in a flow sequence is copied verbatim. It can only be
+        // moved onto a block sequence line when the pair fits on one line.
+        return source
+            .slice(mapping.value)
+            .trim_ascii()
+            .contains(['\r', '\n']);
+    }
+    // Inline output and block expansion both put a value beside its key.
+    // A break after the colon needs the same protection as one inside the value.
+    mapping.has_inner_trivia
+        || mapping.pairs.iter().any(|pair| {
+            if pair.explicit {
+                return true;
+            }
+            let Some(YamlAstKind::Scalar(scalar)) = pair.value.map(|value| &ast.node(value).kind)
+            else {
+                return false;
+            };
+            scalar.style == YamlScalarStyle::Plain
+                && !scalar.value.is_empty()
+                && source.as_str()[ast.node(pair.key).span.end()..scalar.value.start()]
+                    .contains(['\r', '\n'])
+        })
 }
 
 fn emit_yaml_inline_node_into(
@@ -198,15 +229,12 @@ fn emit_yaml_inline_node_into_inner(
             out.push(']');
         }
         YamlAstKind::FlowMapping(mapping) => {
+            if flow_mapping_keeps_layout(source, ast, mapping) {
+                return None;
+            }
             if !mapping.braced {
                 out.push_str(source.slice(mapping.value).trim_ascii());
                 return Some(());
-            }
-            if mapping.pairs.iter().any(|pair| pair.explicit) {
-                return None;
-            }
-            if mapping.has_inner_trivia {
-                return None;
             }
             if flow_context && mapping.anchor.is_some() {
                 return None;
@@ -359,14 +387,11 @@ fn render_yaml_inline_node_width_with_context_uncached(
             Some(width)
         }
         YamlAstKind::FlowMapping(mapping) => {
+            if flow_mapping_keeps_layout(source, ast, mapping) {
+                return None;
+            }
             if !mapping.braced {
                 return Some(source.slice(mapping.value).trim_ascii().chars().count());
-            }
-            if mapping.pairs.iter().any(|pair| pair.explicit) {
-                return None;
-            }
-            if mapping.has_inner_trivia {
-                return None;
             }
             let property_prefix_width = collection_property_prefix_width(
                 source,
@@ -450,7 +475,7 @@ pub(super) fn yaml_flow_collection_block_renderable(
         }
         YamlAstKind::FlowMapping(mapping) => {
             if !mapping.braced
-                || mapping.has_inner_trivia
+                || flow_mapping_keeps_layout(source, ast, mapping)
                 || mapping.pairs.is_empty()
                 || collection_has_non_removable_tag(
                     source,
@@ -459,7 +484,6 @@ pub(super) fn yaml_flow_collection_block_renderable(
                 )
                 || mapping.anchor.is_some()
                 || mapping.trailing_comment.is_some()
-                || mapping.pairs.iter().any(|pair| pair.explicit)
             {
                 return None;
             }
@@ -624,7 +648,7 @@ fn emit_yaml_flow_collection_block_lines(
         }
         YamlAstKind::FlowMapping(mapping) => {
             if !mapping.braced
-                || mapping.has_inner_trivia
+                || flow_mapping_keeps_layout(source, ast, mapping)
                 || collection_has_non_removable_tag(
                     source,
                     YamlCollectionKind::Mapping,
@@ -632,7 +656,6 @@ fn emit_yaml_flow_collection_block_lines(
                 )
                 || mapping.anchor.is_some()
                 || mapping.trailing_comment.is_some()
-                || mapping.pairs.iter().any(|pair| pair.explicit)
             {
                 return None;
             }
@@ -810,7 +833,10 @@ pub(super) fn yaml_flow_collection_has_multiline_intent(
     !options.yaml_compact && yaml_flow_collection_has_source_newline(source, node)
 }
 
-fn yaml_flow_collection_has_source_newline(source: &SourceBuffer, node: &YamlAstNode) -> bool {
+pub(super) fn yaml_flow_collection_has_source_newline(
+    source: &SourceBuffer,
+    node: &YamlAstNode,
+) -> bool {
     let Some(span) = yaml_flow_collection_source_span(node) else {
         return false;
     };

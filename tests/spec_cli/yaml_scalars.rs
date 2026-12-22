@@ -374,19 +374,21 @@ fn yaml_nondefault_indent_reindents_multiline_scalar_variants() {
 }
 
 #[test]
-fn yaml_block_plain_scalar_moved_inline_preserves_continuation_indent() {
+fn yaml_plain_scalar_below_key_retains_breaks_and_relative_indentation() {
     for (input, expected) in [
         (
             "Warning:\n  This is an error message\n  for the log file\n",
-            "Warning: This is an error message\n  for the log file\n",
+            "Warning:\n  This is an error message\n  for the log file\n",
         ),
         (
             "comments:\n    Late afternoon is best.\n    Backup contact is Nancy\n    Billsmer @ 338-4338.\n",
-            "comments: Late afternoon is best.\n  Backup contact is Nancy\n  Billsmer @ 338-4338.\n",
+            "comments:\n  Late afternoon is best.\n  Backup contact is Nancy\n  Billsmer @ 338-4338.\n",
         ),
     ] {
-        let (status, stdout, stderr) =
-            run_stdin(&["format", "--stdin-file-path", "input.yaml"], input);
+        let (status, stdout, stderr) = run_stdin(
+            &["format", "--stdin-file-path", "input.yaml", "--verify"],
+            input,
+        );
         assert_eq!(status, 0, "{stderr}");
         assert_eq!(stdout, expected);
         assert_eq!(stderr, "");

@@ -2,11 +2,12 @@
 
 use super::emit::emit_trivia;
 use super::flow_emit::{
-    emit_yaml_inline_node_into_for_flow, render_yaml_inline_node_width_for_flow,
-    yaml_node_has_properties, yaml_node_should_preserve,
+    emit_yaml_inline_node_into_for_flow, flow_mapping_keeps_layout,
+    render_yaml_inline_node_width_for_flow, yaml_node_has_properties, yaml_node_should_preserve,
 };
 use super::scalar::{
-    flow_plain_scalar_safe, quote_yaml_single_for_flow, quote_yaml_single_for_flow_width,
+    flow_plain_scalar_safe, plain_scalar_below, quote_yaml_single_for_flow,
+    quote_yaml_single_for_flow_width,
 };
 use super::syntax::line_ending_for_span;
 use crate::core::document::Document;
@@ -59,18 +60,41 @@ pub(super) fn yaml_block_collection_has_flow_collapse_hint(node: &YamlAstNode) -
     }
 }
 
-fn compact_yaml_value_width(
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Collapse {
+    Automatic,
+    Repair,
+}
+
+impl Collapse {
+    fn for_node(self, node: &YamlAstNode) -> Self {
+        // An unmatched opener requests flow style for the entire collection,
+        // including short values below keys in nested mappings.
+        if yaml_block_collection_has_flow_collapse_hint(node) {
+            Self::Repair
+        } else {
+            self
+        }
+    }
+}
+
+fn compact_mapping_value(
     source: &SourceBuffer,
     document: &Document,
     ast: &YamlDocumentAst,
-    id: YamlNodeId,
-) -> Option<usize> {
-    match &ast.node(id).kind {
-        YamlAstKind::Mapping(_) | YamlAstKind::Sequence(_) => {
-            compact_yaml_node_width(source, document, ast, id)
-        }
-        _ => render_yaml_inline_node_width_for_flow(source, document, ast, id),
+    pair: &YamlMappingPair,
+    collapse: Collapse,
+) -> Option<YamlNodeId> {
+    let value = pair.value?;
+    let node = ast.node(value);
+    if !pair.leading_trivia.is_empty()
+        || pair.trailing_comment.is_some()
+        || yaml_node_should_preserve(source, document, node)
+        || (collapse == Collapse::Automatic && plain_scalar_below(node, pair.line))
+    {
+        return None;
     }
+    Some(value)
 }
 
 pub(super) fn compact_yaml_node_width(
@@ -79,7 +103,21 @@ pub(super) fn compact_yaml_node_width(
     ast: &YamlDocumentAst,
     id: YamlNodeId,
 ) -> Option<usize> {
+    compact_yaml_value_width(source, document, ast, id, Collapse::Automatic)
+}
+
+fn compact_yaml_value_width(
+    source: &SourceBuffer,
+    document: &Document,
+    ast: &YamlDocumentAst,
+    id: YamlNodeId,
+    collapse: Collapse,
+) -> Option<usize> {
+    if !yaml_node_is_block_collection(ast, id) {
+        return render_yaml_inline_node_width_for_flow(source, document, ast, id);
+    }
     let node = ast.node(id);
+    let collapse = collapse.for_node(node);
     if yaml_node_should_preserve(source, document, node)
         || yaml_node_has_properties(source, node)
         || !node.leading_trivia.is_empty()
@@ -93,19 +131,12 @@ pub(super) fn compact_yaml_node_width(
             }
             let mut width = 2;
             for (index, pair) in mapping.pairs.iter().enumerate() {
-                if !pair.leading_trivia.is_empty() || pair.trailing_comment.is_some() {
-                    return None;
-                }
-                let value = pair.value?;
-                let value_node = ast.node(value);
-                if yaml_node_should_preserve(source, document, value_node) {
-                    return None;
-                }
+                let value = compact_mapping_value(source, document, ast, pair, collapse)?;
                 if index > 0 {
                     width += 2;
                 }
                 width += render_mapping_key_width_for_flow(source, document, ast, pair)?;
-                width += 2 + compact_yaml_value_width(source, document, ast, value)?;
+                width += 2 + compact_yaml_value_width(source, document, ast, value, collapse)?;
             }
             Some(width)
         }
@@ -126,7 +157,7 @@ pub(super) fn compact_yaml_node_width(
                 if index > 0 {
                     width += 2;
                 }
-                width += compact_yaml_value_width(source, document, ast, value)?;
+                width += compact_yaml_value_width(source, document, ast, value, collapse)?;
             }
             Some(width)
         }
@@ -142,7 +173,7 @@ pub(super) fn emit_compact_yaml_node(
     id: YamlNodeId,
 ) -> Option<()> {
     let start_len = out.len();
-    if emit_compact_yaml_node_inner(out, source, document, ast, id).is_some() {
+    if emit_compact_yaml_value(out, source, document, ast, id, Collapse::Automatic).is_some() {
         Some(())
     } else {
         out.truncate(start_len);
@@ -150,14 +181,19 @@ pub(super) fn emit_compact_yaml_node(
     }
 }
 
-fn emit_compact_yaml_node_inner(
+fn emit_compact_yaml_value(
     out: &mut String,
     source: &SourceBuffer,
     document: &Document,
     ast: &YamlDocumentAst,
     id: YamlNodeId,
+    collapse: Collapse,
 ) -> Option<()> {
+    if !yaml_node_is_block_collection(ast, id) {
+        return emit_yaml_inline_node_into_for_flow(out, source, document, ast, id);
+    }
     let node = ast.node(id);
+    let collapse = collapse.for_node(node);
     if yaml_node_should_preserve(source, document, node)
         || yaml_node_has_properties(source, node)
         || !node.leading_trivia.is_empty()
@@ -171,20 +207,13 @@ fn emit_compact_yaml_node_inner(
             }
             out.push('{');
             for (index, pair) in mapping.pairs.iter().enumerate() {
-                if !pair.leading_trivia.is_empty() || pair.trailing_comment.is_some() {
-                    return None;
-                }
-                let value = pair.value?;
-                let value_node = ast.node(value);
-                if yaml_node_should_preserve(source, document, value_node) {
-                    return None;
-                }
+                let value = compact_mapping_value(source, document, ast, pair, collapse)?;
                 if index > 0 {
                     out.push_str(", ");
                 }
                 emit_mapping_key_for_flow(out, source, document, ast, pair)?;
                 out.push_str(": ");
-                emit_compact_yaml_value(out, source, document, ast, value)?;
+                emit_compact_yaml_value(out, source, document, ast, value, collapse)?;
             }
             out.push('}');
         }
@@ -205,28 +234,13 @@ fn emit_compact_yaml_node_inner(
                 if index > 0 {
                     out.push_str(", ");
                 }
-                emit_compact_yaml_value(out, source, document, ast, value)?;
+                emit_compact_yaml_value(out, source, document, ast, value, collapse)?;
             }
             out.push(']');
         }
         _ => return None,
     }
     Some(())
-}
-
-fn emit_compact_yaml_value(
-    out: &mut String,
-    source: &SourceBuffer,
-    document: &Document,
-    ast: &YamlDocumentAst,
-    id: YamlNodeId,
-) -> Option<()> {
-    match &ast.node(id).kind {
-        YamlAstKind::Mapping(_) | YamlAstKind::Sequence(_) => {
-            emit_compact_yaml_node(out, source, document, ast, id)
-        }
-        _ => emit_yaml_inline_node_into_for_flow(out, source, document, ast, id),
-    }
 }
 
 pub(super) fn flow_table_sequence_renderable(
@@ -394,7 +408,7 @@ fn flow_mapping_table_field_count(
     ast: &YamlDocumentAst,
     mapping: &YamlFlowMapping,
 ) -> Option<usize> {
-    if !flow_mapping_table_supported(mapping) {
+    if !flow_mapping_table_supported(source, ast, mapping) {
         return None;
     }
     for pair in &mapping.pairs {
@@ -417,7 +431,7 @@ fn flow_mapping_table_fields(
     mapping: &YamlFlowMapping,
     fields: &mut Vec<FlowTableField>,
 ) -> Option<()> {
-    if !flow_mapping_table_supported(mapping) {
+    if !flow_mapping_table_supported(source, ast, mapping) {
         return None;
     }
     for pair in &mapping.pairs {
@@ -430,12 +444,15 @@ fn flow_mapping_table_fields(
     Some(())
 }
 
-fn flow_mapping_table_supported(mapping: &YamlFlowMapping) -> bool {
+fn flow_mapping_table_supported(
+    source: &SourceBuffer,
+    ast: &YamlDocumentAst,
+    mapping: &YamlFlowMapping,
+) -> bool {
     mapping.braced
-        && !mapping.has_inner_trivia
+        && !flow_mapping_keeps_layout(source, ast, mapping)
         && mapping.tag.is_none()
         && mapping.anchor.is_none()
-        && mapping.pairs.iter().all(|pair| !pair.explicit)
 }
 
 fn block_mapping_table_field_count(
@@ -448,14 +465,7 @@ fn block_mapping_table_field_count(
         return None;
     }
     for pair in &mapping.pairs {
-        if !pair.leading_trivia.is_empty() || pair.trailing_comment.is_some() {
-            return None;
-        }
-        let value = pair.value?;
-        let value_node = ast.node(value);
-        if yaml_node_should_preserve(source, document, value_node) {
-            return None;
-        }
+        let value = compact_mapping_value(source, document, ast, pair, Collapse::Automatic)?;
         flow_table_field_width_for_parts(
             source,
             document,
@@ -481,14 +491,7 @@ fn block_mapping_table_fields(
         return None;
     }
     for pair in &mapping.pairs {
-        if !pair.leading_trivia.is_empty() || pair.trailing_comment.is_some() {
-            return None;
-        }
-        let value = pair.value?;
-        let value_node = ast.node(value);
-        if yaml_node_should_preserve(source, document, value_node) {
-            return None;
-        }
+        let value = compact_mapping_value(source, document, ast, pair, Collapse::Automatic)?;
         let key = FlowTableCell::MappingKey {
             key: pair.key.span(),
             key_node: pair.key_node,

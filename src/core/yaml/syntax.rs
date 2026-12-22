@@ -419,8 +419,8 @@ pub(super) fn flow_collection_directive_target(
 #[derive(Debug, Clone, Copy)]
 pub(super) enum PlainScalarContinuation {
     None,
-    Inline { parent_indent: usize },
-    Block { indent: usize },
+    Root,
+    Nested { parent_indent: usize },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -434,32 +434,25 @@ pub(super) fn plain_scalar_continuation_line(
     text: &str,
     continuation: PlainScalarContinuation,
 ) -> bool {
-    if text.trim_ascii_start().starts_with('#')
-        || document_marker(text)
-        || standard_yaml_directive(text)
-    {
+    if text.trim_ascii_start().starts_with('#') {
         return false;
     }
 
-    let indent = indentation(text);
+    // A line-leading U+FEFF is content here. Only spaces can make the
+    // next line part of a nested scalar.
+    let indent = leading_spaces(text);
     match continuation {
         PlainScalarContinuation::None => false,
-        PlainScalarContinuation::Inline { parent_indent } => indent > parent_indent,
-        PlainScalarContinuation::Block {
-            indent: scalar_indent,
-        } => {
-            if indent < scalar_indent {
-                return false;
-            }
-            if indent == scalar_indent
-                && (mapping_colon_at(text, scalar_indent).is_some()
-                    || sequence_line(text, scalar_indent).is_some()
-                    || explicit_key_line(text, scalar_indent).is_some()
-                    || explicit_value_line(text, scalar_indent).is_some())
-            {
-                return false;
-            }
-            true
+        // A continuation may start left of the first word of the value.
+        PlainScalarContinuation::Nested { parent_indent } => indent > parent_indent,
+        PlainScalarContinuation::Root => {
+            // A dash or question mark only introduces a collection at the
+            // start of a node. Inside a plain scalar it continues the text.
+            indent > 0
+                || (!document_marker(text)
+                    && !standard_yaml_directive(text)
+                    && mapping_colon_at(text, 0).is_none()
+                    && explicit_value_line(text, 0).is_none())
         }
     }
 }
@@ -645,13 +638,17 @@ pub(super) fn trim_span_ascii(source: &SourceBuffer, span: Span) -> Span {
     Span::new(span.start + start, span.start + end)
 }
 
+pub(super) fn leading_spaces(text: &str) -> usize {
+    text.bytes().take_while(|byte| *byte == b' ').count()
+}
+
 pub(super) fn indentation(text: &str) -> usize {
     let bom = if text.starts_with('\u{feff}') {
         '\u{feff}'.len_utf8()
     } else {
         0
     };
-    bom + text[bom..].bytes().take_while(|byte| *byte == b' ').count()
+    bom + leading_spaces(&text[bom..])
 }
 
 pub(super) fn tab_in_indentation(text: &str) -> Option<usize> {
@@ -836,16 +833,16 @@ pub(super) fn document_marker_kind(text: &str) -> Option<DocumentMarkerKind> {
 
 pub(super) fn document_marker_line_info(text: &str) -> Option<DocumentMarkerLine> {
     let (body, _) = strip_newline(text);
-    let marker_start = body.len() - body.trim_ascii_start().len();
-    let rest = &body[marker_start..];
-    let (kind, marker) = if rest.starts_with("---") {
+    // A marker only separates documents in column one. With indentation,
+    // these characters can begin a plain value inside a collection.
+    let (kind, marker) = if body.starts_with("---") {
         (DocumentMarkerKind::Start, "---")
-    } else if rest.starts_with("...") {
+    } else if body.starts_with("...") {
         (DocumentMarkerKind::End, "...")
     } else {
         return None;
     };
-    let marker_end = marker_start + marker.len();
+    let marker_end = marker.len();
     let rest = &body[marker_end..];
     if rest.is_empty() {
         return Some(DocumentMarkerLine {

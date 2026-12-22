@@ -12,8 +12,8 @@ use super::block_scalar::{
 use super::flow_emit::{
     flow_trailing_comment, mapping_pair_child_indent, planned_yaml_inline_width_or_source,
     render_yaml_inline_node_width, scalar_has_properties, yaml_flow_collection_block_renderable,
-    yaml_flow_collection_has_multiline_intent, yaml_flow_collection_should_expand,
-    yaml_node_has_properties, yaml_node_should_preserve,
+    yaml_flow_collection_has_multiline_intent, yaml_flow_collection_has_source_newline,
+    yaml_flow_collection_should_expand, yaml_node_has_properties, yaml_node_should_preserve,
     yaml_node_should_preserve_uncached_with_template_possible, yaml_node_source_indent,
 };
 use super::table::{
@@ -724,12 +724,12 @@ impl<'a> YamlPlanner<'a> {
                 if state.table_compact.is_some() {
                     return YamlEmitPlan::PreserveSource;
                 }
-                let multiline_intent =
-                    yaml_flow_collection_has_multiline_intent(self.source, node, options);
                 let Some(output_width) =
                     render_yaml_inline_node_width(self.source, self.doc, self.ast, id)
                 else {
-                    return if multiline_intent {
+                    // An unrenderable multiline value keeps its source columns
+                    // even when compact mode requested an inline collection.
+                    return if yaml_flow_collection_has_source_newline(self.source, node) {
                         YamlEmitPlan::PreserveSource
                     } else {
                         YamlEmitPlan::None
@@ -750,7 +750,7 @@ impl<'a> YamlPlanner<'a> {
                     {
                         return YamlEmitPlan::rendered_shape(YamlRenderedKind::BlockFlowCollection);
                     }
-                    if multiline_intent {
+                    if yaml_flow_collection_has_multiline_intent(self.source, node, options) {
                         return YamlEmitPlan::PreserveSource;
                     }
                 }

@@ -1,0 +1,30 @@
+-- args
+format --stdin-file-path input.yaml --prose-width 12 --verify
+-- stdin
+run:     git log
+       --graph
+          --oneline
+steps:
+  - run:      git log
+     --all
+                --graph
+---
+- - git log
+   --all
+     --graph
+-- stdout
+run: git log
+   --graph
+      --oneline
+steps:
+  - run:      git log
+     --all
+                --graph
+---
+-
+  - git log
+   --all
+     --graph
+-- stderr
+-- status
+0
