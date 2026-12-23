@@ -1,0 +1,9 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+- - &url https://example.com # TODO: edit
+-- stdout
+- - &url https://example.com # TODO: edit
+-- stderr
+-- status
+0

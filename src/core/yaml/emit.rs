@@ -1124,6 +1124,15 @@ fn emit_yaml_explicit_mapping_pair(
         out.push_str(key_newline);
     }
 
+    // In ": - # comment", replaying the first item already writes the
+    // colon. Replace the emitted prefix just as for nested dashes.
+    let context = YamlEmitContext {
+        compact_prefix: Some(CompactSequencePrefix {
+            line: pair.line,
+            output_start: out.len(),
+        }),
+        ..context
+    };
     emit_yaml_line_prefix(out, value_prefix);
     out.push(':');
 

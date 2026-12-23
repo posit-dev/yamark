@@ -489,6 +489,13 @@ fn normalize_quoted_string_scalar(
         Cow::Owned(decode_quoted_scalar(raw)?)
     };
     if can_emit_plain_string(&decoded, scalar.style, flow_context) {
+        // Removing the quotes around "It's sunny" would hide a following
+        // comment from the line scanner on the next pass.
+        if scalar.trailing_comment.is_some()
+            && find_trailing_comment(&format!("{decoded} #"), 0) != Some(decoded.len() + 1)
+        {
+            return None;
+        }
         Some(decoded.into_owned())
     } else {
         Some(quote_yaml_string(&decoded, scalar.style))

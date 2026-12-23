@@ -9,3 +9,5 @@ Set `skip_embedded_formatters = true` under `[format]` in `yamark.toml` to skip 
 Yamark now keeps line breaks and relative indentation in plain YAML scalars that start below their key or have a hanging indent. Even a short command stays below its key. Use `>-` with evenly indented lines for prose you want Yamark to rewrap.
 
 When a YAML list expands to block style, Yamark now removes unnecessary quotes around simple commands such as `echo ${PORT:-123}` on the first pass. Lists that stay in brackets keep their existing quoting rules.
+
+Yamark no longer mistakes a colon in a YAML list item's trailing comment for a mapping separator. With `--compact`, `- example.com # TODO: edit` stays a string with a comment.
