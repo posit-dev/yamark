@@ -9,7 +9,7 @@ use super::block_scalar::{
 use super::flow_emit::{
     emit_inline_comment, emit_spaces, emit_yaml_flow_collection,
     emit_yaml_flow_collection_block_into, emit_yaml_node_properties, mapping_pair_child_indent,
-    yaml_output_is_at_line_start,
+    scalar_has_properties, yaml_output_is_at_line_start,
 };
 use super::scalar::{
     YamlScalarEmitPosition, emit_plain_scalar_below_parent, emit_yaml_rendered_scalar_plan,
@@ -18,8 +18,8 @@ use super::scalar::{
 use super::simple::strip_newline;
 use super::syntax::{explicit_indicator_at, indentation, line_ending_for_span};
 use super::table::{
-    compact_root_collection_allowed, emit_compact_yaml_node, emit_flow_table_sequence_into,
-    yaml_block_collection_has_flow_collapse_hint,
+    compact_root_collection_allowed, compact_yaml_node_width, emit_compact_yaml_node,
+    emit_flow_table_sequence_into, yaml_block_collection_has_flow_collapse_hint,
 };
 use crate::core::document::{Document, FormatOptions};
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
@@ -445,20 +445,13 @@ fn emit_yaml_node(
                     continue;
                 }
 
-                if matches!(
-                    value_node.kind,
-                    YamlAstKind::Mapping(_) | YamlAstKind::Sequence(_)
-                ) && item.trailing_comment.is_none()
-                    && matches!(
-                        value_node.emit,
-                        YamlEmitPlan::Rendered(YamlRenderedKind::CompactCollection)
-                    )
-                {
+                let layout = sequence_item_layout(context, item, value, indent);
+                if matches!(layout, SequenceItemLayout::Compact) {
                     emit_spaces(out, indent);
                     out.push_str("- ");
                     emit_compact_yaml_node(out, source, document, ast, value)
                         .expect("planned compact YAML collection should render during emission");
-                    out.push_str(line_ending_for_span(source, item.line));
+                    out.push_str(line_ending_for_span(source, value_node.span));
                     continue;
                 }
 
@@ -566,10 +559,7 @@ fn emit_yaml_node(
                         )?;
                     }
                     YamlAstKind::FlowSequence(_) | YamlAstKind::FlowMapping(_) => {
-                        if matches!(
-                            value_node.emit,
-                            YamlEmitPlan::Rendered(YamlRenderedKind::BlockFlowCollection)
-                        ) {
+                        if let SequenceItemLayout::Expand { column } = layout {
                             let newline = line_ending_or_default(source, item.line, options);
                             let prefix = if matches!(value_node.kind, YamlAstKind::FlowMapping(_)) {
                                 Some(" ")
@@ -578,15 +568,7 @@ fn emit_yaml_node(
                                 None
                             };
                             let block = emit_yaml_flow_collection_block_into(
-                                out,
-                                source,
-                                document,
-                                ast,
-                                value,
-                                indent + options.indent_width,
-                                newline,
-                                options,
-                                prefix,
+                                out, source, document, ast, value, column, newline, options, prefix,
                             );
                             stats.preserve_source |= block.is_none();
                         } else {
@@ -603,6 +585,106 @@ fn emit_yaml_node(
         }
     }
     Ok(())
+}
+
+enum SequenceItemLayout {
+    Default,
+    Compact,
+    Expand { column: usize },
+}
+
+fn sequence_item_layout(
+    context: YamlEmitContext<'_>,
+    item: &YamlSequenceItem,
+    value: YamlNodeId,
+    indent: usize,
+) -> SequenceItemLayout {
+    let YamlEmitContext {
+        source,
+        document,
+        ast,
+        options,
+        ..
+    } = context;
+    let node = ast.node(value);
+    let planned = match node.emit {
+        YamlEmitPlan::Rendered(YamlRenderedKind::CompactCollection)
+            if item.trailing_comment.is_none() =>
+        {
+            SequenceItemLayout::Compact
+        }
+        YamlEmitPlan::Rendered(YamlRenderedKind::BlockFlowCollection) => {
+            SequenceItemLayout::Expand {
+                column: indent + options.indent_width,
+            }
+        }
+        _ => SequenceItemLayout::Default,
+    };
+    if !item.value_on_marker_line
+        || item.trailing_comment.is_some()
+        || node.requires_source_indent
+        // A scope=next directive on the list does not apply to its rows.
+        || !document
+            .state(node.state)
+            .yaml_options(document.options)
+            .yaml_compact
+    {
+        return planned;
+    }
+
+    // Only flat rows can switch layouts without replanning children. Keep
+    // properties, explicit keys and flow-only punctuation on their own plans.
+    let scalar = |id| {
+        let child = ast.node(id);
+        let YamlAstKind::Scalar(s) = &child.kind else {
+            return false;
+        };
+        let raw = source.slice(s.value);
+        matches!(child.emit, YamlEmitPlan::Rendered(YamlRenderedKind::Scalar))
+            && !scalar_has_properties(s)
+            && s.header.is_none()
+            && super::scalar::flow_plain_scalar_safe(
+                super::scalar::simple_quoted_scalar_inner(raw).unwrap_or(raw),
+            )
+    };
+    let key = |id| scalar(id) && !source.slice(ast.node(id).span).contains(['?', ':']);
+    let column = indent + 2;
+    let flat = match &node.kind {
+        YamlAstKind::Mapping(mapping) => {
+            mapping.pairs.len() > 1
+                && mapping.flow_collapse_hint.is_none()
+                && mapping.pairs.iter().all(|pair| {
+                    !pair.explicit
+                        && pair.key_node.is_some_and(key)
+                        && pair.value.is_some_and(scalar)
+                })
+        }
+        YamlAstKind::FlowMapping(mapping) => {
+            mapping.pairs.len() > 1
+                && mapping
+                    .pairs
+                    .iter()
+                    .all(|pair| !pair.explicit && key(pair.key) && pair.value.is_some_and(scalar))
+                && super::flow_emit::yaml_flow_collection_block_renderable(
+                    source, document, ast, value, column, options,
+                )
+                .is_some()
+        }
+        _ => false,
+    };
+    if !flat {
+        return planned;
+    }
+    let Some(width) = compact_yaml_node_width(source, document, ast, value) else {
+        return planned;
+    };
+    if column + width <= options.line_width {
+        SequenceItemLayout::Compact
+    } else if matches!(node.kind, YamlAstKind::FlowMapping(_)) {
+        SequenceItemLayout::Expand { column }
+    } else {
+        SequenceItemLayout::Default
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

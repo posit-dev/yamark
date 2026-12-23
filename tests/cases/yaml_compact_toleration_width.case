@@ -1,0 +1,21 @@
+-- args
+format --stdin-file-path input.yaml --compact --indent-width 4 --line-width 77 --verify
+-- stdin
+work:
+  pod:
+    tolerations: # permitted
+      - key: dedicated
+        operator: Equal
+        value: content
+        effect: NoSchedule
+-- stdout
+work:
+    pod:
+        tolerations: # permitted
+            - key: dedicated
+              operator: Equal
+              value: content
+              effect: NoSchedule
+-- stderr
+-- status
+0
