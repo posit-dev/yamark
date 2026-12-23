@@ -641,7 +641,11 @@ fn emit_yaml_flow_collection_block_lines(
                     }
                 } else {
                     out.push_str("- ");
-                    emit_yaml_inline_node_into_for_flow(out, source, document, ast, *entry)?;
+                    if expanded_list_item_uses_block_quotes(source, ast.node(*entry)) {
+                        emit_yaml_inline_node_into(out, source, document, ast, *entry)?;
+                    } else {
+                        emit_yaml_inline_node_into_for_flow(out, source, document, ast, *entry)?;
+                    }
                     out.push_str(newline);
                 }
             }
@@ -726,6 +730,36 @@ fn emit_yaml_flow_collection_block_lines(
         _ => return None,
     }
     Some(())
+}
+
+fn expanded_list_item_uses_block_quotes(source: &SourceBuffer, node: &YamlAstNode) -> bool {
+    let YamlAstKind::Scalar(scalar) = &node.kind else {
+        return false;
+    };
+    if scalar_has_properties(scalar) {
+        return false;
+    }
+    let Some(text) = super::scalar::simple_quoted_scalar_inner(source.slice(scalar.value)) else {
+        return false;
+    };
+    // Only reconsider simple, multiword strings such as Compose commands.
+    // Preserve the existing policy for single tokens, including "1,000".
+    if !text.contains(' ') || text.starts_with('?') {
+        return false;
+    }
+    // Quotes, comments and unmatched delimiters can make the reader treat
+    // a following line as part of this value.
+    let mut depth = 0usize;
+    for byte in text.bytes() {
+        match byte {
+            b'\'' | b'"' | b'#' | b'\\' => return false,
+            b'[' | b'{' => depth += 1,
+            b']' | b'}' if depth == 0 => return false,
+            b']' | b'}' => depth -= 1,
+            _ => {}
+        }
+    }
+    depth == 0
 }
 
 fn render_yaml_flow_block_scalar(
