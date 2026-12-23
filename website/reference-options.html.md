@@ -133,6 +133,8 @@ All width and indentation values must be positive integers.
 Canonical mode also permits limited rewrapping of short existing folded YAML
 prose scalars when their value stays unchanged.
 
+If you use `--compact` with templated YAML, compare the rendered output before and after formatting. A comma in a rendered key, for example, can split one entry into two inside `{...}`.
+
 ## Execution controls
 
 | Control | Effect |
