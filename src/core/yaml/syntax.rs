@@ -270,7 +270,10 @@ fn unsupported_sequence_entry_line(text: &str, indent: usize) -> bool {
     let Some(marker) = sequence_line(text, indent) else {
         return false;
     };
-    let value_start = skip_ascii_whitespace(text, marker + 1);
+    let mut value_start = skip_ascii_whitespace(text, marker + 1);
+    while let Some(marker) = compact_sequence_marker_at(text, value_start) {
+        value_start = skip_ascii_whitespace(text, marker + 1);
+    }
     if value_start >= text.len() {
         return false;
     }
@@ -286,10 +289,19 @@ fn unsupported_sequence_entry_line(text: &str, indent: usize) -> bool {
     if matches!(text.as_bytes().get(content_start), Some(b'\'' | b'"')) {
         return false;
     }
+    if !value.contains(": ") {
+        return false;
+    }
     if value.starts_with(['&', '!']) && value.contains(" : ") {
         return true;
     }
-    mapping_colon_from(text, value_start).is_none() && value.contains(": ")
+    if mapping_colon_from(text, value_start).is_some() {
+        return false;
+    }
+    // In a plain item such as a URL, only a separator before the comment
+    // can suggest an unsupported key. Keep properties and aliases conservative.
+    value.starts_with(['&', '!', '*'])
+        || plain_scalar_comment_start(value).is_none_or(|end| value[..end].contains(": "))
 }
 
 fn line_starts_unclosed_quoted_scalar(text: &str) -> bool {
@@ -457,6 +469,28 @@ pub(super) fn plain_scalar_continuation_line(
     }
 }
 
+fn block_comment_can_start(text: &str, value_start: usize, index: usize) -> bool {
+    index == value_start || text[..index].ends_with([' ', '\t'])
+}
+
+// Inside plain text, quotes and flow delimiters are literal characters.
+pub(super) fn plain_scalar_comment_start(text: &str) -> Option<usize> {
+    text.match_indices('#')
+        .map(|(i, _)| i)
+        .find(|&i| block_comment_can_start(text, 0, i))
+}
+
+pub(super) fn sequence_item_is_mapping(value: &str) -> bool {
+    let Some(colon) = mapping_colon_from(value, 0) else {
+        return false;
+    };
+    // Apostrophes in plain text and in its comment can look like a pair
+    // of quotes. Only a quoted or flow key can contain a separated hash.
+    let key = &value[..colon];
+    plain_scalar_comment_start(key).is_none()
+        || key[node_properties_content_start(key, 0)..].starts_with(['\'', '"', '[', '{'])
+}
+
 pub(super) fn split_line_value_comment(
     text: &str,
     value_start: usize,
@@ -464,7 +498,7 @@ pub(super) fn split_line_value_comment(
 ) -> LineValue {
     let comment_start = find_trailing_comment(text, value_start);
     let value_end = comment_start
-        .map(|comment_start| trim_end_before(text, value_start, comment_start))
+        .map(|end| value_start + text[value_start..end].trim_ascii_end().len())
         .unwrap_or(text.len());
     LineValue {
         value: Span::new(line_start + value_start, line_start + value_end),
@@ -516,7 +550,7 @@ pub(super) fn find_trailing_comment(text: &str, value_start: usize) -> Option<us
             '"' => in_double = true,
             '[' | '{' => flow_depth += 1,
             ']' | '}' => flow_depth = flow_depth.saturating_sub(1),
-            '#' if flow_depth == 0 && comment_can_start(text, value_start, index) => {
+            '#' if flow_depth == 0 && block_comment_can_start(text, value_start, index) => {
                 return Some(index);
             }
             _ => {}

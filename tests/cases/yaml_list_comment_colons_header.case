@@ -1,0 +1,41 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+items:
+  - &id one
+  - # It's old: edit
+    [a,b]
+  - # TODO: revise
+    # keep this too
+    {a: b}
+  - # source: id
+    *id
+? platforms
+: - # TODO: edit
+    [a,b]
+build:
+  - platforms:
+      # supported platforms
+      [mac,linux] # keep
+other: [a,b]
+-- stdout
+items:
+  - &id one
+  - # It's old: edit
+    [a,b]
+  - # TODO: revise
+    # keep this too
+    {a: b}
+  - # source: id
+    *id
+? platforms
+: - # TODO: edit
+    [a,b]
+build:
+  - platforms:
+      # supported platforms
+      [mac,linux] # keep
+other: [a, b]
+-- stderr
+-- status
+0

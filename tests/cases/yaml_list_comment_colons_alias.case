@@ -1,0 +1,13 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+- &pkg#key name
+- *pkg#key # TODO: edit
+- - *pkg#key # TODO: edit
+-- stdout
+- &pkg#key name
+- *pkg#key # TODO: edit
+- - *pkg#key # TODO: edit
+-- stderr
+-- status
+0

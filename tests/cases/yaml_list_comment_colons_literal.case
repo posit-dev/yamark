@@ -1,0 +1,29 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+labels:
+  - a #1 # see: [dev,qa]
+  - prod  # TODO: edit
+  - It's #1
+    on the list # TODO:
+  - prose
+    and more # note: update
+other: [a,b]
+---
+labels:
+  - a #1
+-- stdout
+labels:
+  - a #1 # see: [dev,qa]
+  - 'prod ' # TODO: edit
+  - It's #1
+    on the list # TODO:
+  - prose
+    and more # note: update
+other: [a, b]
+---
+labels:
+  - a #1
+-- stderr
+-- status
+0

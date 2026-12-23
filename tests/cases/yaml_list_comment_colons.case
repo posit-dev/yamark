@@ -1,0 +1,39 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+hosts:
+  - example.com # TODO: edit
+paths:
+  - "/" # TODO: edit
+  - "https://example.com" # owner: team
+notes:
+  - It's sunny # don't forget: test
+messages:
+  - "It's sunny" # TODO: edit
+  - "Use [foo" # TODO: edit
+  - "Use [foo]" # TODO: edit
+services:
+  - api#v1: [dev,qa]
+  - "api # blue: one": [dev,qa]
+ports:
+  - [80,443] # public: https
+  - local: [3000,8080] # dev: web
+-- stdout
+hosts:
+  - example.com # TODO: edit
+paths:
+  - / # TODO: edit
+  - https://example.com # owner: team
+notes:
+  - It's sunny # don't forget: test
+messages:
+  - "It's sunny" # TODO: edit
+  - "Use [foo" # TODO: edit
+  - Use [foo] # TODO: edit
+services: [{api#v1: [dev, qa]}, {"api # blue: one": [dev, qa]}]
+ports:
+  - [80, 443] # public: https
+  - local: [3000, 8080] # dev: web
+-- stderr
+-- status
+0

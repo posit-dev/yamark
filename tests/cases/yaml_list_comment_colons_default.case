@@ -1,0 +1,15 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+hosts:
+  - prod # see: [dev,qa]
+  - It's sunny # TODO: edit
+ports: [80,443]
+-- stdout
+hosts:
+  - prod # see: [dev,qa]
+  - It's sunny # TODO: edit
+ports: [80, 443]
+-- stderr
+-- status
+0

@@ -13,11 +13,11 @@ use super::syntax::{
     explicit_key_line, explicit_value_line, flow_collapse_hint_from_standalone_opener,
     flow_collapse_hint_from_value, flow_collection_block_from_value,
     flow_collection_directive_target, indentation, line_has_flow_collapse_hint_value,
-    mapping_colon_at, mapping_colon_from, plain_scalar_continuation_line,
-    quoted_scalar_block_from_value, scalar_content_flow_collection_target, scalar_metadata,
-    scalar_style, sequence_line, skip_ascii_whitespace, split_line_value_comment,
-    tab_in_indentation, tab_indented_block_at, trim_span_ascii, unsupported_flow_block_at,
-    yaml_error_at, yaml_scan_has_active_fmt_directive,
+    mapping_colon_at, mapping_colon_from, plain_scalar_comment_start,
+    plain_scalar_continuation_line, quoted_scalar_block_from_value,
+    scalar_content_flow_collection_target, scalar_metadata, scalar_style, sequence_line,
+    skip_ascii_whitespace, split_line_value_comment, tab_in_indentation, tab_indented_block_at,
+    trim_span_ascii, unsupported_flow_block_at, yaml_error_at, yaml_scan_has_active_fmt_directive,
 };
 use crate::config::Config;
 use crate::core::directives::{DirectiveState, DirectiveTargetKind, StateId};
@@ -474,7 +474,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             let value = self.parse_compact_sequence(value_start)?;
             end = self.ast.node(value).span.end();
             Some(value)
-        } else if let Some(value) = self.parse_sequence_item_inline_mapping(indent, value_start)? {
+        } else if mapping_colon_from(value_text, value_start).is_some() {
+            let value = self.parse_inline_mapping(indent, value_start)?;
             end = self.ast.node(value).span.end();
             Some(value)
         } else {
@@ -574,7 +575,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             }
         };
 
-        self.preserve_scalar_entry_header(value, value_line.full.into(), pair_trailing_comment);
+        self.preserve_entry_header(value, value_line.full.into(), pair_trailing_comment);
         Ok((
             YamlMappingPair {
                 leading_trivia: leading.into(),
@@ -634,9 +635,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         }
 
         if mapping_colon_from(text, key_start).is_some() {
-            let key_node = self
-                .parse_sequence_item_inline_mapping(indent, key_start)?
-                .expect("mapping colon produced a mapping key node");
+            let key_node = self.parse_inline_mapping(indent, key_start)?;
             let key = self.ast.node(key_node).span.span();
             return Ok((key, Some(key_node)));
         }
@@ -826,7 +825,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             }
         };
 
-        self.preserve_scalar_entry_header(value, line.full.into(), pair_trailing_comment);
+        self.preserve_entry_header(value, line.full.into(), pair_trailing_comment);
         Ok((
             YamlMappingPair {
                 leading_trivia: leading.into(),
@@ -903,7 +902,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         Ok(())
     }
 
-    fn preserve_scalar_entry_header(
+    fn preserve_entry_header(
         &mut self,
         value: Option<YamlNodeId>,
         parent_line: Span,
@@ -914,6 +913,19 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         };
         let node = self.ast.node(value);
         let YamlAstKind::Scalar(scalar) = &node.kind else {
+            // Aliases and flow collections normally move onto the parent's
+            // line. Preserve the entry when that would displace a comment.
+            if node.span.start() >= parent_line.end
+                && (parent_comment.is_some() || !node.leading_trivia.is_empty())
+                && matches!(
+                    node.kind,
+                    YamlAstKind::FlowSequence(_)
+                        | YamlAstKind::FlowMapping(_)
+                        | YamlAstKind::Alias(_)
+                )
+            {
+                self.ast.node_mut(value).require_parent_entry_preservation();
+            }
             return;
         };
         let state = self.doc.state(node.state);
@@ -1231,7 +1243,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             value_on_marker_line = true;
             end = self.ast.node(value).span.end();
             Some(value)
-        } else if let Some(value) = self.parse_sequence_item_inline_mapping(indent, value_start)? {
+        } else if super::syntax::sequence_item_is_mapping(self.source.slice(line_value.value)) {
+            let value = self.parse_inline_mapping(indent, value_start)?;
             value_on_marker_line = true;
             end = self.ast.node(value).span.end();
             Some(value)
@@ -1297,12 +1310,22 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                         parent_indent: indent,
                     },
                 )?;
+                // An alias outside the supported name syntax must not turn
+                // into a quoted string. Nested dashes reach this path too.
+                if line_value.trailing_comment.is_some()
+                    && self.source.slice(metadata.content).starts_with('*')
+                    && matches!(self.ast.node(scalar).kind, YamlAstKind::Scalar(_))
+                {
+                    self.ast
+                        .node_mut(scalar)
+                        .require_parent_entry_preservation();
+                }
                 end = self.ast.node(scalar).span.end();
                 Some(scalar)
             }
         };
 
-        self.preserve_scalar_entry_header(value, line.full.into(), item_trailing_comment);
+        self.preserve_entry_header(value, line.full.into(), item_trailing_comment);
         Ok((
             YamlSequenceItem {
                 leading_trivia: leading.into(),
@@ -1316,17 +1339,12 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         ))
     }
 
-    fn parse_sequence_item_inline_mapping(
+    fn parse_inline_mapping(
         &mut self,
         sequence_indent: usize,
         key_start_column: usize,
-    ) -> Result<Option<YamlNodeId>> {
+    ) -> Result<YamlNodeId> {
         let line = self.source.lines[self.line];
-        let text = self.source.line_text(self.line);
-        if mapping_colon_from(text, key_start_column).is_none() {
-            return Ok(None);
-        }
-
         let state = self
             .engine
             .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlMapping);
@@ -1378,7 +1396,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             state,
         ));
         self.plan_yaml_contextual_child_emits(id);
-        Ok(Some(id))
+        Ok(id)
     }
 
     fn parse_sequence_item_explicit_mapping(
@@ -1505,9 +1523,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 self.parse_block(indent, nested_leading, container_is_target)?
                     .expect("prechecked flow collapse hint has a block collection target")
             }
-            FlowCollapseRest::InlineMapping { key_start } => self
-                .parse_sequence_item_inline_mapping(parent_indent, key_start)?
-                .expect("prechecked flow collapse hint has an inline mapping target"),
+            FlowCollapseRest::InlineMapping { key_start } => {
+                self.parse_inline_mapping(parent_indent, key_start)?
+            }
         };
         self.mark_flow_collapse_hint(id, opener_line.full.start(), hint.opener);
         self.ast.node_mut(id).leading_trivia = leading.into();
@@ -1893,10 +1911,14 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             )));
         }
         let style = scalar_style(source);
-        // A quote or bracket inside plain text can hide a comment from the
-        // line scanner. Preserve the entry without hiding the scalar from
-        // front matter readers.
-        if style == YamlScalarStyle::Plain && (source.contains(" #") || source.contains("\t#")) {
+        // A quote or bracket can hide a real comment. A literal hash after
+        // non-ASCII whitespace can look like a comment in flow style. Keep
+        // both in block style without losing a literal hash's continuation.
+        if style == YamlScalarStyle::Plain
+            && source
+                .match_indices('#')
+                .any(|(i, _)| super::syntax::comment_can_start(source, 0, i))
+        {
             if self.doc.state(state).markdown_target {
                 return Err(yaml_error_at(
                     self.source,
@@ -1908,9 +1930,11 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 preserve: true,
                 ..self.doc.state(state).clone()
             });
-        } else if trailing_comment.is_none()
+        }
+        if trailing_comment.is_none()
             && style == YamlScalarStyle::Plain
             && !source.is_empty()
+            && plain_scalar_comment_start(source).is_none()
             && let Some(extension) = self.take_plain_scalar_continuation(continuation)
         {
             span.end = extension.span_end;
@@ -1970,14 +1994,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
 
             final_line = scan + 1;
             span_end = Some(line.full.end());
-            // Quotes and flow delimiters inside a plain continuation are text;
-            // a separated hash still starts a comment and ends the scalar.
-            if let Some(comment_start) = text
-                .as_bytes()
-                .windows(2)
-                .position(|pair| matches!(pair[0], b' ' | b'\t') && pair[1] == b'#')
-                .map(|offset| offset + 1)
-            {
+            if let Some(comment_start) = plain_scalar_comment_start(text) {
                 value_end = Some(line.text.start() + text[..comment_start].trim_ascii_end().len());
                 trailing_comment = Some(Span::new(
                     line.text.start() + comment_start,

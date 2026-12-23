@@ -133,6 +133,9 @@ pub(super) fn emit_yaml_inline_node_into_for_flow(
     ast: &YamlDocumentAst,
     id: YamlNodeId,
 ) -> Option<()> {
+    if flow_trailing_comment(&ast.node(id).kind).is_some() {
+        return None;
+    }
     emit_yaml_inline_node_into_with_context(out, source, document, ast, id, true)
 }
 
@@ -280,6 +283,11 @@ pub(super) fn render_yaml_inline_node_width_for_flow(
     ast: &YamlDocumentAst,
     id: YamlNodeId,
 ) -> Option<usize> {
+    // A trailing comment needs its own line ending. It cannot precede
+    // the next comma or closing delimiter of a compact parent.
+    if flow_trailing_comment(&ast.node(id).kind).is_some() {
+        return None;
+    }
     render_yaml_inline_node_width_with_context(source, document, ast, id, true)
 }
 
