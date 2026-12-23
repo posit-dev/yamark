@@ -1,0 +1,31 @@
+-- args
+format --stdin-file-path input.yaml --line-width 42 --verify
+-- stdin
+test: ["CMD",
+  "echo ${PORT:-123}"]
+healthcheck:
+  test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-app} -d db"]
+args: ['echo foo,bar', "x: y", "true", "one # two"]
+next: ["echo foo,bar"]
+nested: [["echo foo,bar"],
+  "echo ok,done"]
+-- stdout
+test:
+  - CMD
+  - echo ${PORT:-123}
+healthcheck:
+  test:
+    - CMD-SHELL
+    - pg_isready -U ${DB_USER:-app} -d db
+args:
+  - echo foo,bar
+  - "x: y"
+  - "true"
+  - "one # two"
+next: ["echo foo,bar"]
+nested:
+  - ["echo foo,bar"]
+  - echo ok,done
+-- stderr
+-- status
+0
