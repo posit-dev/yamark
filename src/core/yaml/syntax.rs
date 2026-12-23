@@ -3,9 +3,7 @@
 use super::simple::{simple_mapping_colon, strip_newline};
 use crate::core::directives::DirectiveTargetKind;
 use crate::core::source::{SourceBuffer, Span};
-use crate::core::yaml_model::{
-    YamlBlockChomp, YamlBlockScalarHeader, YamlMappingPair, YamlScalarStyle,
-};
+use crate::core::yaml_model::{YamlBlockChomp, YamlBlockScalarHeader, YamlScalarStyle};
 use crate::core::yaml_scan::YamlLineScan;
 use crate::diagnostic::YamarkError;
 use memchr::{memchr, memchr2};
@@ -716,14 +714,6 @@ pub(super) fn mapping_colon_from(text: &str, key_start_column: usize) -> Option<
 
 pub(super) fn explicit_key_line(text: &str, indent: usize) -> Option<usize> {
     explicit_indicator_line(text, indent, b'?')
-}
-
-pub(super) fn key_keeps_value_marker(source: &SourceBuffer, pair: &YamlMappingPair) -> bool {
-    // In ":   &x key: value" the key cannot move to the start of a line.
-    // Its siblings must use the same column as the key after the marker.
-    !pair.explicit
-        && source.slice(pair.key).starts_with(['!', '&'])
-        && source.as_str()[pair.line.start()..pair.key.start()].trim_ascii() == ":"
 }
 
 pub(super) fn explicit_value_line(text: &str, indent: usize) -> Option<usize> {

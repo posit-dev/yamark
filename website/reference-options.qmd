@@ -133,6 +133,8 @@ All width and indentation values must be positive integers.
 Canonical mode also permits limited rewrapping of short existing folded YAML
 prose scalars when their value stays unchanged.
 
+`--compact` can change the meaning of templated YAML. For example, a comma in a rendered key can split one entry into two inside `{...}`. `--verify` does not render templates. If you use `--compact` on a template, compare the rendered YAML before and after formatting.
+
 ## Execution controls
 
 | Control | Effect |

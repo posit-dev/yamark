@@ -154,10 +154,8 @@ impl<'a> YamlPlanner<'a> {
             let requires_source_indent = matches!(node.emit, YamlEmitPlan::PreserveSource)
                 || match &node.kind {
                     YamlAstKind::Mapping(mapping) => mapping.pairs.iter().any(|pair| {
-                        super::syntax::key_keeps_value_marker(self.source, pair)
-                            || pair
-                                .key_node
-                                .is_some_and(|key| self.ast.node(key).requires_source_indent)
+                        pair.key_node
+                            .is_some_and(|key| self.ast.node(key).requires_source_indent)
                             || pair.value.is_none_or(|value| {
                                 let value = self.ast.node(value);
                                 value.requires_source_indent

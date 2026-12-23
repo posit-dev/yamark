@@ -5,15 +5,17 @@ use super::flow_emit::{
     emit_yaml_inline_node_into_for_flow, flow_mapping_keeps_layout,
     render_yaml_inline_node_width_for_flow, yaml_node_has_properties, yaml_node_should_preserve,
 };
-use super::scalar::{flow_plain_scalar_safe, plain_scalar_below, quote_yaml_single_for_flow};
-use super::syntax::{line_ending_for_span, scalar_metadata};
+use super::scalar::{
+    flow_plain_scalar_safe, plain_scalar_below, quote_yaml_single_for_flow,
+    quote_yaml_single_for_flow_width,
+};
+use super::syntax::line_ending_for_span;
 use crate::core::document::Document;
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
 use crate::core::yaml_model::{
     YamlAstKind, YamlAstNode, YamlDocumentAst, YamlFlowMapping, YamlMapping, YamlMappingPair,
-    YamlNodeId, YamlScalarStyle, YamlSequence, YamlTrivia,
+    YamlNodeId, YamlSequence, YamlTrivia,
 };
-use std::borrow::Cow;
 
 pub(super) fn compact_root_collection_allowed(ast: &YamlDocumentAst, id: YamlNodeId) -> bool {
     match &ast.node(id).kind {
@@ -517,52 +519,6 @@ fn emit_mapping_key_for_flow(
     emit_mapping_key_for_flow_parts(out, source, document, ast, pair.key.span(), pair.key_node)
 }
 
-enum FlowKey<'a> {
-    Node(YamlNodeId),
-    Text(Cow<'a, str>),
-}
-
-fn mapping_key_for_flow<'a>(
-    source: &'a SourceBuffer,
-    document: &Document,
-    ast: &YamlDocumentAst,
-    key: Span,
-    key_node: Option<YamlNodeId>,
-) -> Option<FlowKey<'a>> {
-    let Some(id) = key_node else {
-        let raw = source.slice(key).trim_ascii();
-        return Some(FlowKey::Text(if flow_plain_scalar_safe(raw) {
-            raw.into()
-        } else {
-            quote_yaml_single_for_flow(raw)?.into()
-        }));
-    };
-    let node = ast.node(id);
-    // Preserved keys bypass scalar quoting. Wrap a template without changing
-    // any bytes inside it, leaving properties outside the quotes.
-    if let YamlAstKind::Scalar(scalar) = &node.kind
-        && scalar.style == YamlScalarStyle::Plain
-        && yaml_node_should_preserve(source, document, node)
-    {
-        let content = scalar_metadata(source, scalar.value).content;
-        let text = source.slice(content);
-        if text.contains([',', '[', ']', '{', '}']) {
-            let quote = if !text.contains('\'') {
-                '\''
-            } else if !text.contains(['"', '\\']) {
-                '"'
-            } else {
-                return None;
-            };
-            let prefix = &source.as_str()[scalar.value.start()..content.start];
-            return Some(FlowKey::Text(
-                format!("{prefix}{quote}{text}{quote}").into(),
-            ));
-        }
-    }
-    Some(FlowKey::Node(id))
-}
-
 fn emit_mapping_key_for_flow_parts(
     out: &mut String,
     source: &SourceBuffer,
@@ -571,9 +527,14 @@ fn emit_mapping_key_for_flow_parts(
     key: Span,
     key_node: Option<YamlNodeId>,
 ) -> Option<()> {
-    match mapping_key_for_flow(source, document, ast, key, key_node)? {
-        FlowKey::Node(id) => emit_yaml_inline_node_into_for_flow(out, source, document, ast, id)?,
-        FlowKey::Text(text) => out.push_str(&text),
+    if let Some(key) = key_node {
+        return emit_yaml_inline_node_into_for_flow(out, source, document, ast, key);
+    }
+    let key = source.slice(key).trim_ascii();
+    if flow_plain_scalar_safe(key) {
+        out.push_str(key);
+    } else {
+        out.push_str(&quote_yaml_single_for_flow(key)?);
     }
     Some(())
 }
@@ -585,9 +546,14 @@ fn mapping_key_width_for_flow(
     key: Span,
     key_node: Option<YamlNodeId>,
 ) -> Option<usize> {
-    match mapping_key_for_flow(source, document, ast, key, key_node)? {
-        FlowKey::Node(id) => render_yaml_inline_node_width_for_flow(source, document, ast, id),
-        FlowKey::Text(text) => Some(text.chars().count()),
+    if let Some(key) = key_node {
+        return render_yaml_inline_node_width_for_flow(source, document, ast, key);
+    }
+    let key = source.slice(key).trim_ascii();
+    if flow_plain_scalar_safe(key) {
+        Some(key.chars().count())
+    } else {
+        Some(quote_yaml_single_for_flow_width(key))
     }
 }
 
