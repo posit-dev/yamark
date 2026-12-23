@@ -1,0 +1,21 @@
+-- git-fixture
+{
+  "config": {"core.autocrlf": "false"},
+  "files": {
+    "flow.yaml": "- {a: b,\n   c: d}\r\n- {e: f,\n   g: h}",
+    "block.yaml": "rows:\n    - a: b\n      c: d"
+  }
+}
+-- args
+format --compact --line-width 16 --verify flow.yaml block.yaml
+-- stdin
+-- stdout
+2 files scanned, 2 formatted, 0 unchanged, 0 skipped, 0 failed
+-- stderr
+-- git-worktree
+{
+  "flow.yaml": "- {a: b, c: d}\r\n- {e: f, g: h}",
+  "block.yaml": "rows:\n  - {a: b, c: d}"
+}
+-- status
+0

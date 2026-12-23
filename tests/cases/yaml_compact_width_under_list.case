@@ -1,0 +1,18 @@
+-- args
+format --stdin-file-path input.yaml --compact --line-width 25 --verify
+-- stdin
+- targets:
+    - os: linux
+      r: devel
+---
+- targets:
+  - {os: linux, r: devel}
+-- stdout
+- targets:
+  - {os: linux, r: devel}
+---
+- targets:
+  - {os: linux, r: devel}
+-- stderr
+-- status
+0

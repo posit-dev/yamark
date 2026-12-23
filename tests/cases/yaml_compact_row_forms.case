@@ -1,0 +1,32 @@
+-- args
+format --stdin-file-path input.yaml --compact --line-width 16 --verify
+-- stdin
+outer:
+ inner: # note
+  - {a: b, c: d}
+---
+outer:
+ inner: # note
+  - a: b
+    c: d
+---
+outer:
+ inner: # note
+  - {a: b, c: d} # keep
+-- stdout
+outer:
+  inner: # note
+    - a: b
+      c: d
+---
+outer:
+  inner: # note
+    - a: b
+      c: d
+---
+outer:
+  inner: # note
+    - {a: b, c: d} # keep
+-- stderr
+-- status
+0

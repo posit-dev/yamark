@@ -1,0 +1,17 @@
+-- args
+format --stdin-file-path input.yaml --line-width 16 --verify
+-- stdin
+# fmt: compact
+- a: b
+  c: d
+- e: f
+  g: h
+-- stdout
+# fmt: compact
+- a: b
+  c: d
+- e: f
+  g: h
+-- stderr
+-- status
+0
