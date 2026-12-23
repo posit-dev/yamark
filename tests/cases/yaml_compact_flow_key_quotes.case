@@ -1,0 +1,46 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+targets:
+  - ${{ if ok }}:
+    - arm64
+matrix:
+  build-<% os[0] %>:
+    - x64
+choice:
+  pick-<% a,b %>:
+    - one
+quoted:
+  '${{ if ok }}':
+    - arm64
+safe:
+  build-<% env('os') %>:
+    - x64
+  arch[0]: arm64
+select:
+  - ${{ if eq(variables['Build.SourceBranch'], 'main') }}:
+    - arm64
+---
+mixed:
+  - ${{ if eq(it['name'], "os") }}:
+    - ok
+---
+? target
+: !tag ${{ k }}:
+    - x
+-- stdout
+targets: [{'${{ if ok }}': [arm64]}]
+matrix: {'build-<% os[0] %>': [x64]}
+choice: {'pick-<% a,b %>': [one]}
+quoted: {'${{ if ok }}': [arm64]}
+safe: {build-<% env('os') %>: [x64], 'arch[0]': arm64}
+select: [{"${{ if eq(variables['Build.SourceBranch'], 'main') }}": [arm64]}]
+---
+mixed:
+  - ${{ if eq(it['name'], "os") }}: [ok]
+---
+? target
+: {!tag '${{ k }}': [x]}
+-- stderr
+-- status
+0

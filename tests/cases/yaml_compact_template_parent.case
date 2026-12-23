@@ -1,0 +1,22 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify --line-width 25
+-- stdin
+? ${{ parent }}
+:   &x foo: val
+    bar: xyz
+---
+? target
+: - &x foo: one
+    work: yes
+-- stdout
+? ${{ parent }}
+:   &x foo: val
+    bar: xyz
+---
+? target
+:
+  - &x foo: one
+    work: yes
+-- stderr
+-- status
+0
