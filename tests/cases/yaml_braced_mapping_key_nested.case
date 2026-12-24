@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.md --verify
+-- stdin
+---
+items:
+  - - {a: b, c: &db:1 "}"}: [x,y]
+---
+
+#  Heading
+-- stdout
+---
+items:
+  - - {a: b, c: &db:1 "}"}: [x,y]
+---
+
+# Heading
+-- stderr
+-- status
+0

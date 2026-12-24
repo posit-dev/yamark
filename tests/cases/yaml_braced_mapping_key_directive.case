@@ -1,0 +1,11 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+- {a: b}: !<tag:yaml.org,2002:seq> # note
+    # fmt: off
+    [x,y]
+-- stdout
+-- stderr
+input.yaml:3:10: error: unterminated fmt: off
+-- status
+1

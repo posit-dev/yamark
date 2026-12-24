@@ -1,0 +1,29 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+- {author: O'Brien} : {editor: D'Angelo}
+---
+- {"a":"b"}: [x,
+    y]
+- foo
+- bar
+---
+- - {a: b}: [x,
+      y]
+- foo
+- bar
+-- stdout
+- {author: O'Brien} : {editor: D'Angelo}
+---
+- {"a":"b"}: [x,
+    y]
+- foo
+- bar
+---
+- - {a: b}: [x,
+      y]
+- foo
+- bar
+-- stderr
+-- status
+0

@@ -266,17 +266,19 @@ fn unsupported_plain_mapping_key_line(text: &str, indent: usize) -> bool {
     text[indent..].contains(": ")
 }
 
-fn unsupported_sequence_entry_line(text: &str, indent: usize) -> bool {
-    let Some(marker) = sequence_line(text, indent) else {
-        return false;
-    };
+pub(super) fn sequence_entry_value_start(text: &str, indent: usize) -> Option<usize> {
+    let marker = sequence_line(text, indent)?;
     let mut value_start = skip_ascii_whitespace(text, marker + 1);
     while let Some(marker) = compact_sequence_marker_at(text, value_start) {
         value_start = skip_ascii_whitespace(text, marker + 1);
     }
-    if value_start >= text.len() {
+    (value_start < text.len()).then_some(value_start)
+}
+
+fn unsupported_sequence_entry_line(text: &str, indent: usize) -> bool {
+    let Some(value_start) = sequence_entry_value_start(text, indent) else {
         return false;
-    }
+    };
     let value = &text[value_start..];
     if value.starts_with(['[', '{']) {
         return false;
@@ -302,6 +304,80 @@ fn unsupported_sequence_entry_line(text: &str, indent: usize) -> bool {
     // can suggest an unsupported key. Keep properties and aliases conservative.
     value.starts_with(['&', '!', '*'])
         || plain_scalar_comment_start(value).is_none_or(|end| value[..end].contains(": "))
+}
+
+// An implicit key fits on one line. A separator after the outer brace
+// can make opener repair change the key into a value. Only use this check
+// to retain the original output, leaving parsing and directives alone.
+pub(super) fn starts_with_braced_mapping_key(value: &str) -> bool {
+    if !value.starts_with('{')
+        || !value
+            .split('}')
+            .skip(1)
+            .any(|tail| tail.trim_ascii_start().starts_with(':'))
+    {
+        return false;
+    }
+    // A quote opens a scalar at a node boundary, but stays plain in O'Brien.
+    // Only a quoted or collection key can have an adjacent value.
+    #[derive(PartialEq)]
+    enum Position {
+        NodeStart,
+        Plain,
+        AfterQuoteOrCollection,
+    }
+    let mut depth = 1;
+    let mut position = Position::NodeStart;
+    let mut pos = 1;
+    while let Some(&byte) = value.as_bytes().get(pos) {
+        let adjacent_value = position == Position::AfterQuoteOrCollection;
+        match byte {
+            b'\'' | b'"' if position == Position::NodeStart => {
+                let Some(close) = quoted_scalar_close(value, pos, byte) else {
+                    return false;
+                };
+                pos = close;
+                position = Position::AfterQuoteOrCollection;
+            }
+            b'!' | b'&' if position == Position::NodeStart => {
+                // A property can precede a quoted scalar. Colons in an
+                // anchor and commas in a verbatim tag belong to the name.
+                let property = &value[pos..];
+                let end = if property.starts_with("!<") {
+                    property.find('>').map(|i| i + 1)
+                } else {
+                    property.find([' ', '\t', ',', '[', ']', '{', '}'])
+                };
+                let Some(end) = end else { return false };
+                pos += end;
+                continue;
+            }
+            b'#' if block_comment_can_start(value, 0, pos) => return false,
+            b'{' => {
+                depth += 1;
+                position = Position::NodeStart;
+            }
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    let next = skip_ascii_whitespace(value, pos + 1);
+                    return explicit_indicator_at(value, next, b':').is_some();
+                }
+                position = Position::AfterQuoteOrCollection;
+            }
+            b']' => position = Position::AfterQuoteOrCollection,
+            b'[' | b',' => position = Position::NodeStart,
+            b':' if flow_colon_is_value_indicator(value, pos, adjacent_value) => {
+                position = Position::NodeStart;
+            }
+            b'?' if position == Position::NodeStart
+                && explicit_indicator_at(value, pos, b'?').is_some() => {}
+            _ if !byte.is_ascii_whitespace() => position = Position::Plain,
+            _ => {}
+        }
+        pos += 1;
+    }
+    false
 }
 
 fn line_starts_unclosed_quoted_scalar(text: &str) -> bool {
