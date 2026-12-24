@@ -99,6 +99,7 @@ pub(crate) fn emit_planned_yaml_document_with_stats(
         let start = out.len();
         let mut emission = DocumentEmission::default();
         for node in roots.iter().filter_map(|root| root.node) {
+            emission.preserve_source |= ast.node(node).preserve_document;
             emit_yaml_node(&mut out, context, node, None, true, &mut emission)?;
         }
         if emission.preserve_source {

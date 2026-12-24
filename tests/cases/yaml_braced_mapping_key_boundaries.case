@@ -1,0 +1,18 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+- {name: !!str "foo}: bar",other: x}
+- {"name":"foo}: bar",other: x}
+- {name: 'foo}: bar',other: y}
+- {name: first,other: z} # }: note
+- {name: "foo}: bar"
+  other: v
+-- stdout
+- {name: !!str 'foo}: bar', other: x}
+- {name: "foo}: bar", other: x}
+- {name: 'foo}: bar', other: y}
+- {name: first, other: z} # }: note
+- {name: "foo}: bar", other: v}
+-- stderr
+-- status
+0

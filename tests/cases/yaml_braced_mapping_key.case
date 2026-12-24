@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+before: [a,b]
+---
+- {a: b}: c
+- [x,y]
+---
+after: [c,d]
+-- stdout
+before: [a, b]
+---
+- {a: b}: c
+- [x,y]
+---
+after: [c, d]
+-- stderr
+-- status
+0

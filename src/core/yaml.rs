@@ -339,6 +339,7 @@ struct YamlParser<'src, 'cfg> {
     held_trivia: Vec<YamlTrivia>,
     flow_collection_nodes: Vec<YamlNodeId>,
     recognized_flow: Option<RecognizedFlowCollection>,
+    has_braced_sequence_key: bool,
     template_presence: YamlTemplatePresence,
     collect_trace: bool,
     plan_emits: bool,
@@ -382,6 +383,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             held_trivia: Vec::new(),
             flow_collection_nodes: Vec::new(),
             recognized_flow: None,
+            has_braced_sequence_key: false,
             template_presence: YamlTemplatePresence::new(source, config),
             collect_trace: mode.collect_trace,
             plan_emits: mode.plan_emits,
@@ -399,6 +401,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             let Some(node) = self.parse_block(0, leading, false)? else {
                 break;
             };
+            self.ast.node_mut(node).preserve_document =
+                std::mem::take(&mut self.has_braced_sequence_key);
             self.ast.roots.push(YamlRoot {
                 node: Some(node),
                 start_marker: None,

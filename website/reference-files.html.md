@@ -181,6 +181,10 @@ Yamark preserves tagged or anchored block scalars that start on the document mar
 
 If the scalar body starts without indentation, some YAML readers treat a later `---` as part of the value. Yamark preserves the text until an explicit `...` end marker or the end of the input. Use `...` before `---` to let Yamark format the next document.
 
+In a list item such as `- {a: b}: c`, the mapping `{a: b}` is itself a key.
+Yamark leaves the containing YAML document unchanged, even with `--compact`.
+An ordinary list item such as `- {a: b, c: d}` still formats normally.
+
 If a planned flow collection expansion cannot be written at its final
 indentation, Yamark leaves that YAML document unchanged. It still reports
 errors from embedded formatters and formats other documents it can separate

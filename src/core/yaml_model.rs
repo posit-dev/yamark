@@ -77,6 +77,8 @@ pub struct YamlAstNode {
     // boundary. Layout-only replanning can keep this memo.
     pub must_preserve_source: Option<bool>,
     parent_entry_requires_source: bool,
+    // Only set on roots. A document can span several roots split by directives.
+    pub(crate) preserve_document: bool,
     // Retained descendants anchor collection indentation, including ancestors
     // whose movement could otherwise cross a preserved child's source column.
     pub(crate) requires_source_indent: bool,
@@ -101,6 +103,7 @@ impl YamlAstNode {
             emit: YamlEmitPlan::None,
             must_preserve_source: None,
             parent_entry_requires_source: false,
+            preserve_document: false,
             requires_source_indent: false,
             inline_markdown: None,
             inline_width: Cell::new(YAML_WIDTH_CACHE_EMPTY),

@@ -11,3 +11,5 @@ Yamark now keeps line breaks and relative indentation in plain YAML scalars that
 When a YAML list expands to block style, Yamark now removes unnecessary quotes around simple commands such as `echo ${PORT:-123}` on the first pass. Lists that stay in brackets keep their existing quoting rules.
 
 Yamark no longer mistakes a colon in a YAML list item's trailing comment for a mapping separator. With `--compact`, `- example.com # TODO: edit` stays a string with a comment.
+
+Yamark now keeps the original YAML document when a list item starts with a mapping used as a key, as in `- {a: b}: c`. Previously, formatting could turn `b}: c` into a string and lose the key.

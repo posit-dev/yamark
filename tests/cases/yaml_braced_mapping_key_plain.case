@@ -1,0 +1,17 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+- {emotion: :'(}: sad
+---
+- {issue #7: open}: backlog
+---
+- {O'Brien: a}: [D'Angelo, 'hi] # fmt: off']
+-- stdout
+- {emotion: :'(}: sad
+---
+- {issue #7: open}: backlog
+---
+- {O'Brien: a}: [D'Angelo, 'hi] # fmt: off']
+-- stderr
+-- status
+0

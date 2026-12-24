@@ -89,6 +89,13 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             if self.recognized_flow.is_none()
                 && let Some(block) = unsupported_flow_block_at(self.source, self.line, self.end)
             {
+                // Opaque multiline entries bypass the sequence item parser.
+                // Keep later siblings from being compacted as a separate list.
+                if let Some(start) = super::syntax::sequence_entry_value_start(text, actual_indent)
+                {
+                    self.has_braced_sequence_key |=
+                        super::syntax::starts_with_braced_mapping_key(&text[start..]);
+                }
                 return self.parse_opaque_flow(block, leading);
             }
         }
@@ -1192,6 +1199,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let line_value = split_line_value_comment(text, value_start, line.text.start());
         self.reject_populated_same_line_yaml_directive(line_value)?;
 
+        self.has_braced_sequence_key |=
+            super::syntax::starts_with_braced_mapping_key(&text[value_start..]);
         let mut item_trailing_comment = None;
         let mut value_on_marker_line = false;
         let value = if let Some(block) = quoted_scalar_block_from_value(
