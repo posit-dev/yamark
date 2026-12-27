@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+primary: &db#1 db.example.com
+replicas:
+  - *db#1
+  - db2.example.com
+owner: &O'Brien John
+roles:
+  author: *O'Brien
+  editor: Jane
+-- stdout
+primary: &db#1 db.example.com
+replicas: [*db#1, db2.example.com]
+owner: &O'Brien John
+roles: {author: *O'Brien, editor: Jane}
+-- stderr
+-- status
+0

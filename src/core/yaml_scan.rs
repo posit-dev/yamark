@@ -123,8 +123,8 @@ pub fn scan_yaml_lines(source: &SourceBuffer, range: Span) -> YamlLineScan {
         }
         let indent = indentation(text);
         let kind = classify_line(text);
-        let indicators = scan_indicators(line.text.into(), text, indent);
         let properties = scan_property_tokens(line.text.into(), text, indent);
+        let indicators = scan_indicators(line.text.into(), text, indent, &properties);
         let scalar = scan_scalar_token(
             source,
             line.text.into(),
@@ -219,15 +219,30 @@ fn document_marker_line(text: &str, marker: &str) -> bool {
             .is_some_and(|ch| ch.is_ascii_whitespace())
 }
 
-fn scan_indicators(line_span: Span, text: &str, indent: usize) -> Vec<YamlIndicator> {
+fn scan_indicators(
+    line_span: Span,
+    text: &str,
+    indent: usize,
+    properties: &[YamlPropertyToken],
+) -> Vec<YamlIndicator> {
     let bytes = text.as_bytes();
     let mut indicators = Vec::new();
     let mut quote = QuoteState::None;
     let mut escaped = false;
     let content_start = indent.min(bytes.len());
+    // Only skip recognized names. A '*' inside a plain key such as
+    // "all *: *base" must not swallow the mapping separator.
+    let mut names = properties
+        .iter()
+        .filter(|p| p.kind != YamlPropertyTokenKind::Tag)
+        .peekable();
 
     let mut i = content_start;
     while i < bytes.len() {
+        if let Some(name) = names.next_if(|name| name.span.start == line_span.start + i) {
+            i = name.span.end - line_span.start;
+            continue;
+        }
         let byte = bytes[i];
         match quote {
             QuoteState::None => {
@@ -398,7 +413,7 @@ fn colon_starts_mapping_value(bytes: &[u8], index: usize) -> bool {
         .is_none_or(|byte| byte.is_ascii_whitespace() || matches!(byte, b',' | b']' | b'}'))
 }
 
-fn tag_token_end(bytes: &[u8], start: usize) -> usize {
+pub(super) fn tag_token_end(bytes: &[u8], start: usize) -> usize {
     if bytes.get(start + 1) == Some(&b'<') {
         let mut i = start + 2;
         while i < bytes.len() {
@@ -416,9 +431,14 @@ fn tag_token_end(bytes: &[u8], start: usize) -> usize {
     i
 }
 
-fn anchor_or_alias_token_end(bytes: &[u8], start: usize) -> usize {
+// YAML 1.2 §6.9.2 excludes separation and flow delimiters from names.
+// Quotes, hashes and colons inside a name have no special meaning.
+pub(super) fn anchor_or_alias_token_end(bytes: &[u8], start: usize) -> usize {
     let mut i = start + 1;
-    while i < bytes.len() && !property_token_delimiter(bytes[i]) && bytes[i] != b':' {
+    while i < bytes.len()
+        && !bytes[i].is_ascii_whitespace()
+        && !matches!(bytes[i], b',' | b'[' | b']' | b'{' | b'}')
+    {
         i += 1;
     }
     i

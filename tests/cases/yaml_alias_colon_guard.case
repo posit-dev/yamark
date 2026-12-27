@@ -1,0 +1,13 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+primary: &db:1 John
+copy: *db:1
+labels: {a: Sam's hat, b: Kim's hat}
+-- stdout
+primary: &db:1 John
+copy: *db:1
+labels: {a: Sam's hat, b: Kim's hat}
+-- stderr
+-- status
+0

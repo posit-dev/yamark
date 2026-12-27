@@ -4,7 +4,7 @@ use super::simple::strip_newline;
 use crate::core::directives::DirectiveTargetKind;
 use crate::core::source::{SourceBuffer, Span};
 use crate::core::yaml_model::{YamlBlockChomp, YamlBlockScalarHeader, YamlScalarStyle};
-use crate::core::yaml_scan::YamlLineScan;
+use crate::core::yaml_scan::{YamlLineScan, anchor_or_alias_token_end, tag_token_end};
 use crate::diagnostic::YamarkError;
 use memchr::{memchr, memchr2};
 
@@ -236,11 +236,10 @@ fn explicit_key_has_unsupported_multiline_key(
 }
 
 fn property_only_line_requires_preservation(trimmed: &str) -> bool {
-    let mut tokens = trimmed.split_whitespace();
-    let Some(first) = tokens.next() else {
-        return false;
-    };
-    (first.starts_with('&') || first.starts_with('!')) && tokens.next().is_none()
+    // A comment does not end the node. Its tag or anchor still applies to
+    // the following line, which cannot safely be formatted on its own.
+    let content = &trimmed[node_properties_content_start(trimmed, 0)..];
+    content.is_empty() || content.starts_with('#')
 }
 
 fn mapping_value_has_unsupported_property_token(text: &str, indent: usize) -> bool {
@@ -253,6 +252,12 @@ fn mapping_value_has_unsupported_property_token(text: &str, indent: usize) -> bo
         .map_or(text.len(), |offset| value_start + offset);
     let token = &text[value_start..token_end];
     matches!(token.as_bytes().first(), Some(b'&' | b'*')) && token[1..].contains(':')
+}
+
+pub(super) fn starts_with_colon_name(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    matches!(bytes.first(), Some(b'&' | b'*'))
+        && value[..anchor_or_alias_token_end(bytes, 0)].contains(':')
 }
 
 fn unsupported_plain_mapping_key_line(text: &str, indent: usize) -> bool {
@@ -287,23 +292,26 @@ fn unsupported_sequence_entry_line(text: &str, indent: usize) -> bool {
         let rest = rest.trim_ascii_start();
         return !rest.starts_with(['[', '{']);
     }
-    let content_start = node_properties_content_start(text, value_start);
-    if matches!(text.as_bytes().get(content_start), Some(b'\'' | b'"')) {
-        return false;
-    }
     if !value.contains(": ") {
         return false;
     }
+    // Neither a final colon in a name nor a colon in a trailing comment
+    // is a key separator. A collection after a property can have quoted hashes.
+    let content_start = if value.starts_with('*') {
+        anchor_or_alias_token_end(value.as_bytes(), 0)
+    } else {
+        node_properties_content_start(value, 0)
+    };
+    let comment = match value.as_bytes().get(content_start) {
+        Some(b'\'' | b'"') => return false,
+        Some(b'[' | b'{') => find_trailing_comment(value, content_start),
+        _ => plain_scalar_comment_start(value),
+    };
+    let value = &value[..comment.unwrap_or(value.len())];
     if value.starts_with(['&', '!']) && value.contains(" : ") {
         return true;
     }
-    if mapping_colon_from(text, value_start).is_some() {
-        return false;
-    }
-    // In a plain item such as a URL, only a separator before the comment
-    // can suggest an unsupported key. Keep properties and aliases conservative.
-    value.starts_with(['&', '!', '*'])
-        || plain_scalar_comment_start(value).is_none_or(|end| value[..end].contains(": "))
+    value[content_start..].contains(": ") && mapping_colon_from(value, 0).is_none()
 }
 
 // An implicit key fits on one line. A separator after the outer brace
@@ -318,6 +326,31 @@ pub(super) fn starts_with_braced_mapping_key(value: &str) -> bool {
     {
         return false;
     }
+    let Some(scan) = scan_flow_collection(value) else {
+        return false;
+    };
+    explicit_indicator_at(value, skip_ascii_whitespace(value, scan.end), b':').is_some()
+}
+
+pub(super) fn name_has_punctuation(token: &str) -> bool {
+    token[1..].chars().any(|ch| !ch.is_alphanumeric())
+}
+
+pub(super) fn flow_names_require_preservation(text: &str) -> bool {
+    text.starts_with(['[', '{'])
+        && text.contains(['*', '&'])
+        && scan_flow_collection(text).is_some_and(|scan| scan.preserve_names)
+}
+
+struct FlowBounds {
+    end: usize,
+    preserve_names: bool,
+    multiline_quote: bool,
+}
+
+fn scan_flow_collection(value: &str) -> Option<FlowBounds> {
+    let mut preserve_names = false;
+    let mut multiline_quote = false;
     // A quote opens a scalar at a node boundary, but stays plain in O'Brien.
     // Only a quoted or collection key can have an adjacent value.
     #[derive(PartialEq)]
@@ -333,40 +366,43 @@ pub(super) fn starts_with_braced_mapping_key(value: &str) -> bool {
         let adjacent_value = position == Position::AfterQuoteOrCollection;
         match byte {
             b'\'' | b'"' if position == Position::NodeStart => {
-                let Some(close) = quoted_scalar_close(value, pos, byte) else {
-                    return false;
-                };
+                let close = quoted_scalar_close(value, pos, byte)?;
+                multiline_quote |= value[pos..close].contains(['\r', '\n']);
                 pos = close;
                 position = Position::AfterQuoteOrCollection;
             }
-            b'!' | b'&' if position == Position::NodeStart => {
-                // A property can precede a quoted scalar. Colons in an
-                // anchor and commas in a verbatim tag belong to the name.
-                let property = &value[pos..];
-                let end = if property.starts_with("!<") {
-                    property.find('>').map(|i| i + 1)
-                } else {
-                    property.find([' ', '\t', ',', '[', ']', '{', '}'])
-                };
-                let Some(end) = end else { return false };
-                pos += end;
+            b'&' | b'*' if position == Position::NodeStart => {
+                let end = anchor_or_alias_token_end(value.as_bytes(), pos);
+                preserve_names |= name_has_punctuation(&value[pos..end]);
+                pos = end;
                 continue;
             }
-            b'#' if block_comment_can_start(value, 0, pos) => return false,
-            b'{' => {
+            b'!' if position == Position::NodeStart => {
+                pos = tag_token_end(value.as_bytes(), pos);
+                continue;
+            }
+            b'#' if block_comment_can_start(value, 0, pos)
+                || value[..pos].ends_with(['\r', '\n']) =>
+            {
+                pos += memchr2(b'\r', b'\n', &value.as_bytes()[pos..])?;
+                continue;
+            }
+            b'{' | b'[' => {
                 depth += 1;
                 position = Position::NodeStart;
             }
-            b'}' => {
+            b'}' | b']' => {
                 depth -= 1;
                 if depth == 0 {
-                    let next = skip_ascii_whitespace(value, pos + 1);
-                    return explicit_indicator_at(value, next, b':').is_some();
+                    return Some(FlowBounds {
+                        end: pos + 1,
+                        preserve_names,
+                        multiline_quote,
+                    });
                 }
                 position = Position::AfterQuoteOrCollection;
             }
-            b']' => position = Position::AfterQuoteOrCollection,
-            b'[' | b',' => position = Position::NodeStart,
+            b',' => position = Position::NodeStart,
             b':' if flow_colon_is_value_indicator(value, pos, adjacent_value) => {
                 position = Position::NodeStart;
             }
@@ -377,7 +413,7 @@ pub(super) fn starts_with_braced_mapping_key(value: &str) -> bool {
         }
         pos += 1;
     }
-    false
+    None
 }
 
 fn line_starts_unclosed_quoted_scalar(text: &str) -> bool {
@@ -408,6 +444,12 @@ fn comment_before_value(text: &str, start: usize) -> bool {
 }
 
 fn flow_collection_contains_multiline_quote(text: &str) -> bool {
+    if text.contains(['*', '&'])
+        && let Some(scan) = scan_flow_collection(text)
+        && scan.preserve_names
+    {
+        return scan.multiline_quote;
+    }
     let mut in_single = false;
     let mut in_double = false;
     let mut escaped = false;
@@ -588,6 +630,31 @@ pub(super) fn simple_mapping_colon(text: &str) -> Option<usize> {
     find_block_indicator(text, 0, b':')
 }
 
+// A whole-line scan must see the same comment as a scan starting at the
+// value. Quotes in a leading anchor or alias are part of its name.
+fn skip_block_node_properties(text: &str, start: usize) -> usize {
+    let mut pos = skip_ascii_whitespace(text, start);
+    while compact_sequence_marker_at(text, pos).is_some()
+        || explicit_indicator_at(text, pos, b'?').is_some()
+    {
+        pos = skip_ascii_whitespace(text, pos + 1);
+    }
+    match text.as_bytes().get(pos) {
+        Some(b'*') => anchor_or_alias_token_end(text.as_bytes(), pos),
+        Some(b'&' | b'!') => {
+            let properties = node_properties(text, pos);
+            let start = properties.content.start;
+            if properties.anchor.is_some()
+                && let Some(colon) = anchored_key_colon(text, start)
+            {
+                return colon;
+            }
+            start
+        }
+        _ => pos,
+    }
+}
+
 // Key separators and trailing comments use the same quote and flow boundaries.
 // The standalone line formatter accepts a colon without a following space.
 // Block mappings validate separation after locating the first colon.
@@ -595,12 +662,23 @@ fn find_block_indicator(text: &str, start: usize, indicator: u8) -> Option<usize
     let bytes = text.as_bytes();
     memchr(indicator, &bytes[start..])?;
     let mut depth = 0usize;
-    let mut pos = start;
+    let mut pos = if indicator == b'#' {
+        skip_block_node_properties(text, start)
+    } else {
+        start
+    };
     while let Some(&byte) = bytes.get(pos) {
         match byte {
             b'\'' | b'"' => pos = quoted_scalar_close(text, pos, byte)?,
             b'[' | b'{' => depth += 1,
             b']' | b'}' => depth = depth.saturating_sub(1),
+            b':' if indicator == b'#'
+                && depth == 0
+                && explicit_indicator_at(text, pos, b':').is_some() =>
+            {
+                pos = skip_block_node_properties(text, pos + 1);
+                continue;
+            }
             _ if depth == 0
                 && byte == indicator
                 && (byte != b'#' || block_comment_can_start(text, start, pos)) =>
@@ -664,49 +742,40 @@ pub(super) fn scalar_metadata(source: &SourceBuffer, value: impl Into<Span>) -> 
         };
     }
     let (trimmed_start, trimmed_end) = trim_ascii_bounds(text);
-    let mut cursor = trimmed_start;
+    node_properties(
+        &source.as_str()[..value.start + trimmed_end],
+        value.start + trimmed_start,
+    )
+}
+
+// Return spans in the caller's coordinates, whether the input is a line
+// or a document prefix. A tag and anchor can occur in either order.
+fn node_properties(text: &str, start: usize) -> ScalarMetadata {
+    let mut cursor = skip_ascii_whitespace(text, start);
     let mut tag = None;
     let mut anchor = None;
-    let mut content_start = trimmed_start;
-
-    while cursor < trimmed_end {
-        while cursor < trimmed_end && text.as_bytes()[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        if cursor >= trimmed_end {
-            content_start = trimmed_end;
-            break;
-        }
-
+    while let Some(&marker @ (b'!' | b'&')) = text.as_bytes().get(cursor) {
         let token_start = cursor;
-        while cursor < trimmed_end && !text.as_bytes()[cursor].is_ascii_whitespace() {
+        while cursor < text.len() && !text.as_bytes()[cursor].is_ascii_whitespace() {
             cursor += 1;
         }
-        let token = &text[token_start..cursor];
-        if token.starts_with('!') {
-            tag = Some(Span::new(value.start + token_start, value.start + cursor));
-            content_start = cursor;
-            continue;
+        let token = Span::new(token_start, cursor);
+        if marker == b'!' {
+            tag = Some(token);
+        } else {
+            anchor = Some(token);
         }
-        if token.starts_with('&') {
-            anchor = Some(Span::new(value.start + token_start, value.start + cursor));
-            content_start = cursor;
-            continue;
-        }
-
-        content_start = token_start;
-        break;
+        cursor = skip_ascii_whitespace(text, cursor);
     }
-
-    while content_start < trimmed_end && text.as_bytes()[content_start].is_ascii_whitespace() {
-        content_start += 1;
-    }
-
     ScalarMetadata {
         tag,
         anchor,
-        content: Span::new(value.start + content_start, value.start + trimmed_end),
+        content: Span::new(cursor, text.len()),
     }
+}
+
+fn node_properties_content_start(text: &str, start: usize) -> usize {
+    node_properties(text, start).content.start
 }
 
 fn trim_ascii_bounds(text: &str) -> (usize, usize) {
@@ -786,11 +855,41 @@ pub(super) fn mapping_colon_at(text: &str, indent: usize) -> Option<usize> {
 }
 
 pub(super) fn mapping_colon_from(text: &str, key_start_column: usize) -> Option<usize> {
-    if key_start_column >= text.len() {
-        return None;
-    }
-    let colon = find_block_indicator(text, key_start_column, b':')?;
+    // Only consume a name at a node boundary. In "all *: value" the
+    // asterisk belongs to the plain key.
+    let colon = match text.as_bytes().get(key_start_column)? {
+        b'*' => {
+            let end = anchor_or_alias_token_end(text.as_bytes(), key_start_column);
+            skip_ascii_whitespace(text, end)
+        }
+        b'&' | b'!' => {
+            let properties = node_properties(text, key_start_column);
+            if properties.anchor.is_some() {
+                return anchored_key_colon(text, properties.content.start);
+            }
+            find_block_indicator(text, key_start_column, b':')?
+        }
+        _ => find_block_indicator(text, key_start_column, b':')?,
+    };
     explicit_indicator_at(text, colon, b':')
+}
+
+// After the anchor, only the first content byte can open a quoted
+// scalar or collection. An apostrophe in a plain key such as Sam's is
+// literal, and neither a colon inside the key nor one in a comment ends it.
+fn anchored_key_colon(text: &str, start: usize) -> Option<usize> {
+    let value = &text[start..];
+    let end = match *value.as_bytes().first()? {
+        quote @ (b'\'' | b'"') => quoted_scalar_close(text, start, quote)? + 1,
+        b'[' | b'{' => start + scan_flow_collection(value)?.end,
+        _ => {
+            let end = plain_scalar_comment_start(value).unwrap_or(value.len());
+            return value[..end]
+                .match_indices(':')
+                .find_map(|(pos, _)| explicit_indicator_at(text, start + pos, b':'));
+        }
+    };
+    explicit_indicator_at(text, skip_ascii_whitespace(text, end), b':')
 }
 
 pub(super) fn explicit_key_line(text: &str, indent: usize) -> Option<usize> {
@@ -855,33 +954,9 @@ pub(super) fn scalar_style(value: &str) -> YamlScalarStyle {
 
 pub(super) fn alias_scalar(value: &str) -> bool {
     let value = value.trim_ascii();
-    value
-        .strip_prefix('*')
-        .is_some_and(|anchor| !anchor.is_empty() && anchor.chars().all(is_anchor_char))
-}
-
-fn is_anchor_char(ch: char) -> bool {
-    !ch.is_whitespace()
-        && !matches!(
-            ch,
-            '[' | ']'
-                | '{'
-                | '}'
-                | ','
-                | ':'
-                | '?'
-                | '#'
-                | '&'
-                | '*'
-                | '!'
-                | '|'
-                | '>'
-                | '\''
-                | '"'
-                | '%'
-                | '@'
-                | '`'
-        )
+    value.starts_with('*')
+        && value.len() > 1
+        && anchor_or_alias_token_end(value.as_bytes(), 0) == value.len()
 }
 
 pub(super) fn block_scalar_style(header: &str) -> YamlScalarStyle {
@@ -1191,7 +1266,9 @@ fn block_scalar_at_impl(
         if line_start + content != line_value.value.start + marker {
             return None;
         }
-    } else if !block_scalar_metadata_prefix(&header[..marker]) {
+    } else if !block_scalar_metadata_prefix(&header[..marker])
+        || (header[..marker].contains('&') && node_properties_content_start(header, 0) != marker)
+    {
         return None;
     }
     header_info.base_indent = base_indent;
@@ -1457,6 +1534,24 @@ fn flow_collection_block_at(
         return None;
     }
 
+    let start = first_line.text.start() + collection_start;
+    let complete = |last: usize, value_end| {
+        let line_info = source.lines[last];
+        let trailing_comment = trailing_comment_after_flow_close(
+            source.line_text(last),
+            value_end - line_info.text.start(),
+            line_info.text.start(),
+        )?;
+        let collection = Span::new(start, value_end);
+        Some(FlowCollectionScan::Complete(FlowCollectionBlock {
+            span: Span::new(span_start, line_info.full.end()),
+            value: collection,
+            collection,
+            trailing_comment,
+        }))
+    };
+
+    let mut checked_names = false;
     let mut depth = 0usize;
     let mut in_single = false;
     let mut in_double = false;
@@ -1466,6 +1561,19 @@ fn flow_collection_block_at(
         let line_info = source.lines[i];
         let text = source.line_text(i);
         let scan_start = if i == line { collection_start } else { 0 };
+        // An apostrophe in a name can pair with a quote in another node.
+        // Use the node-aware boundary only for collections with such names.
+        // Other inputs retain their existing directive boundaries.
+        if !checked_names && text[scan_start..].contains(['&', '*']) {
+            checked_names = true;
+            let value = &source.as_str()[start..source.lines[end - 1].text.end()];
+            if let Some(scan) = scan_flow_collection(value)
+                && scan.preserve_names
+            {
+                let value_end = start + scan.end;
+                return complete(source.line_at_byte(value_end - 1), value_end);
+            }
+        }
         let bytes = text.as_bytes();
         let mut index = scan_start;
 
@@ -1509,24 +1617,7 @@ fn flow_collection_block_at(
                 b']' | b'}' if depth > 0 => {
                     depth -= 1;
                     if depth == 0 {
-                        let value_end = index + 1;
-                        let trailing_comment = trailing_comment_after_flow_close(
-                            text,
-                            value_end,
-                            line_info.text.start(),
-                        )?;
-                        return Some(FlowCollectionScan::Complete(FlowCollectionBlock {
-                            span: Span::new(span_start, line_info.full.end()),
-                            value: Span::new(
-                                first_line.text.start() + collection_start,
-                                line_info.text.start() + value_end,
-                            ),
-                            collection: Span::new(
-                                first_line.text.start() + collection_start,
-                                line_info.text.start() + value_end,
-                            ),
-                            trailing_comment,
-                        }));
+                        return complete(i, line_info.text.start() + index + 1);
                     }
                 }
                 _ => {}
@@ -1618,22 +1709,6 @@ pub(super) fn line_flow_value_start(text: &str) -> Option<usize> {
 pub(super) fn skip_ascii_whitespace(text: &str, mut cursor: usize) -> usize {
     while cursor < text.len() && text.as_bytes()[cursor].is_ascii_whitespace() {
         cursor += 1;
-    }
-    cursor
-}
-
-fn node_properties_content_start(text: &str, mut cursor: usize) -> usize {
-    while cursor < text.len() {
-        cursor = skip_ascii_whitespace(text, cursor);
-        let token_start = cursor;
-        while cursor < text.len() && !text.as_bytes()[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        let token = &text[token_start..cursor];
-        if token.starts_with('!') || token.starts_with('&') {
-            continue;
-        }
-        return token_start;
     }
     cursor
 }

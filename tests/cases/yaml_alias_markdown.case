@@ -1,0 +1,23 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+description: # fmt: markdown
+  &note:1 |-
+    -    words
+    -    other
+tagged:
+  &note:2 !md |-
+    #    Title
+ports: [80,443]
+-- stdout
+description: # fmt: markdown
+  &note:1 |-
+    - words
+    - other
+tagged:
+  &note:2 !md |-
+    # Title
+ports: [80, 443]
+-- stderr
+-- status
+0

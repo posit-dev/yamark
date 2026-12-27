@@ -1,0 +1,21 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+- &O'Brien Sam's: [1,2]
+- *O'Brien
+- !!str &db:1 key: [1,2]
+- *db:1
+- &db:2 !!str 'role #1': [1,2]
+- *db:2
+- [x,y]
+-- stdout
+- &O'Brien Sam's: [1,2]
+- *O'Brien
+- !!str &db:1 key: [1,2]
+- *db:1
+- &db:2 !!str 'role #1': [1,2]
+- *db:2
+- [x, y]
+-- stderr
+-- status
+0

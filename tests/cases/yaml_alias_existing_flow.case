@@ -1,0 +1,37 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+owner: &O'Brien John
+team: [ *O'Brien , *O'Brien ]
+primary: &db#1 db.example.com
+hosts: {first: *db#1,next: [*db#1,ok]}
+servers: &db#2
+  !Custom [ a ,b ]
+copy: *db#2
+defaults: &<web#2>
+    {a: b,c: d}
+site: *<web#2>
+region: &us-east east
+zones: [ *us-east ,west ]
+plain: &base name
+ordinary: [*base,other]
+labels: ["*db#1",other]
+-- stdout
+owner: &O'Brien John
+team: [ *O'Brien , *O'Brien ]
+primary: &db#1 db.example.com
+hosts: {first: *db#1,next: [*db#1,ok]}
+servers: &db#2
+  !Custom [ a ,b ]
+copy: *db#2
+defaults: &<web#2>
+    {a: b,c: d}
+site: *<web#2>
+region: &us-east east
+zones: [ *us-east ,west ]
+plain: &base name
+ordinary: [*base, other]
+labels: ["*db#1", other]
+-- stderr
+-- status
+0

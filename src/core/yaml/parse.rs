@@ -13,11 +13,12 @@ use super::syntax::{
     explicit_key_line, explicit_value_line, flow_collapse_hint_from_standalone_opener,
     flow_collapse_hint_from_value, flow_collection_block_from_value,
     flow_collection_directive_target, indentation, line_has_flow_collapse_hint_value,
-    mapping_colon_at, mapping_colon_from, plain_scalar_comment_start,
+    mapping_colon_at, mapping_colon_from, name_has_punctuation, plain_scalar_comment_start,
     plain_scalar_continuation_line, quoted_scalar_block_from_value,
     scalar_content_flow_collection_target, scalar_metadata, scalar_style, sequence_line,
-    skip_ascii_whitespace, split_line_value_comment, tab_in_indentation, tab_indented_block_at,
-    trim_span_ascii, unsupported_flow_block_at, yaml_error_at, yaml_scan_has_active_fmt_directive,
+    skip_ascii_whitespace, split_line_value_comment, starts_with_colon_name, tab_in_indentation,
+    tab_indented_block_at, trim_span_ascii, unsupported_flow_block_at, yaml_error_at,
+    yaml_scan_has_active_fmt_directive,
 };
 use crate::config::Config;
 use crate::core::directives::{DirectiveState, DirectiveTargetKind, StateId};
@@ -31,9 +32,14 @@ use crate::core::yaml_scan::scan_yaml_lines;
 use crate::diagnostic::{Result, YamarkError};
 
 fn trivia_has_document_marker(trivia: &[YamlTrivia]) -> bool {
+    last_document_marker(trivia).is_some()
+}
+
+fn last_document_marker(trivia: &[YamlTrivia]) -> Option<Span> {
     trivia
         .iter()
-        .any(|trivia| trivia.kind == YamlTriviaKind::DocumentMarker)
+        .rfind(|trivia| trivia.kind == YamlTriviaKind::DocumentMarker)
+        .map(|trivia| trivia.span.span())
 }
 
 pub(super) fn config_for_directive_state(config: &Config, state: &DirectiveState) -> Config {
@@ -162,17 +168,14 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
     }
 
     fn document_marker_inline_content_start(&self, leading: &[YamlTrivia]) -> Option<usize> {
-        let marker_trivia = leading
-            .iter()
-            .rev()
-            .find(|trivia| trivia.kind == YamlTriviaKind::DocumentMarker)?;
+        let marker_trivia = last_document_marker(leading)?;
         let line = self.source.lines.get(self.line)?;
-        if marker_trivia.span.start() != line.full.start() {
+        if marker_trivia.start != line.full.start() {
             return None;
         }
         let marker = document_marker_line_info(self.source.line_text(self.line))?;
         let content_start = marker.inline_content_start?;
-        (marker_trivia.span.end() == line.text.start() + content_start).then_some(content_start)
+        (marker_trivia.end == line.text.start() + content_start).then_some(content_start)
     }
 
     fn parse_document_marker_inline_content(
@@ -784,12 +787,12 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 sequence.anchor = anchor;
             }
             YamlAstKind::FlowMapping(mapping) => {
-                mapping.tag = tag;
-                mapping.anchor = anchor;
+                mapping.tag = tag.or(mapping.tag);
+                mapping.anchor = anchor.or(mapping.anchor);
             }
             YamlAstKind::FlowSequence(sequence) => {
-                sequence.tag = tag;
-                sequence.anchor = anchor;
+                sequence.tag = tag.or(sequence.tag);
+                sequence.anchor = anchor.or(sequence.anchor);
             }
             YamlAstKind::Scalar(scalar) => {
                 scalar.tag = tag.or(scalar.tag);
@@ -805,6 +808,19 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 node.reset_parent_entry_preservation();
             }
             YamlAstKind::Empty | YamlAstKind::Alias(_) | YamlAstKind::Opaque(_) => {}
+        }
+        // A parent-line anchor arrives after the child collection was planned.
+        // Keep both lines when moving it would separate the anchor from its tag
+        // or reformat a collection whose anchor contains punctuation.
+        let flow_properties = match &node.kind {
+            YamlAstKind::FlowMapping(mapping) => Some((mapping.tag, mapping.anchor)),
+            YamlAstKind::FlowSequence(sequence) => Some((sequence.tag, sequence.anchor)),
+            _ => None,
+        };
+        if let Some((tag, Some(anchor))) = flow_properties
+            && (tag.is_some() || name_has_punctuation(self.source.slice(anchor)))
+        {
+            node.require_parent_entry_preservation();
         }
         if let YamlAstKind::Scalar(scalar) = &node.kind
             && scalar.nested.is_none()
@@ -834,17 +850,20 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             return;
         };
         let node = self.ast.node(value);
+        let colon_name_below = node.span.start() >= parent_line.end
+            && starts_with_colon_name(self.source.slice(node.span).trim_ascii_start());
         let YamlAstKind::Scalar(scalar) = &node.kind else {
             // Aliases and flow collections normally move onto the parent's
-            // line. Preserve the entry when that would displace a comment.
+            // line. Keep the entry if this would displace a comment or
+            // introduce an unsupported colon-bearing mapping value.
             if node.span.start() >= parent_line.end
-                && (parent_comment.is_some() || !node.leading_trivia.is_empty())
                 && matches!(
                     node.kind,
                     YamlAstKind::FlowSequence(_)
                         | YamlAstKind::FlowMapping(_)
                         | YamlAstKind::Alias(_)
                 )
+                && (parent_comment.is_some() || !node.leading_trivia.is_empty() || colon_name_below)
             {
                 self.ast.node_mut(value).require_parent_entry_preservation();
             }
@@ -869,7 +888,11 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             .into_iter()
             .flatten()
             .any(|property| property.start() < parent_line.end);
-        if parent_comment.is_none() && node.leading_trivia.is_empty() && !parent_properties {
+        if parent_comment.is_none()
+            && node.leading_trivia.is_empty()
+            && !parent_properties
+            && !colon_name_below
+        {
             return;
         }
         // The scalar span starts below its parent entry. Keep the complete entry
@@ -1626,6 +1649,18 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.ast.nodes.truncate(checkpoint);
             self.flow_collection_nodes.clear();
             return Err(err);
+        }
+        // Properties on a line such as "--- &db:1" belong to the root,
+        // but the marker and its properties are emitted as leading trivia.
+        if let Some(marker) = last_document_marker(&leading)
+            && let Some(anchor) = scalar_metadata(
+                self.source,
+                Span::new(marker.start + "---".len(), marker.end),
+            )
+            .anchor
+            && name_has_punctuation(self.source.slice(anchor))
+        {
+            self.ast.node_mut(id).require_parent_entry_preservation();
         }
         self.ast.node_mut(id).leading_trivia = leading.into();
         self.plan_parsed_yaml_flow_nodes();

@@ -170,6 +170,7 @@ Yamark can also move options while preserving the body in
 | Quoted strings resembling booleans | Keeps quotes | Preserves quotes around YAML 1.1 boolean spellings such as `"yes"`, `'OFF'`, and `"n"`. Plain `yes` stays plain. |
 | Core booleans and nulls | Formats | Normalizes plain values to YAML 1.2 spellings such as `true`, `false`, and `null`. Normalizes explicit core tags when safe. |
 | Tags and anchors | Preserves | Preserves custom tags, anchors, aliases, and tag/anchor order. May remove a redundant core collection tag when syntax already implies the type. |
+| Punctuation in anchor or alias names | Preserves | Keeps aliases such as `*db#1` unquoted, even with `--compact`. Leaves existing flow collections unchanged if a name contains punctuation, including `-` or `_`. A mapping value that starts with a name containing a colon, as in `host: *db:1`, can cause Yamark to leave the whole file unchanged. |
 | Comments and directives | Preserves and reads | Preserves comments around supported nodes. Reads `fmt:` comments as local controls. |
 | Duplicate keys | Formats around | Does not validate or reorder duplicate keys. May format their values. |
 | UTF-8 BOM and line endings | Preserves | Preserves a UTF-8 BOM and the dominant CRLF or CR line ending. Rejects UTF-16 BOM input. |

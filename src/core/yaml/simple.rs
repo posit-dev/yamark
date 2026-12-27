@@ -1,6 +1,6 @@
 //! Standalone line and flow-table formatting helpers.
 
-use super::syntax::{find_trailing_comment, simple_mapping_colon};
+use super::syntax::{find_trailing_comment, flow_names_require_preservation, simple_mapping_colon};
 
 pub fn format_simple_yaml_line(line: &str) -> String {
     let (body, newline) = strip_newline(line);
@@ -16,6 +16,10 @@ pub fn format_simple_yaml_line(line: &str) -> String {
             .count();
     let indent = &body[..indent_len];
     let trimmed = body[indent_len..].trim_ascii_end();
+
+    if trimmed.starts_with(['*', '&']) {
+        return line.to_owned();
+    }
 
     if let Some(rest) = trimmed.strip_prefix("-") {
         if rest.is_empty() {
@@ -104,13 +108,17 @@ pub(super) fn strip_newline(line: &str) -> (&str, &str) {
 }
 
 fn parse_flow_mapping_row(trimmed: &str) -> Option<Vec<(String, String)>> {
-    let inner = trimmed.strip_prefix("- {")?.strip_suffix('}')?;
+    let row = trimmed.strip_prefix("- ")?;
+    if flow_names_require_preservation(row) {
+        return None;
+    }
+    let inner = row.strip_prefix('{')?.strip_suffix('}')?;
     let mut fields = Vec::new();
     for part in inner.split(',') {
         let (key, value) = part.split_once(':')?;
         let key = key.trim_ascii();
         let value = value.trim_ascii();
-        if key.is_empty() || value.is_empty() {
+        if key.is_empty() || key.starts_with('*') || value.is_empty() {
             return None;
         }
         fields.push((key.to_owned(), value.to_owned()));
@@ -138,6 +146,9 @@ fn replace_folded_block_marker(source: &str) -> String {
 
 fn normalize_flow_value(value: &str) -> String {
     let trimmed = value.trim_ascii();
+    if flow_names_require_preservation(trimmed) {
+        return trimmed.to_owned();
+    }
     if trimmed.starts_with('[') && trimmed.ends_with(']') {
         let inner = &trimmed[1..trimmed.len() - 1];
         let values = inner
@@ -148,6 +159,12 @@ fn normalize_flow_value(value: &str) -> String {
     }
     if trimmed.starts_with('{') && trimmed.ends_with('}') {
         let inner = &trimmed[1..trimmed.len() - 1];
+        if inner
+            .split(',')
+            .any(|item| item.trim_ascii_start().starts_with('*'))
+        {
+            return trimmed.to_owned();
+        }
         let values = inner
             .split(',')
             .map(|item| {

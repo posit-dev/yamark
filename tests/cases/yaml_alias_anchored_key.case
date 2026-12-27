@@ -1,0 +1,25 @@
+-- args
+format --stdin-file-path input.yaml --line-width 20 --verify
+-- stdin
+items:
+  &O'Brien : [a,b]
+copy: [*O'Brien]
+aliases:
+  &db#1 : [a,b]
+other: [*db#1]
+metadata:
+  &D'Angelo 'key #1' : [a,b]
+ports: [80,443]
+-- stdout
+items:
+  &O'Brien : [a,b]
+copy: [*O'Brien]
+aliases:
+  &db#1 : [a,b]
+other: [*db#1]
+metadata:
+  &D'Angelo 'key #1' : [a,b]
+ports: [80, 443]
+-- stderr
+-- status
+0

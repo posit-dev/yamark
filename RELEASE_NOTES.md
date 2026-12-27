@@ -13,3 +13,5 @@ When a YAML list expands to block style, Yamark now removes unnecessary quotes a
 Yamark no longer mistakes a colon in a YAML list item's trailing comment for a mapping separator. With `--compact`, `- example.com # TODO: edit` stays a string with a comment.
 
 Yamark now keeps the original YAML document when a list item starts with a mapping used as a key, as in `- {a: b}: c`. Previously, formatting could turn `b}: c` into a string and lose the key.
+
+Yamark now keeps YAML aliases such as `*O'Brien` and `*db#1` as references when formatting block values or compacting a list. Existing flow collections with punctuation in an anchor or alias name keep their original layout.

@@ -1,0 +1,33 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+name: &O'Brien John
+owner: *O'Brien
+label: "*O'Brien"
+defaults: &web#1
+  retries: 3
+  timeout: 30
+production: *web#1
+message#1: &O'Brien-text | # literal
+  hello
+  there
+copy: *O'Brien-text
+item[0]: &O'Brien-empty >- # empty
+ports: [80,443]
+-- stdout
+name: &O'Brien John
+owner: *O'Brien
+label: "*O'Brien"
+defaults: &web#1
+  retries: 3
+  timeout: 30
+production: *web#1
+message#1: &O'Brien-text | # literal
+  hello
+  there
+copy: *O'Brien-text
+item[0]: &O'Brien-empty >- # empty
+ports: [80, 443]
+-- stderr
+-- status
+0

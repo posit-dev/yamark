@@ -255,7 +255,7 @@ fn emit_yaml_inline_node_into_inner(
                     out.push_str(", ");
                 }
                 emit_yaml_inline_node_into_for_flow(out, source, document, ast, pair.key)?;
-                out.push(':');
+                out.push_str(flow_key_separator(ast.node(pair.key)));
                 if let Some(value) = pair.value {
                     out.push(' ');
                     emit_yaml_inline_node_into_for_flow(out, source, document, ast, value)?;
@@ -416,15 +416,23 @@ fn render_yaml_inline_node_width_with_context_uncached(
                     width += 2;
                 }
                 width += render_yaml_inline_node_width_for_flow(source, document, ast, pair.key)?;
-                width += if let Some(value) = pair.value {
-                    2 + render_yaml_inline_node_width_for_flow(source, document, ast, value)?
-                } else {
-                    1
-                };
+                width += flow_key_separator(ast.node(pair.key)).len();
+                if let Some(value) = pair.value {
+                    width +=
+                        1 + render_yaml_inline_node_width_for_flow(source, document, ast, value)?;
+                }
             }
             Some(width)
         }
         _ => None,
+    }
+}
+
+fn flow_key_separator(key: &YamlAstNode) -> &'static str {
+    // A colon adjacent to an alias is part of its name.
+    match key.kind {
+        YamlAstKind::Alias(_) => " :",
+        _ => ":",
     }
 }
 
@@ -496,6 +504,10 @@ pub(super) fn yaml_flow_collection_block_renderable(
                 return None;
             }
             for pair in &mapping.pairs {
+                // The block parser preserves alias keys.
+                if matches!(ast.node(pair.key).kind, YamlAstKind::Alias(_)) {
+                    return None;
+                }
                 let key_width =
                     render_yaml_inline_node_width_for_flow(source, document, ast, pair.key)?;
                 if let Some(value_id) = pair.value {
@@ -706,7 +718,7 @@ fn emit_yaml_flow_collection_block_lines(
                 };
                 emit_yaml_flow_block_line_prefix(out, indent, first_line_prefix);
                 emit_yaml_inline_node_into_for_flow(out, source, document, ast, pair.key)?;
-                out.push(':');
+                out.push_str(flow_key_separator(ast.node(pair.key)));
                 if let Some((value_id, should_expand, rendered)) = value_action {
                     if let Some(rendered) = rendered {
                         out.push(' ');

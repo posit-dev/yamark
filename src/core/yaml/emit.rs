@@ -807,7 +807,7 @@ fn emit_yaml_scalar_with_parent_trivia(
     let YamlAstKind::Scalar(scalar) = &node.kind else {
         return Ok(false);
     };
-    if !yaml_scalar_keeps_parent_header(node, parent_line, parent_comment) {
+    if !yaml_scalar_keeps_parent_header(context.source, node, parent_line, parent_comment) {
         return Ok(false);
     }
     let external_action = if let YamlEmitPlan::ExternalBlockScalar = node.emit {
@@ -961,8 +961,7 @@ fn emit_yaml_mapping_pair(
             }
             ExternalBlockScalarAction::Formatted(formatted) => {
                 emit_yaml_line_prefix(out, prefix);
-                let key = source.slice(pair.key).trim_ascii();
-                out.push_str(key);
+                out.push_str(pair.block_key(source, ast));
                 out.push(':');
                 out.push(' ');
                 emit_yaml_formatted_external_block_scalar_after_prefix(
@@ -983,7 +982,7 @@ fn emit_yaml_mapping_pair(
             context.emit_source(out, pair.source);
         } else {
             emit_yaml_line_prefix(out, prefix);
-            out.push_str(source.slice(pair.key).trim_ascii());
+            out.push_str(pair.block_key(source, ast));
             out.push(':');
             emit_yaml_node_properties(out, source, value_node);
             emit_inline_comment(out, source, pair.trailing_comment);
@@ -1001,8 +1000,7 @@ fn emit_yaml_mapping_pair(
     }
 
     emit_yaml_line_prefix(out, prefix);
-    let key = source.slice(pair.key).trim_ascii();
-    out.push_str(key);
+    out.push_str(pair.block_key(source, ast));
     out.push(':');
     emit_yaml_mapping_value_after_colon(
         out,

@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::num::NonZeroU32;
 
 use crate::core::directives::StateId;
-use crate::core::source::{SourceSpan, Span};
+use crate::core::source::{SourceBuffer, SourceSpan, Span};
 
 const YAML_WIDTH_CACHE_EMPTY: u32 = u32::MAX;
 const YAML_WIDTH_CACHE_NONE: u32 = u32::MAX - 1;
@@ -318,6 +318,27 @@ pub struct YamlMappingPair {
     pub explicit: bool,
     pub trailing_comment: Option<SourceSpan>,
     pub value: Option<YamlNodeId>,
+}
+
+impl YamlMappingPair {
+    pub(crate) fn block_key<'a>(&self, source: &'a SourceBuffer, ast: &YamlDocumentAst) -> &'a str {
+        // Keep the separator gap for names. An adjacent colon extends an
+        // alias or the final anchor of an empty key.
+        if !self.explicit && self.key_requires_source(ast) {
+            &source.as_str()[self.key.start()..self.colon.start()]
+        } else {
+            source.slice(self.key).trim_ascii()
+        }
+    }
+
+    pub(crate) fn key_requires_source(&self, ast: &YamlDocumentAst) -> bool {
+        self.key_node.is_some_and(|key| {
+            let key = ast.node(key);
+            key.requires_parent_entry_preservation()
+                || matches!(key.kind, YamlAstKind::Alias(_))
+                || matches!(&key.kind, YamlAstKind::Scalar(scalar) if scalar.anchor.is_some())
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
