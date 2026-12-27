@@ -1,0 +1,17 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+a: { # example: | # note
+      # fmt: skip file
+      name: O'Brien
+}
+b: [a,b]
+-- stdout
+a: { # example: | # note
+      # fmt: skip file
+      name: O'Brien
+}
+b: [a,b]
+-- stderr
+-- status
+0

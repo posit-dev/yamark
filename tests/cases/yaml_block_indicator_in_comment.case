@@ -1,0 +1,10 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+text # example: |
+  # fmt: off
+-- stdout
+-- stderr
+input.yaml:2:13: error: unterminated fmt: off
+-- status
+1

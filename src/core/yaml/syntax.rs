@@ -1,6 +1,6 @@
 //! Source-level YAML indicators, scalar boundaries, properties, and preservation checks.
 
-use super::simple::{simple_mapping_colon, strip_newline};
+use super::simple::strip_newline;
 use crate::core::directives::DirectiveTargetKind;
 use crate::core::source::{SourceBuffer, Span};
 use crate::core::yaml_model::{YamlBlockChomp, YamlBlockScalarHeader, YamlScalarStyle};
@@ -381,14 +381,12 @@ pub(super) fn starts_with_braced_mapping_key(value: &str) -> bool {
 }
 
 fn line_starts_unclosed_quoted_scalar(text: &str) -> bool {
-    let end = find_trailing_comment(text, 0).unwrap_or(text.len());
-    let Some(start) = yaml_line_value_content_start(text) else {
-        return false;
-    };
-    if start >= end {
+    let indent = indentation(text);
+    let start = line_value_after_marker(text, indent).unwrap_or(indent);
+    if comment_before_value(text, start) {
         return false;
     }
-    let start = skip_ascii_whitespace(text, start);
+    let end = find_trailing_comment(text, start).unwrap_or(text.len());
     let start = node_properties_content_start(&text[..end], start);
     let Some(quote @ (b'\'' | b'"')) = text.as_bytes().get(start).copied() else {
         return false;
@@ -396,17 +394,17 @@ fn line_starts_unclosed_quoted_scalar(text: &str) -> bool {
     quoted_scalar_close(&text[..end], start, quote).is_none()
 }
 
-fn yaml_line_value_content_start(text: &str) -> Option<usize> {
-    let indent = indentation(text);
-    if let Some(marker) = sequence_line(text, indent) {
-        Some(skip_ascii_whitespace(text, marker + 1))
-    } else if let Some(colon) = mapping_colon_at(text, indent) {
-        Some(skip_ascii_whitespace(text, colon + 1))
-    } else if let Some(colon) = explicit_value_line(text, indent) {
-        Some(skip_ascii_whitespace(text, colon + 1))
-    } else {
-        Some(indent)
-    }
+fn line_value_after_marker(text: &str, indent: usize) -> Option<usize> {
+    let marker = sequence_line(text, indent)
+        .or_else(|| mapping_colon_at(text, indent))
+        .or_else(|| explicit_value_line(text, indent))?;
+    Some(skip_ascii_whitespace(text, marker + 1))
+}
+
+// The permissive key scan can find a colon in a comment. A value after
+// that colon cannot open a multiline scalar, as in "text # example: |".
+fn comment_before_value(text: &str, start: usize) -> bool {
+    find_trailing_comment(&text[..start], 0).is_some()
 }
 
 fn flow_collection_contains_multiline_quote(text: &str) -> bool {
@@ -556,15 +554,14 @@ pub(super) fn plain_scalar_comment_start(text: &str) -> Option<usize> {
         .find(|&i| block_comment_can_start(text, 0, i))
 }
 
-pub(super) fn sequence_item_is_mapping(value: &str) -> bool {
-    let Some(colon) = mapping_colon_from(value, 0) else {
-        return false;
-    };
+pub(super) fn sequence_item_mapping_colon(value: &str) -> Option<usize> {
+    let colon = mapping_colon_from(value, 0)?;
     // Apostrophes in plain text and in its comment can look like a pair
     // of quotes. Only a quoted or flow key can contain a separated hash.
     let key = &value[..colon];
-    plain_scalar_comment_start(key).is_none()
-        || key[node_properties_content_start(key, 0)..].starts_with(['\'', '"', '[', '{'])
+    (plain_scalar_comment_start(key).is_none()
+        || key[node_properties_content_start(key, 0)..].starts_with(['\'', '"', '[', '{']))
+    .then_some(colon)
 }
 
 pub(super) fn split_line_value_comment(
@@ -584,53 +581,35 @@ pub(super) fn split_line_value_comment(
 }
 
 pub(super) fn find_trailing_comment(text: &str, value_start: usize) -> Option<usize> {
-    if !text.as_bytes()[value_start..].contains(&b'#') {
-        return None;
-    }
+    find_block_indicator(text, value_start, b'#')
+}
 
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut escaped = false;
-    let mut flow_depth = 0usize;
-    let mut chars = text[value_start..].char_indices().peekable();
+pub(super) fn simple_mapping_colon(text: &str) -> Option<usize> {
+    find_block_indicator(text, 0, b':')
+}
 
-    while let Some((relative, ch)) = chars.next() {
-        let index = value_start + relative;
-        if in_double {
-            if escaped {
-                escaped = false;
-                continue;
-            }
-            if ch == '\\' {
-                escaped = true;
-                continue;
-            }
-            if ch == '"' {
-                in_double = false;
-            }
-            continue;
-        }
-        if in_single {
-            if ch == '\'' {
-                if chars.peek().is_some_and(|(_, next)| *next == '\'') {
-                    chars.next();
-                } else {
-                    in_single = false;
-                }
-            }
-            continue;
-        }
-
-        match ch {
-            '\'' => in_single = true,
-            '"' => in_double = true,
-            '[' | '{' => flow_depth += 1,
-            ']' | '}' => flow_depth = flow_depth.saturating_sub(1),
-            '#' if flow_depth == 0 && block_comment_can_start(text, value_start, index) => {
-                return Some(index);
+// Key separators and trailing comments use the same quote and flow boundaries.
+// The standalone line formatter accepts a colon without a following space.
+// Block mappings validate separation after locating the first colon.
+fn find_block_indicator(text: &str, start: usize, indicator: u8) -> Option<usize> {
+    let bytes = text.as_bytes();
+    memchr(indicator, &bytes[start..])?;
+    let mut depth = 0usize;
+    let mut pos = start;
+    while let Some(&byte) = bytes.get(pos) {
+        match byte {
+            b'\'' | b'"' => pos = quoted_scalar_close(text, pos, byte)?,
+            b'[' | b'{' => depth += 1,
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ if depth == 0
+                && byte == indicator
+                && (byte != b'#' || block_comment_can_start(text, start, pos)) =>
+            {
+                return Some(pos);
             }
             _ => {}
         }
+        pos += 1;
     }
     None
 }
@@ -810,16 +789,8 @@ pub(super) fn mapping_colon_from(text: &str, key_start_column: usize) -> Option<
     if key_start_column >= text.len() {
         return None;
     }
-    let relative = simple_mapping_colon(&text[key_start_column..])?;
-    let colon = key_start_column + relative;
-    if text
-        .as_bytes()
-        .get(colon + 1)
-        .is_some_and(|byte| !byte.is_ascii_whitespace())
-    {
-        return None;
-    }
-    Some(colon)
+    let colon = find_block_indicator(text, key_start_column, b':')?;
+    explicit_indicator_at(text, colon, b':')
 }
 
 pub(super) fn explicit_key_line(text: &str, indent: usize) -> Option<usize> {
@@ -1046,33 +1017,26 @@ fn supported_quoted_scalar_block_at(
     let line_info = source.lines.get(line)?;
     let text = source.line_text(line);
     memchr2(b'\'', b'"', text.as_bytes())?;
-    let value_start = yaml_line_value_content_start(text)?;
-    if let Some(block) = supported_quoted_scalar_block_from_value(
-        source,
-        line,
-        end,
-        value_start,
-        line_info.full.start(),
-    ) {
+    let scan = |start| {
+        let value = split_line_value_comment(text, start, line_info.text.start());
+        let block = quoted_scalar_block_from_value(source, line, end, value)?;
+        supported_quoted_scalar_block(source, block)
+    };
+    let indent = indentation(text);
+    let start = line_value_after_marker(text, indent).unwrap_or(indent);
+    if let Some(block) = scan(start) {
         return Some(block);
     }
 
-    let indent = indentation(text);
-    let marker = sequence_line(text, indent)?;
-    let key_start = skip_ascii_whitespace(text, marker + 1);
-    let colon = mapping_colon_from(text, key_start)?;
-    let value_start = skip_ascii_whitespace(text, colon + 1);
-    supported_quoted_scalar_block_from_value(source, line, end, value_start, line_info.full.start())
+    sequence_line(text, indent)?;
+    let colon = mapping_colon_from(text, start)?;
+    scan(skip_ascii_whitespace(text, colon + 1))
 }
 
-fn supported_quoted_scalar_block_from_value(
+fn supported_quoted_scalar_block(
     source: &SourceBuffer,
-    line: usize,
-    end: usize,
-    value_start: usize,
-    span_start: usize,
+    block: QuotedScalarBlock,
 ) -> Option<QuotedScalarBlock> {
-    let block = quoted_scalar_block_from_value(source, line, end, value_start, span_start)?;
     let metadata = scalar_metadata(source, block.value);
     let raw = source.slice(metadata.content).trim_ascii();
     crate::core::yaml_scalar::decode_quoted_chars(
@@ -1087,12 +1051,8 @@ pub(super) fn quoted_scalar_block_from_value(
     source: &SourceBuffer,
     line: usize,
     end: usize,
-    value_start: usize,
-    span_start: usize,
+    line_value: LineValue,
 ) -> Option<QuotedScalarBlock> {
-    let line_info = source.lines.get(line)?;
-    let text = source.line_text(line);
-    let line_value = split_line_value_comment(text, value_start, line_info.text.start());
     let metadata = scalar_metadata(source, line_value.value);
     let content = trim_span_ascii(source, metadata.content);
     let first = source.as_str().as_bytes().get(content.start).copied()?;
@@ -1117,8 +1077,8 @@ pub(super) fn quoted_scalar_block_from_value(
     )?;
 
     Some(QuotedScalarBlock {
-        full: Span::new(span_start, close_line_info.full.end()),
-        value: Span::new(line_info.text.start() + value_start, value_end),
+        full: Span::new(source.lines[line].full.start(), close_line_info.full.end()),
+        value: Span::new(line_value.value.start, value_end),
         trailing_comment,
     })
 }
@@ -1173,53 +1133,65 @@ pub(super) fn block_scalar_at_value(
     source: &SourceBuffer,
     line: usize,
     end: usize,
-    value_start: usize,
+    value: LineValue,
     base_indent: usize,
 ) -> Option<BlockScalar> {
-    block_scalar_at_impl(source, line, end, Some((value_start, base_indent)))
+    block_scalar_at_impl(source, line, end, Some((value, base_indent)))
 }
 
 fn block_scalar_at_impl(
     source: &SourceBuffer,
     line: usize,
     end: usize,
-    value_start: Option<(usize, usize)>,
+    parsed_value: Option<(LineValue, usize)>,
 ) -> Option<BlockScalar> {
     let text = source.line_text(line);
     memchr2(b'|', b'>', text.as_bytes())?;
-    let document_value = if text.starts_with("---") {
-        document_marker_line_info(text).and_then(|marker| marker.inline_content_start)
+    let line_start = source.lines[line].text.start();
+    let document_header = if text.starts_with("---") {
+        document_marker_line_info(text)
+            .and_then(|marker| marker.inline_content_start)
+            .map(|start| (start, node_properties_content_start(text, start)))
     } else {
         None
     };
-    // Quotes in tags and anchors do not open a quoted scalar.
-    let header_start = document_value.map_or(0, |start| node_properties_content_start(text, start));
-    let trailing_comment = find_trailing_comment(text, header_start);
-    let content_end = trailing_comment
-        .map(|comment_start| trim_end_before(text, 0, comment_start))
-        .unwrap_or(text.len());
-    let trimmed_end = trim_end_before(text, 0, content_end);
-    let trimmed = &text[..trimmed_end];
-    let marker_index = trimmed.rfind(['|', '>'])?;
-    if !trimmed[marker_index + 1..]
+    let (line_value, base_indent) = if let Some((line_value, indent)) = parsed_value {
+        // A permissive key scan can cross a comment or start after a flow
+        // opener during layout repair. In those cases a header comment must
+        // also be visible at block level. A closed flow key is fine.
+        let prefix = &text[..line_value.value.start - line_start];
+        if prefix.contains(['#', '[', '{'])
+            && find_trailing_comment(text, 0)
+                != line_value
+                    .trailing_comment
+                    .map(|span| span.start - line_start)
+        {
+            return None;
+        }
+        (line_value, indent)
+    } else if let Some((start, content)) = document_header {
+        // Quotes in tags and anchors do not open a quoted scalar.
+        let mut value = split_line_value_comment(text, content, line_start);
+        value.value.start = line_start + start;
+        (value, 0)
+    } else {
+        let (start, indent) = block_scalar_value_start(text);
+        (split_line_value_comment(text, start, line_start), indent)
+    };
+    let header = source.slice(line_value.value).trim_end();
+    let marker = header.rfind(['|', '>'])?;
+    if !header[marker + 1..]
         .chars()
         .all(|ch| matches!(ch, '+' | '-' | '0'..='9' | ' '))
     {
         return None;
     }
-    let mut header_info = block_scalar_header_info(&trimmed[marker_index + 1..])?;
-    let (value_start, base_indent) = match value_start.or(document_value.map(|start| (start, 0))) {
-        Some((value_start, base_indent)) if value_start <= marker_index => {
-            (value_start, base_indent)
-        }
-        Some(_) => return None,
-        None => block_scalar_value_start(text, marker_index)?,
-    };
-    if document_value.is_some() {
-        if header_start != marker_index {
+    let mut header_info = block_scalar_header_info(&header[marker + 1..])?;
+    if let Some((_, content)) = document_header {
+        if line_start + content != line_value.value.start + marker {
             return None;
         }
-    } else if !block_scalar_metadata_prefix(&text[value_start..marker_index]) {
+    } else if !block_scalar_metadata_prefix(&header[..marker]) {
         return None;
     }
     header_info.base_indent = base_indent;
@@ -1236,7 +1208,7 @@ fn block_scalar_at_impl(
         let indent = candidate.bytes().take_while(|byte| *byte == b' ').count();
         // At column zero, yaml12 reads even a bare `---` as scalar content.
         // Preserve that ambiguous suffix up to an explicit document end.
-        if document_value.is_some() && content_indent.unwrap_or(indent) == 0 {
+        if document_header.is_some() && content_indent.unwrap_or(indent) == 0 {
             if candidate.starts_with("...") && document_marker(candidate) {
                 break;
             }
@@ -1264,16 +1236,11 @@ fn block_scalar_at_impl(
         header: source.lines[line].full.into(),
         header_info,
         value: Span::new(
-            source.lines[line].text.start() + value_start,
-            source.lines[line].text.start() + trimmed_end,
+            line_value.value.start,
+            line_value.value.start + header.len(),
         ),
         body,
-        trailing_comment: trailing_comment.map(|comment_start| {
-            Span::new(
-                source.lines[line].text.start() + comment_start,
-                source.lines[line].text.end(),
-            )
-        }),
+        trailing_comment: line_value.trailing_comment,
     })
 }
 
@@ -1296,23 +1263,22 @@ fn block_scalar_header_info(indicators: &str) -> Option<YamlBlockScalarHeader> {
     })
 }
 
-fn block_scalar_value_start(text: &str, marker_index: usize) -> Option<(usize, usize)> {
+fn block_scalar_value_start(text: &str) -> (usize, usize) {
     let mut value_start = indentation(text);
     let mut base_indent = value_start;
-    while let Some(marker) = compact_sequence_marker_at(text, value_start)
-        && marker < marker_index
-    {
+    while let Some(marker) = compact_sequence_marker_at(text, value_start) {
         base_indent = marker;
         value_start = skip_ascii_whitespace(text, marker + 1);
     }
     if let Some(marker) = mapping_colon_from(text, value_start)
         .or_else(|| explicit_indicator_at(text, value_start, b'?'))
-        && marker < marker_index
+        // A colon in a header comment (e.g. "- | # note: text") is not a key.
+        && !comment_before_value(text, marker)
     {
         base_indent = value_start;
         value_start = skip_ascii_whitespace(text, marker + 1);
     }
-    Some((value_start, base_indent))
+    (value_start, base_indent)
 }
 
 fn block_scalar_metadata_prefix(prefix: &str) -> bool {
@@ -1340,7 +1306,7 @@ pub(super) struct FlowCollapseHint {
 #[derive(Debug, Clone, Copy)]
 pub(super) enum FlowCollapseRest {
     Empty,
-    InlineMapping { key_start: usize },
+    InlineMapping { key_start: usize, colon: usize },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1385,14 +1351,7 @@ pub(super) fn line_has_flow_collapse_hint_value(
         return false;
     }
     let text = source.line_text(line);
-    let indent = indentation(text);
-    let value_start = if let Some(marker) = sequence_line(text, indent) {
-        skip_ascii_whitespace(text, marker + 1)
-    } else if let Some(colon) = mapping_colon_at(text, indent) {
-        skip_ascii_whitespace(text, colon + 1)
-    } else if let Some(colon) = explicit_value_line(text, indent) {
-        skip_ascii_whitespace(text, colon + 1)
-    } else {
+    let Some(value_start) = line_value_after_marker(text, indentation(text)) else {
         return false;
     };
     flow_collapse_hint_from_value(source, line, end, value_start, true).is_some()
@@ -1442,10 +1401,11 @@ fn flow_collapse_hint_at(
         FlowCollapseRest::Empty
     } else if opener_byte == b'{'
         && allow_inline_mapping
-        && mapping_colon_from(text, after_opener).is_some()
+        && let Some(colon) = mapping_colon_from(text, after_opener)
     {
         FlowCollapseRest::InlineMapping {
             key_start: after_opener,
+            colon,
         }
     } else {
         return None;

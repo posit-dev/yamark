@@ -1,6 +1,6 @@
 //! Standalone line and flow-table formatting helpers.
 
-use super::syntax::find_trailing_comment;
+use super::syntax::{find_trailing_comment, simple_mapping_colon};
 
 pub fn format_simple_yaml_line(line: &str) -> String {
     let (body, newline) = strip_newline(line);
@@ -89,47 +89,6 @@ pub fn format_flow_table(source: &str) -> String {
         out.push_str(&newline);
     }
     out
-}
-
-pub(super) fn simple_mapping_colon(text: &str) -> Option<usize> {
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut escaped = false;
-    let mut flow_depth = 0usize;
-    let mut chars = text.char_indices().peekable();
-    while let Some((index, ch)) = chars.next() {
-        if in_double {
-            if escaped {
-                escaped = false;
-                continue;
-            }
-            match ch {
-                '\\' => escaped = true,
-                '"' => in_double = false,
-                _ => {}
-            }
-            continue;
-        }
-        if in_single {
-            if ch == '\'' {
-                if chars.peek().is_some_and(|(_, next)| *next == '\'') {
-                    chars.next();
-                } else {
-                    in_single = false;
-                }
-            }
-            continue;
-        }
-        match ch {
-            '\'' => in_single = true,
-            '"' => in_double = true,
-            '[' | '{' => flow_depth += 1,
-            ']' | '}' => flow_depth = flow_depth.saturating_sub(1),
-            ':' if flow_depth == 0 => return Some(index),
-            _ => {}
-        }
-    }
-    None
 }
 
 pub(super) fn strip_newline(line: &str) -> (&str, &str) {
