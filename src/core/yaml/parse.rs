@@ -7,7 +7,7 @@ use super::flow_parse::{parse_flow_collection, recognize_flow_collection};
 use super::scalar::{scalar_semantic_with_tag, scalar_semantic_with_tag_and_style};
 use super::syntax::{
     BlockScalar, FlowCollapseHint, FlowCollapseRest, FlowCollectionBlock, FlowCollectionScan,
-    PlainScalarContinuation, PlainScalarExtension, QuotedScalarBlock, alias_scalar,
+    LineValue, PlainScalarContinuation, PlainScalarExtension, QuotedScalarBlock, alias_scalar,
     block_scalar_at, block_scalar_at_value, block_scalar_style, compact_nested_document_index,
     compact_sequence_marker_at, document_marker_line_info, explicit_indicator_at,
     explicit_key_line, explicit_value_line, flow_collapse_hint_from_standalone_opener,
@@ -40,6 +40,21 @@ pub(super) fn config_for_directive_state(config: &Config, state: &DirectiveState
     let mut config = config.clone();
     config.template_delimiters = state.template_delimiters.clone();
     config
+}
+
+enum BlockKey {
+    Explicit,
+    Implicit { colon: usize },
+}
+
+impl BlockKey {
+    fn at(text: &str, indent: usize) -> Option<Self> {
+        if explicit_key_line(text, indent).is_some() {
+            Some(Self::Explicit)
+        } else {
+            mapping_colon_at(text, indent).map(|colon| Self::Implicit { colon })
+        }
+    }
 }
 
 impl<'src, 'cfg> YamlParser<'src, 'cfg> {
@@ -104,18 +119,17 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             return self.parse_sequence(actual_indent, leading).map(Some);
         }
 
-        if explicit_key_line(text, actual_indent).is_some() {
+        if let Some(key) = BlockKey::at(text, actual_indent) {
             return self
-                .parse_explicit_mapping(actual_indent, leading, container_is_target)
+                .parse_mapping(actual_indent, key, leading, container_is_target)
                 .map(Some);
         }
 
-        if mapping_colon_at(text, actual_indent).is_some() {
-            return self
-                .parse_mapping(actual_indent, leading, container_is_target)
-                .map(Some);
-        }
-
+        let line_value = split_line_value_comment(
+            text,
+            actual_indent,
+            self.source.lines[self.line].text.start(),
+        );
         // Child blocks are entered at their parent's indentation plus one;
         // root blocks use zero. An explicit block-scalar indicator is relative
         // to that parent, even when the scalar header is indented farther.
@@ -123,7 +137,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.source,
             self.line,
             self.end,
-            actual_indent,
+            line_value,
             indent.saturating_sub(1),
         ) {
             let id = self.parse_block_scalar(block)?;
@@ -143,7 +157,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             return self.parse_flow_collection_block(block, leading).map(Some);
         }
 
-        self.parse_plain_scalar_line(leading, indent).map(Some)
+        self.parse_plain_scalar_line(leading, indent, line_value)
+            .map(Some)
     }
 
     fn document_marker_inline_content_start(&self, leading: &[YamlTrivia]) -> Option<usize> {
@@ -225,86 +240,10 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         Ok(id)
     }
 
-    pub(super) fn parse_mapping(
+    fn parse_mapping(
         &mut self,
         indent: usize,
-        first_leading: Vec<YamlTrivia>,
-        container_is_target: bool,
-    ) -> Result<YamlNodeId> {
-        let state = if container_is_target {
-            self.engine
-                .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlMapping)
-        } else {
-            self.engine.state_for_node(&mut self.doc, false)
-        };
-        let mut pairs = Vec::new();
-        let node_leading = first_leading.clone();
-        let mut leading = first_leading;
-        let mut start = self.source.lines[self.line].full.start();
-        let mut end = start;
-
-        while self.line < self.end {
-            let line = self.source.lines[self.line];
-            let text = self.source.line_text(self.line);
-            if tab_in_indentation(text).is_some() {
-                self.unread_trivia(leading);
-                break;
-            }
-            let actual_indent = indentation(text);
-            let explicit = explicit_key_line(text, indent).is_some();
-            let implicit = mapping_colon_at(text, indent).is_some();
-            if actual_indent != indent || (!explicit && !implicit) {
-                self.unread_trivia(leading);
-                break;
-            }
-
-            if pairs.is_empty() && leading.is_empty() {
-                start = line.full.start();
-            }
-
-            let (pair, pair_end) = if explicit {
-                self.parse_explicit_mapping_pair_at(indent, std::mem::take(&mut leading))?
-            } else {
-                self.parse_mapping_pair_at(indent, std::mem::take(&mut leading))?
-            };
-            end = pair_end;
-            pairs.push(pair);
-
-            leading = self.take_leading_trivia()?;
-            if trivia_has_document_marker(&leading) || self.line >= self.end {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
-            }
-            if tab_in_indentation(self.source.line_text(self.line)).is_some() {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
-            }
-            let next_indent = indentation(self.source.line_text(self.line));
-            if next_indent < indent {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
-            }
-        }
-
-        let id = self.push_planned_yaml_node(YamlAstNode::semantic(
-            YamlAstKind::Mapping(YamlMapping {
-                indent,
-                pairs,
-                tag: None,
-                anchor: None,
-                flow_collapse_hint: None,
-            }),
-            Span::new(start, end),
-            node_leading,
-            state,
-        ));
-        self.plan_yaml_contextual_child_emits(id);
-        Ok(id)
-    }
-
-    fn parse_explicit_mapping(
-        &mut self,
-        indent: usize,
+        mut key: BlockKey,
         first_leading: Vec<YamlTrivia>,
         container_is_target: bool,
     ) -> Result<YamlNodeId> {
@@ -317,45 +256,24 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let node_leading = first_leading.clone();
         let mut leading = first_leading;
         let start = self.source.lines[self.line].full.start();
-        let mut end = start;
         let mut pairs = Vec::new();
-
-        while self.line < self.end {
-            let text = self.source.line_text(self.line);
-            if tab_in_indentation(text).is_some() {
-                self.unread_trivia(leading);
-                break;
-            }
-            let explicit = explicit_key_line(text, indent).is_some();
-            let implicit = mapping_colon_at(text, indent).is_some();
-            if indentation(text) != indent || (!explicit && !implicit) {
-                self.unread_trivia(leading);
-                break;
-            }
-
-            let (pair, pair_end) = if explicit {
-                self.parse_explicit_mapping_pair_at(indent, std::mem::take(&mut leading))?
-            } else {
-                self.parse_mapping_pair_at(indent, std::mem::take(&mut leading))?
-            };
-            end = pair_end;
+        let end = loop {
+            let (pair, pair_end) = self.parse_block_pair(indent, key, leading)?;
             pairs.push(pair);
-
             leading = self.take_leading_trivia()?;
             if trivia_has_document_marker(&leading) || self.line >= self.end {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
+                break pair_end;
             }
-            if tab_in_indentation(self.source.line_text(self.line)).is_some() {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
+            let text = self.source.line_text(self.line);
+            if tab_in_indentation(text).is_some() {
+                break pair_end;
             }
-            let next_indent = indentation(self.source.line_text(self.line));
-            if next_indent < indent {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
-            }
-        }
+            let Some(next) = BlockKey::at(text, indent) else {
+                break pair_end;
+            };
+            key = next;
+        };
+        self.unread_trivia(leading);
 
         let id = self.push_planned_yaml_node(YamlAstNode::semantic(
             YamlAstKind::Mapping(YamlMapping {
@@ -373,6 +291,18 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         Ok(id)
     }
 
+    fn parse_block_pair(
+        &mut self,
+        indent: usize,
+        key: BlockKey,
+        leading: Vec<YamlTrivia>,
+    ) -> Result<(YamlMappingPair, usize)> {
+        match key {
+            BlockKey::Explicit => self.parse_explicit_mapping_pair_at(indent, leading),
+            BlockKey::Implicit { colon } => self.parse_mapping_pair_at(indent, colon, leading),
+        }
+    }
+
     fn parse_explicit_mapping_pair_at(
         &mut self,
         indent: usize,
@@ -380,9 +310,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
     ) -> Result<(YamlMappingPair, usize)> {
         let key_line = self.source.lines[self.line];
         let key_text = self.source.line_text(self.line);
-        let marker =
-            explicit_indicator_at(key_text, indent, b'?').expect("explicit mapping key exists");
-        let key_start = skip_ascii_whitespace(key_text, marker + 1);
+        let key_start = skip_ascii_whitespace(key_text, indent + 1);
         let (key, key_node) = self.parse_explicit_key_node(indent, key_start)?;
         let mut between_trivia = self.take_leading_trivia()?;
         if self.line >= self.end {
@@ -442,13 +370,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
 
         let mut pair_trailing_comment = None;
         let end;
-        let value = if let Some(block) = quoted_scalar_block_from_value(
-            self.source,
-            self.line,
-            self.end,
-            value_start,
-            value_line.full.start(),
-        ) {
+        let value = if let Some(block) =
+            quoted_scalar_block_from_value(self.source, self.line, self.end, line_value)
+        {
             let value = self.parse_quoted_scalar_block(block)?;
             end = self.ast.node(value).span.end();
             Some(value)
@@ -472,7 +396,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             end = self.ast.node(value).span.end();
             Some(value)
         } else if let Some(block) =
-            block_scalar_at_value(self.source, self.line, self.end, value_start, indent)
+            block_scalar_at_value(self.source, self.line, self.end, line_value, indent)
         {
             let value = self.parse_block_scalar(block)?;
             end = self.ast.node(value).span.end();
@@ -481,8 +405,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             let value = self.parse_compact_sequence(value_start)?;
             end = self.ast.node(value).span.end();
             Some(value)
-        } else if mapping_colon_from(value_text, value_start).is_some() {
-            let value = self.parse_inline_mapping(indent, value_start)?;
+        } else if let Some(colon) = mapping_colon_from(value_text, value_start) {
+            let value = self.parse_inline_mapping(indent, value_start, colon)?;
             end = self.ast.node(value).span.end();
             Some(value)
         } else {
@@ -641,8 +565,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             return Ok((key, Some(key_node)));
         }
 
-        if mapping_colon_from(text, key_start).is_some() {
-            let key_node = self.parse_inline_mapping(indent, key_start)?;
+        if let Some(colon) = mapping_colon_from(text, key_start) {
+            let key_node = self.parse_inline_mapping(indent, key_start, colon)?;
             let key = self.ast.node(key_node).span.span();
             return Ok((key, Some(key_node)));
         }
@@ -670,11 +594,11 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
     fn parse_mapping_pair_at(
         &mut self,
         key_start_column: usize,
+        colon: usize,
         leading: Vec<YamlTrivia>,
     ) -> Result<(YamlMappingPair, usize)> {
         let line = self.source.lines[self.line];
         let text = self.source.line_text(self.line);
-        let colon = mapping_colon_from(text, key_start_column).expect("mapping pair exists");
         let key_start = line.text.start() + key_start_column;
         let key_end = line.text.start()
             + key_start_column
@@ -682,24 +606,15 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let key = Span::new(key_start, key_end);
         let key_node = self.push_mapping_key_node(key);
         let colon_span = Span::new(line.text.start() + colon, line.text.start() + colon + 1);
-        let value_start = colon
-            + 1
-            + text[colon + 1..]
-                .bytes()
-                .take_while(|byte| byte.is_ascii_whitespace())
-                .count();
+        let value_start = skip_ascii_whitespace(text, colon + 1);
         let line_value = split_line_value_comment(text, value_start, line.text.start());
         self.reject_populated_same_line_yaml_directive(line_value)?;
 
         let mut pair_trailing_comment = None;
         let end;
-        let value = if let Some(block) = quoted_scalar_block_from_value(
-            self.source,
-            self.line,
-            self.end,
-            value_start,
-            line.full.start(),
-        ) {
+        let value = if let Some(block) =
+            quoted_scalar_block_from_value(self.source, self.line, self.end, line_value)
+        {
             let value = self.parse_quoted_scalar_block(block)?;
             end = self.ast.node(value).span.end();
             Some(value)
@@ -730,7 +645,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.source,
             self.line,
             self.end,
-            value_start,
+            line_value,
             key_start_column,
         ) {
             let value = self.parse_block_scalar(block)?;
@@ -1190,12 +1105,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             line.text.start() + marker_local,
             line.text.start() + marker_local + 1,
         );
-        let value_start = marker_local
-            + 1
-            + text[marker_local + 1..]
-                .bytes()
-                .take_while(|byte| byte.is_ascii_whitespace())
-                .count();
+        let value_start = skip_ascii_whitespace(text, marker_local + 1);
         let line_value = split_line_value_comment(text, value_start, line.text.start());
         self.reject_populated_same_line_yaml_directive(line_value)?;
 
@@ -1203,13 +1113,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             super::syntax::starts_with_braced_mapping_key(&text[value_start..]);
         let mut item_trailing_comment = None;
         let mut value_on_marker_line = false;
-        let value = if let Some(block) = quoted_scalar_block_from_value(
-            self.source,
-            self.line,
-            self.end,
-            value_start,
-            line.full.start(),
-        ) {
+        let value = if let Some(block) =
+            quoted_scalar_block_from_value(self.source, self.line, self.end, line_value)
+        {
             let value = self.parse_quoted_scalar_block(block)?;
             value_on_marker_line = true;
             end = self.ast.node(value).span.end();
@@ -1236,7 +1142,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             end = self.ast.node(value).span.end();
             Some(value)
         } else if let Some(block) =
-            block_scalar_at_value(self.source, self.line, self.end, value_start, indent)
+            block_scalar_at_value(self.source, self.line, self.end, line_value, indent)
         {
             let value = self.parse_block_scalar(block)?;
             end = self.ast.node(value).span.end();
@@ -1252,8 +1158,10 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             value_on_marker_line = true;
             end = self.ast.node(value).span.end();
             Some(value)
-        } else if super::syntax::sequence_item_is_mapping(self.source.slice(line_value.value)) {
-            let value = self.parse_inline_mapping(indent, value_start)?;
+        } else if let Some(colon) =
+            super::syntax::sequence_item_mapping_colon(self.source.slice(line_value.value))
+        {
+            let value = self.parse_inline_mapping(indent, value_start, value_start + colon)?;
             value_on_marker_line = true;
             end = self.ast.node(value).span.end();
             Some(value)
@@ -1352,6 +1260,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         &mut self,
         sequence_indent: usize,
         key_start_column: usize,
+        colon: usize,
     ) -> Result<YamlNodeId> {
         let line = self.source.lines[self.line];
         let state = self
@@ -1359,7 +1268,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlMapping);
         let start = line.text.start() + key_start_column;
         let mut pairs = Vec::new();
-        let (first_pair, mut end) = self.parse_mapping_pair_at(key_start_column, Vec::new())?;
+        let (first_pair, mut end) =
+            self.parse_mapping_pair_at(key_start_column, colon, Vec::new())?;
         pairs.push(first_pair);
 
         let mut leading = self.take_leading_trivia()?;
@@ -1377,13 +1287,13 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             }
 
             let pair_indent = *continuation_indent.get_or_insert(actual_indent);
-            if actual_indent != pair_indent || mapping_colon_at(text, pair_indent).is_none() {
+            let Some(colon) = mapping_colon_at(text, pair_indent) else {
                 self.unread_trivia(std::mem::take(&mut leading));
                 break;
-            }
+            };
 
             let (pair, pair_end) =
-                self.parse_mapping_pair_at(pair_indent, std::mem::take(&mut leading))?;
+                self.parse_mapping_pair_at(pair_indent, colon, std::mem::take(&mut leading))?;
             end = pair_end;
             pairs.push(pair);
             leading = self.take_leading_trivia()?;
@@ -1443,19 +1353,11 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             }
 
             let pair_indent = *continuation_indent.get_or_insert(actual_indent);
-            if actual_indent != pair_indent {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
-            }
-
-            let (pair, pair_end) = if explicit_key_line(text, pair_indent).is_some() {
-                self.parse_explicit_mapping_pair_at(pair_indent, std::mem::take(&mut leading))?
-            } else if mapping_colon_at(text, pair_indent).is_some() {
-                self.parse_mapping_pair_at(pair_indent, std::mem::take(&mut leading))?
-            } else {
+            let Some(key) = BlockKey::at(text, pair_indent) else {
                 self.unread_trivia(std::mem::take(&mut leading));
                 break;
             };
+            let (pair, pair_end) = self.parse_block_pair(pair_indent, key, leading)?;
             end = pair_end;
             pairs.push(pair);
             leading = self.take_leading_trivia()?;
@@ -1484,23 +1386,17 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         &mut self,
         leading: Vec<YamlTrivia>,
         min_indent: usize,
+        line_value: LineValue,
     ) -> Result<YamlNodeId> {
         let line = self.source.lines[self.line];
-        let text = self.source.line_text(self.line);
-        let value_start = indentation(text);
-        if let Some(block) = quoted_scalar_block_from_value(
-            self.source,
-            self.line,
-            self.end,
-            value_start,
-            line.full.start(),
-        ) {
+        if let Some(block) =
+            quoted_scalar_block_from_value(self.source, self.line, self.end, line_value)
+        {
             let id = self.parse_quoted_scalar_block(block)?;
             self.ast.node_mut(id).leading_trivia = leading.into();
             return Ok(id);
         }
 
-        let line_value = split_line_value_comment(text, value_start, line.text.start());
         self.line += 1;
         let id = self.push_scalar_line_with_comment(
             line.full.into(),
@@ -1532,8 +1428,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 self.parse_block(indent, nested_leading, container_is_target)?
                     .expect("prechecked flow collapse hint has a block collection target")
             }
-            FlowCollapseRest::InlineMapping { key_start } => {
-                self.parse_inline_mapping(parent_indent, key_start)?
+            FlowCollapseRest::InlineMapping { key_start, colon } => {
+                self.parse_inline_mapping(parent_indent, key_start, colon)?
             }
         };
         self.mark_flow_collapse_hint(id, opener_line.full.start(), hint.opener);

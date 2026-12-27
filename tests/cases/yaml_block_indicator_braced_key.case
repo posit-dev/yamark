@@ -1,0 +1,11 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+- {}: | # note
+    # fmt: off
+-- stdout
+- {}: | # note
+    # fmt: off
+-- stderr
+-- status
+0

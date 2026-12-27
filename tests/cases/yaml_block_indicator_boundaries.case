@@ -1,0 +1,23 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+items:
+  - "O'Brien: #1": | # note: one
+      # fmt: off
+      keep this: [as,is]
+    next: [a,b]
+  - | # note: two
+    [x,y]
+  - [a,b]
+-- stdout
+items:
+  - "O'Brien: #1": | # note: one
+      # fmt: off
+      keep this: [as,is]
+    next: [a, b]
+  - | # note: two
+    [x,y]
+  - [a, b]
+-- stderr
+-- status
+0
