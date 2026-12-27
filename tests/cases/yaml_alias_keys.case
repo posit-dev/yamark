@@ -1,0 +1,49 @@
+-- args
+format --stdin-file-path input.yaml --compact --line-width 22 --verify
+-- stdin
+name: &base John
+? *base
+:
+  - *base
+  - other
+flow: {*base : dev}
+items:
+  - *base :
+      - one
+      - two
+  - *base :
+      - one
+      - four
+author: &O'Brien John
+roles:
+  ? *O'Brien
+  : dev
+  other: [a,b]
+permissions:
+  ? editor # keep
+  : *O'Brien
+? role
+: *O'Brien # TODO: edit
+-- stdout
+name: &base John
+? *base
+: [*base, other]
+flow: {*base : dev}
+items:
+  - *base : [one, two]
+  - *base :
+    - one
+    - four
+author: &O'Brien John
+roles:
+  ? *O'Brien
+  : dev
+  other: [a, b]
+permissions:
+  ? editor # keep
+  : *O'Brien
+? role
+: *O'Brien # TODO: edit
+-- stderr
+-- status
+0

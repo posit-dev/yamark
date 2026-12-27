@@ -1,0 +1,22 @@
+-- args
+format --stdin-file-path input.yaml --line-width 20 --verify
+-- stdin
+owner:
+  &O'Brien John # TODO: [apple,blueberry,cherry,kiwi]
+? key
+: &O'Brien2 John # TODO: fix
+name:
+  &db#1 Jane # notes: [a,b]
+quoted:
+  &O'Neal 'Sam #1' # TODO: [apple,blueberry,cherry]
+-- stdout
+owner:
+  &O'Brien John # TODO: [apple,blueberry,cherry,kiwi]
+? key
+: &O'Brien2 John # TODO: fix
+name:
+  &db#1 Jane # notes: [a,b]
+quoted: &O'Neal 'Sam #1' # TODO: [apple,blueberry,cherry]
+-- stderr
+-- status
+0

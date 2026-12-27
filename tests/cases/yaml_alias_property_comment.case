@@ -1,0 +1,15 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+owner: &db#1
+  !!seq # keep
+  [ A ,B ]
+other: *db#1
+-- stdout
+owner: &db#1
+  !!seq # keep
+  [ A ,B ]
+other: *db#1
+-- stderr
+-- status
+0

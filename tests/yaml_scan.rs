@@ -1,7 +1,20 @@
 use yamark::core::source::{SourceBuffer, Span};
+use yamark::core::yaml::{format_flow_table, format_simple_yaml_line};
 use yamark::core::yaml_scan::{
     YamlIndicatorKind, YamlLineKind, YamlPropertyTokenKind, YamlScalarTokenKind, scan_yaml_lines,
 };
+
+#[test]
+fn standalone_formatters_preserve_flow_alias_names() {
+    assert_eq!(format_simple_yaml_line("*db:1 : dev"), "*db:1 : dev");
+    assert_eq!(format_simple_yaml_line("&db: [ a ,b ]"), "&db: [ a ,b ]");
+    assert_eq!(format_simple_yaml_line("&db#1 : [a,b]"), "&db#1 : [a,b]");
+    let commented = "&db:1 'host' # ports: [80,443]";
+    assert_eq!(format_simple_yaml_line(commented), commented);
+    let row = "- {*db:1 : dev,owner: *O'Brien}";
+    assert_eq!(format_simple_yaml_line(row), row);
+    assert_eq!(format_flow_table(row), row);
+}
 
 #[test]
 fn yaml_line_scanner_records_ranges_kinds_indicators_and_scalars() {
@@ -61,7 +74,7 @@ fn yaml_line_scanner_classifies_standard_yaml_directives() {
 
 #[test]
 fn yaml_line_scanner_records_tag_anchor_and_alias_property_tokens() {
-    let input = "name: &name !markdown value\nalias: *name\n";
+    let input = "name: &team#1 !markdown value\nall *: *team#1\n";
     let source = SourceBuffer::new(input.to_owned());
     let scan = scan_yaml_lines(&source, Span::new(0, input.len()));
 
@@ -72,7 +85,7 @@ fn yaml_line_scanner_records_tag_anchor_and_alias_property_tokens() {
             .map(|property| (property.kind, source.slice(property.span)))
             .collect::<Vec<_>>(),
         vec![
-            (YamlPropertyTokenKind::Anchor, "&name"),
+            (YamlPropertyTokenKind::Anchor, "&team#1"),
             (YamlPropertyTokenKind::Tag, "!markdown"),
         ]
     );
@@ -89,7 +102,12 @@ fn yaml_line_scanner_records_tag_anchor_and_alias_property_tokens() {
             .iter()
             .map(|property| (property.kind, source.slice(property.span)))
             .collect::<Vec<_>>(),
-        vec![(YamlPropertyTokenKind::Alias, "*name")]
+        vec![(YamlPropertyTokenKind::Alias, "*team#1")]
     );
     assert_eq!(scan.lines[1].scalar, None);
+    assert_eq!(scan.lines[1].indicators.len(), 1);
+    assert_eq!(
+        scan.lines[1].indicators[0].kind,
+        YamlIndicatorKind::MappingValue
+    );
 }

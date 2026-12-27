@@ -1,13 +1,30 @@
 -- args
 format --stdin-file-path input.yaml --compact --verify
 -- stdin
+- &base Bob # TODO: edit
+- *base # TODO: edit
+- &job: build
+- *job: # stage: release
 - &pkg#key name
 - *pkg#key # TODO: edit
 - - *pkg#key # TODO: edit
+# fmt: markdown
+- |-
+  #    Title
+- [a,b]
 -- stdout
+- &base Bob # TODO: edit
+- *base # TODO: edit
+- &job: build
+- *job: # stage: release
 - &pkg#key name
 - *pkg#key # TODO: edit
-- - *pkg#key # TODO: edit
+-
+  - *pkg#key # TODO: edit
+# fmt: markdown
+- |-
+  # Title
+- [a, b]
 -- stderr
 -- status
 0

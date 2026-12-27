@@ -1,0 +1,43 @@
+-- args
+format --stdin-file-path input.yaml --line-width 20 --verify
+-- stdin
+--- [&O'Brien !!str John,
+    *O'Brien]
+---
+owner: &O'Brien John
+team: [ *O'Brien,
+   other ]
+---
+servers: [&db:1 John,*db:1]
+roles: {"org:role": *db:1,
+  another: "*db:1"}
+---
+primary:
+  &servers: [ db1 ,db2 ]
+replicas: [*servers:]
+--- &db:1
+  [ a ,b ]
+---
+other: [a,b]
+-- stdout
+--- [&O'Brien !!str John,
+    *O'Brien]
+---
+owner: &O'Brien John
+team: [ *O'Brien,
+   other ]
+---
+servers: [&db:1 John,*db:1]
+roles: {"org:role": *db:1,
+  another: "*db:1"}
+---
+primary:
+  &servers: [ db1 ,db2 ]
+replicas: [*servers:]
+--- &db:1
+  [ a ,b ]
+---
+other: [a, b]
+-- stderr
+-- status
+0

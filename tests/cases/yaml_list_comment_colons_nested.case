@@ -2,8 +2,11 @@
 format --stdin-file-path input.yaml --verify
 -- stdin
 - - &url https://example.com # TODO: edit
+- [a,b]
 -- stdout
-- - &url https://example.com # TODO: edit
+-
+  - &url https://example.com # TODO: edit
+- [a, b]
 -- stderr
 -- status
 0

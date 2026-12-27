@@ -26,8 +26,8 @@ use crate::core::directives::DirectiveDelta;
 use crate::core::document::{Document, FormatOptions};
 use crate::core::source::{SourceBuffer, SourceSpan};
 use crate::core::yaml_model::{
-    YamlAstKind, YamlAstNode, YamlDocumentAst, YamlEmitPlan, YamlNodeId, YamlRenderedKind,
-    YamlScalar,
+    YamlAstKind, YamlAstNode, YamlDocumentAst, YamlEmitPlan, YamlMappingPair, YamlNodeId,
+    YamlRenderedKind, YamlScalar,
 };
 
 #[derive(Clone, Copy)]
@@ -154,12 +154,15 @@ impl<'a> YamlPlanner<'a> {
             let requires_source_indent = matches!(node.emit, YamlEmitPlan::PreserveSource)
                 || match &node.kind {
                     YamlAstKind::Mapping(mapping) => mapping.pairs.iter().any(|pair| {
-                        pair.key_node
-                            .is_some_and(|key| self.ast.node(key).requires_source_indent)
+                        pair.key_requires_source(self.ast)
+                            || pair
+                                .key_node
+                                .is_some_and(|key| self.ast.node(key).requires_source_indent)
                             || pair.value.is_none_or(|value| {
                                 let value = self.ast.node(value);
                                 value.requires_source_indent
                                     || yaml_scalar_keeps_parent_header(
+                                        self.source,
                                         value,
                                         pair.line,
                                         pair.trailing_comment,
@@ -171,6 +174,7 @@ impl<'a> YamlPlanner<'a> {
                             let value = self.ast.node(value);
                             value.requires_source_indent
                                 || yaml_scalar_keeps_parent_header(
+                                    self.source,
                                     value,
                                     item.line,
                                     item.trailing_comment,
@@ -248,20 +252,13 @@ impl<'a> YamlPlanner<'a> {
                 let indent = mapping.indent;
                 let pair_count = mapping.pairs.len();
                 for index in 0..pair_count {
-                    let (key, trailing_comment, value) = {
-                        let YamlAstKind::Mapping(mapping) = &self.ast.node(id).kind else {
-                            unreachable!("YAML mapping node changed during planning");
-                        };
-                        let pair = &mapping.pairs[index];
-                        (pair.key, pair.trailing_comment, pair.value)
+                    let YamlAstKind::Mapping(mapping) = &self.ast.node(id).kind else {
+                        unreachable!("YAML mapping node changed during planning");
                     };
-                    if let Some((value, plan)) = self.yaml_mapping_value_context_plan(
-                        key,
-                        trailing_comment,
-                        value,
-                        indent,
-                        options,
-                    ) {
+                    let pair = &mapping.pairs[index];
+                    if let Some((value, plan)) =
+                        self.yaml_mapping_value_context_plan(pair, indent, options)
+                    {
                         self.set_yaml_emit_plan(value, plan);
                     }
                 }
@@ -301,20 +298,14 @@ impl<'a> YamlPlanner<'a> {
                 let indent = forced_indent.unwrap_or(mapping.indent);
                 let pair_count = mapping.pairs.len();
                 for index in 0..pair_count {
-                    let (key, trailing_comment, value) = {
-                        let YamlAstKind::Mapping(mapping) = &self.ast.node(id).kind else {
-                            unreachable!("YAML mapping node changed during planning");
-                        };
-                        let pair = &mapping.pairs[index];
-                        (pair.key, pair.trailing_comment, pair.value)
+                    let YamlAstKind::Mapping(mapping) = &self.ast.node(id).kind else {
+                        unreachable!("YAML mapping node changed during planning");
                     };
-                    if let Some((value, plan)) = self.yaml_mapping_value_context_plan(
-                        key,
-                        trailing_comment,
-                        value,
-                        indent,
-                        options,
-                    ) {
+                    let pair = &mapping.pairs[index];
+                    let (trailing_comment, value) = (pair.trailing_comment, pair.value);
+                    if let Some((value, plan)) =
+                        self.yaml_mapping_value_context_plan(pair, indent, options)
+                    {
                         self.set_yaml_emit_plan(value, plan);
                     }
                     if let Some(value) = value {
@@ -365,13 +356,13 @@ impl<'a> YamlPlanner<'a> {
 
     fn yaml_mapping_value_context_plan(
         &self,
-        key: SourceSpan,
-        trailing_comment: Option<SourceSpan>,
-        value: Option<YamlNodeId>,
+        pair: &YamlMappingPair,
         mapping_indent: usize,
         options: FormatOptions,
     ) -> Option<(YamlNodeId, YamlEmitPlan)> {
-        let value = value?;
+        let value = pair.value?;
+        let trailing_comment = pair.trailing_comment;
+        let key_width = || pair.block_key(self.source, self.ast).chars().count();
         let value_node = self.ast.node(value);
         match &value_node.kind {
             YamlAstKind::Scalar(scalar)
@@ -400,10 +391,15 @@ impl<'a> YamlPlanner<'a> {
                 ))
             }
             YamlAstKind::FlowSequence(_) | YamlAstKind::FlowMapping(_) => {
+                // Expanding a flow value after a named key can move it
+                // outside the supported single-line syntax. Keep that
+                // layout without suppressing scalar or nested formatters.
+                if !pair.explicit && pair.key_requires_source(self.ast) {
+                    return Some((value, YamlEmitPlan::PreserveSource));
+                }
                 let rendered_width =
                     planned_yaml_inline_width_or_source(self.source, self.doc, self.ast, value);
-                let key = self.source.slice(key).trim_ascii();
-                let inline_width = mapping_indent + key.chars().count() + 2 + rendered_width;
+                let inline_width = mapping_indent + key_width() + 2 + rendered_width;
                 if yaml_flow_collection_should_expand(
                     self.source,
                     value_node,
@@ -437,9 +433,9 @@ impl<'a> YamlPlanner<'a> {
             }
             YamlAstKind::Mapping(_) | YamlAstKind::Sequence(_) => {
                 if yaml_block_collection_has_flow_collapse_hint(value_node) {
-                    let available_width = options.line_width.saturating_sub(
-                        mapping_indent + self.source.slice(key).trim_ascii().chars().count() + 2,
-                    );
+                    let available_width = options
+                        .line_width
+                        .saturating_sub(mapping_indent + key_width() + 2);
                     return Some((
                         value,
                         self.yaml_flow_collapse_hint_emit_plan(value, available_width),
@@ -457,9 +453,9 @@ impl<'a> YamlPlanner<'a> {
                         YamlEmitPlan::Rendered(YamlRenderedKind::CompactCollection)
                     )
                 {
-                    let available_width = options.line_width.saturating_sub(
-                        mapping_indent + self.source.slice(key).trim_ascii().chars().count() + 2,
-                    );
+                    let available_width = options
+                        .line_width
+                        .saturating_sub(mapping_indent + key_width() + 2);
                     if compact_yaml_node_width(self.source, self.doc, self.ast, value)
                         .is_some_and(|width| width <= available_width)
                     {

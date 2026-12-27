@@ -1,0 +1,23 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+secondary:
+  &db:2 !!str 'x['
+primary: [&db:1 first]
+host:
+  *db:1
+hosts:
+  - *db:1
+  - *db:2
+ports: [80,443]
+-- stdout
+secondary:
+  &db:2 !!str 'x['
+primary: [&db:1 first]
+host:
+  *db:1
+hosts: [*db:1, *db:2]
+ports: [80, 443]
+-- stderr
+-- status
+0

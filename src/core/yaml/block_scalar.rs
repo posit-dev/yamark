@@ -8,7 +8,8 @@ use super::scalar::{
 };
 use super::simple::{format_markdown_yaml_block_value, format_simple_yaml_line, strip_newline};
 use super::syntax::{
-    find_trailing_comment, indentation, line_ending_for_span, scalar_metadata, yaml_error_at,
+    find_trailing_comment, indentation, line_ending_for_span, scalar_metadata,
+    starts_with_colon_name, yaml_error_at,
 };
 use crate::core::document::{Document, FormatOptions};
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
@@ -26,14 +27,25 @@ pub(super) enum ExternalBlockScalarAction {
 }
 
 pub(super) fn yaml_scalar_keeps_parent_header(
+    source: &SourceBuffer,
     node: &YamlAstNode,
     parent_line: SourceSpan,
     parent_comment: Option<SourceSpan>,
 ) -> bool {
-    matches!(&node.kind, YamlAstKind::Scalar(scalar)
-        if scalar.value.start() >= parent_line.end()
-            && (parent_comment.is_some() || node.leading_trivia.iter().any(|trivia|
-                matches!(trivia.kind, YamlTriviaKind::Comment | YamlTriviaKind::Directive))))
+    let YamlAstKind::Scalar(scalar) = &node.kind else {
+        return false;
+    };
+    // Keep a colon-bearing anchor below the key without suppressing an
+    // explicit formatter for the scalar body.
+    scalar.value.start() >= parent_line.end()
+        && (parent_comment.is_some()
+            || (scalar.anchor.is_some() && starts_with_colon_name(source.slice(scalar.value)))
+            || node.leading_trivia.iter().any(|trivia| {
+                matches!(
+                    trivia.kind,
+                    YamlTriviaKind::Comment | YamlTriviaKind::Directive
+                )
+            }))
 }
 
 pub(super) fn line_ending_or_default(

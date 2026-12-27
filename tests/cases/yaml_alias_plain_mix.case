@@ -1,0 +1,17 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+name: &O'Brien John
+first: {a: *O'Brien, title: Kim's}
+next: Bob's
+names: [Sam's hat, *O'Brien]
+other: [a,b]
+-- stdout
+name: &O'Brien John
+first: {a: *O'Brien, title: Kim's}
+next: Bob's
+names: [Sam's hat, *O'Brien]
+other: [a, b]
+-- stderr
+-- status
+0

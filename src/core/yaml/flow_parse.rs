@@ -3,8 +3,8 @@
 use super::scalar::{empty_scalar_semantic_with_tag, scalar_semantic_with_tag_and_style};
 use super::syntax::{
     alias_scalar, comment_can_start, flow_collection_block_from_value,
-    flow_colon_is_value_indicator, line_flow_value_start, quoted_scalar_close, scalar_metadata,
-    scalar_style,
+    flow_colon_is_value_indicator, flow_names_require_preservation, line_flow_value_start,
+    name_has_punctuation, quoted_scalar_close, scalar_metadata, scalar_style,
 };
 use crate::core::directives::{StateId, TemplateDelimiter};
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
@@ -13,6 +13,7 @@ use crate::core::yaml_model::{
     YamlFlowPair, YamlFlowSequence, YamlNodeId, YamlRenderedKind, YamlScalar, YamlScalarStyle,
     YamlTrivia, YamlTriviaKind,
 };
+use crate::core::yaml_scan::anchor_or_alias_token_end;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn parse_flow_collection(
@@ -66,6 +67,15 @@ pub(super) fn parse_flow_collection(
 
     let node = ast.node_mut(id);
     node.span = SourceSpan::new(line_span);
+    // Keep the complete source collection, including nested aliases. Its
+    // parsed nodes still participate in verification of newly compacted YAML.
+    if metadata
+        .anchor
+        .is_some_and(|span| name_has_punctuation(source.slice(span)))
+        || flow_names_require_preservation(source.slice(collection))
+    {
+        node.require_parent_entry_preservation();
+    }
     match &mut node.kind {
         YamlAstKind::FlowSequence(sequence) => {
             sequence.value = SourceSpan::new(value);
@@ -503,6 +513,10 @@ impl<'src, 'ast, 'cfg> FlowParser<'src, 'ast, 'cfg> {
         properties: FlowNodeProperties,
     ) -> Option<YamlNodeId> {
         let start = self.pos;
+        if self.peek_byte() == Some(b'*') {
+            self.pos = anchor_or_alias_token_end(self.text.as_bytes(), start);
+            return self.push_flow_scalar(start, properties);
+        }
         let mut in_single = false;
         let mut in_double = false;
         let mut escaped = false;
@@ -722,17 +736,7 @@ impl<'src, 'ast, 'cfg> FlowParser<'src, 'ast, 'cfg> {
             let Some(marker @ (b'!' | b'&')) = self.peek_byte() else {
                 break;
             };
-            while self.text.as_bytes().get(self.pos).is_some_and(|byte| {
-                !byte.is_ascii_whitespace() && !matches!(byte, b',' | b']' | b'}' | b':')
-            }) {
-                self.pos += 1;
-            }
-            if self.text.as_bytes().get(self.pos).is_some_and(|byte| {
-                !byte.is_ascii_whitespace() && !matches!(byte, b',' | b']' | b'}' | b':')
-            }) {
-                self.pos = token_start;
-                break;
-            }
+            self.pos = self.property_end(token_start);
             let span = Span::new(self.base + token_start, self.base + self.pos);
             if marker == b'!' {
                 tag = Some(span);
@@ -808,28 +812,34 @@ impl<'src, 'ast, 'cfg> FlowParser<'src, 'ast, 'cfg> {
         pos
     }
 
+    fn property_end(&self, mut pos: usize) -> usize {
+        if self.text.as_bytes()[pos] == b'&' {
+            return anchor_or_alias_token_end(self.text.as_bytes(), pos);
+        }
+        while self.text.as_bytes().get(pos).is_some_and(|byte| {
+            !byte.is_ascii_whitespace() && !matches!(byte, b',' | b']' | b'}' | b':')
+        }) {
+            pos += 1;
+        }
+        pos
+    }
+
     fn node_properties_end_from(&self, mut pos: usize) -> usize {
         loop {
             pos = self.skip_ws_from(pos);
-            let token_start = pos;
-            let Some(b'!' | b'&') = self.text.as_bytes().get(pos).copied() else {
+            if !matches!(self.text.as_bytes().get(pos), Some(b'!' | b'&')) {
                 return pos;
-            };
-            while self.text.as_bytes().get(pos).is_some_and(|byte| {
-                !byte.is_ascii_whitespace() && !matches!(byte, b',' | b']' | b'}' | b':')
-            }) {
-                pos += 1;
             }
-            let valid_property = self.text.as_bytes().get(pos).is_none_or(|byte| {
-                byte.is_ascii_whitespace() || matches!(byte, b',' | b']' | b'}' | b':')
-            });
-            if !valid_property {
-                return token_start;
-            }
+            pos = self.property_end(pos);
         }
     }
 
     fn plain_flow_key_end(&self, start: usize) -> Option<(usize, bool)> {
+        if self.text.as_bytes().get(start) == Some(&b'*') {
+            let end = anchor_or_alias_token_end(self.text.as_bytes(), start);
+            let has_colon = self.text.as_bytes().get(self.skip_ws_from(end)) == Some(&b':');
+            return Some((end, has_colon));
+        }
         let mut pos = start;
         let mut flow_depth = 0usize;
         let mut in_single = false;

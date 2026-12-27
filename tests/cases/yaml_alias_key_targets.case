@@ -1,0 +1,27 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+- &field desc:
+    # fmt: markdown
+    |-
+      #    Title
+- *field : !md |-
+    #    Author
+- &extra info:
+    nested: !md |-
+      #    Details
+- *extra
+-- stdout
+- &field desc:
+    # fmt: markdown
+    |-
+      # Title
+- *field : !md |-
+    # Author
+- &extra info:
+    nested: !md |-
+      # Details
+- *extra
+-- stderr
+-- status
+0

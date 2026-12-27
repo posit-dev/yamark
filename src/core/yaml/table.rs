@@ -87,7 +87,13 @@ fn compact_mapping_value(
 ) -> Option<YamlNodeId> {
     let value = pair.value?;
     let node = ast.node(value);
-    if !pair.leading_trivia.is_empty()
+    // Compaction replaces the whole span between an explicit key and its
+    // value indicator, including any intervening comments.
+    if pair.explicit && source.as_str()[pair.key.end()..pair.colon.start()].contains('#') {
+        return None;
+    }
+    if pair.key_requires_source(ast)
+        || !pair.leading_trivia.is_empty()
         || pair.trailing_comment.is_some()
         || yaml_node_should_preserve(source, document, node)
         || (collapse == Collapse::Automatic && plain_scalar_below(node, pair.line))
@@ -451,6 +457,10 @@ fn flow_mapping_table_supported(
 ) -> bool {
     mapping.braced
         && !flow_mapping_keeps_layout(source, ast, mapping)
+        && !mapping
+            .pairs
+            .iter()
+            .any(|pair| matches!(ast.node(pair.key).kind, YamlAstKind::Alias(_)))
         && mapping.tag.is_none()
         && mapping.anchor.is_none()
 }
