@@ -80,30 +80,25 @@ pub(super) fn markdown_scalar_source(
         // Blank lines alone cannot establish an implicit margin.
         let indent =
             explicit_block_scalar_body_indent(scalar).or_else(|| block_scalar_body_indent(text))?;
-        let (line, column) = source.line_column_at_byte(body.start());
-        return Some(
-            SourceBuffer::nested(reindent_block_lines(text, indent, 0))
-                .with_diagnostic_origin(line, column + indent),
-        );
+        let text = reindent_block_lines(text, indent, 0);
+        return Some(source.nested_lines(text, body.start(), indent));
     }
     if scalar.value.is_empty() {
         return None;
     }
     let content = scalar_metadata(source, scalar.value).content;
     let raw = source.slice(content).trim_ascii();
-    let (line, column) = source.line_column_at_byte(content.start);
-    let text = match scalar.style {
+    Some(match scalar.style {
         YamlScalarStyle::SingleQuoted | YamlScalarStyle::DoubleQuoted => {
             if let Some(inner) = simple_quoted_scalar_inner(raw) {
-                inner.to_owned()
+                source.nested_lines(inner.to_owned(), content.start + 1, 0)
             } else {
-                decode_quoted_scalar(raw)?
+                source.decoded_value(decode_quoted_scalar(raw)?, content.start)
             }
         }
-        YamlScalarStyle::Plain => raw.to_owned(),
+        YamlScalarStyle::Plain => source.nested_lines(raw.to_owned(), content.start, 0),
         YamlScalarStyle::LiteralBlock | YamlScalarStyle::FoldedBlock => unreachable!("block body"),
-    };
-    Some(SourceBuffer::nested(text).with_diagnostic_origin(line, column))
+    })
 }
 
 pub(super) fn emit_markdown_scalar(

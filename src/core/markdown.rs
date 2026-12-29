@@ -1009,8 +1009,7 @@ fn parse_nested_yaml_fence(
         cleaned.push_str(source.slice(line.text).trim_end_matches([' ', '\t']));
         cleaned.push_str(line.ending.as_str());
     }
-    let (line, column) = source.line_column_at_byte(range.start);
-    let cleaned = SourceBuffer::nested(cleaned).with_diagnostic_origin(line, column);
+    let cleaned = source.nested_lines(cleaned, range.start, 0);
     let cleaned_range = Span::new(0, cleaned.as_str().len());
     let mut nested = parse_nested_yaml(&cleaned, cleaned_range, options, config, mode)?;
     nested.source = Some(cleaned);

@@ -148,11 +148,23 @@ pub struct Line {
     pub ending: LineEnding,
 }
 
+#[derive(Debug, Clone, Copy)]
+enum DiagnosticOrigin {
+    Lines {
+        line: usize,
+        first_column: usize,
+        continuation_column: usize,
+    },
+    Decoded {
+        line: usize,
+        column: usize,
+    },
+}
+
 #[derive(Debug, Clone)]
 pub struct SourceBuffer {
     text: String,
-    diagnostic_line_offset: usize,
-    diagnostic_column_offset: usize,
+    origin: DiagnosticOrigin,
     pub bom: Option<Span>,
     pub lines: Vec<Line>,
     pub dominant_line_ending: LineEnding,
@@ -206,8 +218,11 @@ impl SourceBuffer {
 
         Self {
             text,
-            diagnostic_line_offset: 0,
-            diagnostic_column_offset: 0,
+            origin: DiagnosticOrigin::Lines {
+                line: 1,
+                first_column: 1,
+                continuation_column: 1,
+            },
             bom,
             lines,
             dominant_line_ending,
@@ -227,12 +242,39 @@ impl SourceBuffer {
         }
     }
 
-    /// Retain original diagnostic coordinates for a dedented owned source.
-    /// Byte spans and line indexes continue to address this buffer locally.
-    pub(crate) fn with_diagnostic_origin(mut self, line: usize, column: usize) -> Self {
-        self.diagnostic_line_offset = line - 1;
-        self.diagnostic_column_offset = column - 1;
-        self
+    /// Dedenting or trimming a fence retains physical line boundaries.
+    /// Inside a decoded value, descendants still refer to the same value.
+    pub(crate) fn nested_lines(&self, text: String, start: usize, indent: usize) -> Self {
+        let origin = match self.origin {
+            DiagnosticOrigin::Decoded { .. } => self.origin,
+            DiagnosticOrigin::Lines {
+                continuation_column,
+                ..
+            } => {
+                let (line, column) = self.line_column_at_byte(start);
+                // A key before the value shifts only its first line. A
+                // stripped block margin shifts every line.
+                DiagnosticOrigin::Lines {
+                    line,
+                    first_column: column + indent,
+                    continuation_column: continuation_column + indent,
+                }
+            }
+        };
+        Self {
+            origin,
+            ..Self::nested(text)
+        }
+    }
+
+    /// Escapes can create lines that do not exist in the input. Point
+    /// diagnostics at the opening quote while keeping byte spans local.
+    pub(crate) fn decoded_value(&self, text: String, start: usize) -> Self {
+        let (line, column) = self.line_column_at_byte(start);
+        Self {
+            origin: DiagnosticOrigin::Decoded { line, column },
+            ..Self::nested(text)
+        }
     }
 
     pub(crate) fn into_string(self) -> String {
@@ -275,18 +317,29 @@ impl SourceBuffer {
 
     pub fn line_column_at_byte(&self, byte: usize) -> (usize, usize) {
         let line_index = self.line_at_byte(byte);
+        let (first_line, start_column) = match self.origin {
+            DiagnosticOrigin::Lines {
+                line,
+                first_column,
+                continuation_column,
+            } => (
+                line,
+                if line_index == 0 {
+                    first_column
+                } else {
+                    continuation_column
+                },
+            ),
+            DiagnosticOrigin::Decoded { line, column } => return (line, column),
+        };
         let line = self.lines.get(line_index).copied().unwrap_or(Line {
             full: SourceSpan::empty(0),
             text: SourceSpan::empty(0),
             ending: LineEnding::None,
         });
-        let column = self.text[line.text.start().min(byte)..byte.min(line.text.end())]
+        let preceding = self.text[line.text.start().min(byte)..byte.min(line.text.end())]
             .chars()
-            .count()
-            + 1;
-        (
-            line_index + 1 + self.diagnostic_line_offset,
-            column + self.diagnostic_column_offset,
-        )
+            .count();
+        (first_line + line_index, start_column + preceding)
     }
 }

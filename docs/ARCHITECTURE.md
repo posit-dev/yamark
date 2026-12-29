@@ -42,7 +42,9 @@ Compact sequence ancestors can share a physical header with a preserved child. E
 
 The parser builds a nested document when it recognizes a Markdown scalar, including a tag on the parent line. It decodes inline text and removes YAML indentation from block bodies. This keeps front matter and fenced YAML in the same order in the verification tree when an inline value becomes a block. Both forms use the enclosing document's formatter configuration.
 
-The nested source retains an origin for diagnostics. Byte spans and line indexes remain local to that source. Explicit indentation indicators use the enclosing YAML parent's indentation, including when the header starts on a later line. Emission restores YAML indentation around the formatted Markdown.
+The nested source retains an origin for diagnostics. Byte spans and line indexes remain local to that source. Dedented blocks retain physical line numbers. Escapes and folding can change the number of lines in a quoted value, so diagnostics in decoded text point to the opening quote. Nested fences inherit that location.
+
+Explicit indentation indicators use the enclosing YAML parent's indentation, including when the header starts on a later line. Emission restores YAML indentation around the formatted Markdown.
 
 Ordinary Markdown wrapping plans are created and resolved one node at a time after directive policy settles. Explicit Markdown targets still prepare during parsing to retain diagnostic and skip precedence. Validation keeps the parsed structure without allocating ordinary emission drafts. Scalar spelling alternatives share a temporary decoded value, and wrapped YAML lines borrow slices of that value rather than copying each line.
 
