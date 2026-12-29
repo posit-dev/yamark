@@ -1,0 +1,24 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+options: [abc,
+  "x":1, 'y':false]
+short: ["x":1]
+empty: [ : first,b: ,c:   value ]
+tagged: [k: !custom text,j: 3]
+# fmt: compact
+jobs:
+  - ["os":"linux"]
+-- stdout
+options:
+  - abc
+  - "x": 1
+  - 'y': false
+short: [x: 1]
+empty: [: first, b:, c: value]
+tagged: [k: !custom text, j: 3]
+# fmt: compact
+jobs: [[os: linux]]
+-- stderr
+-- status
+0

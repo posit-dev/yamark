@@ -1,4 +1,9 @@
+//! Public, line-oriented YAML scan and the lexical rules shared with the parser.
+
+pub(super) mod tokens;
+
 use crate::core::source::{LineEnding, SourceBuffer, Span};
+use tokens::{TokenKind, Tokens};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct YamlLineScan {
@@ -38,6 +43,7 @@ pub struct YamlScannedLine {
     pub full: Span,
     pub content: Span,
     pub ending: LineEnding,
+    /// Leading spaces, excluding any UTF-8 byte order mark.
     pub indent: usize,
     pub kind: YamlLineKind,
     pub indicators: Vec<YamlIndicator>,
@@ -101,16 +107,11 @@ pub enum YamlScalarTokenKind {
 }
 
 pub fn scan_yaml_lines(source: &SourceBuffer, range: Span) -> YamlLineScan {
-    let start_line = source
-        .lines
-        .partition_point(|line| line.full.end() <= range.start);
-    let end_line = source
-        .lines
-        .partition_point(|line| line.full.start() < range.end);
-    let mut lines = Vec::with_capacity(end_line.saturating_sub(start_line));
+    let indices = source.line_indices(range);
+    let mut lines = Vec::with_capacity(indices.len());
     let mut tab_indentation = None;
 
-    for index in start_line..end_line {
+    for index in indices.clone() {
         let line = source.lines[index];
         let text = source.line_text(index);
         if tab_indentation.is_none()
@@ -121,35 +122,19 @@ pub fn scan_yaml_lines(source: &SourceBuffer, range: Span) -> YamlLineScan {
                 column,
             });
         }
-        let indent = indentation(text);
-        let kind = classify_line(text);
-        let properties = scan_property_tokens(line.text.into(), text, indent);
-        let indicators = scan_indicators(line.text.into(), text, indent, &properties);
-        let scalar = scan_scalar_token(
-            source,
-            line.text.into(),
-            text,
-            indent,
-            &indicators,
-            &properties,
-        );
-        lines.push(YamlScannedLine {
+        lines.push(YamlScannedLine::scan(
             index,
-            full: line.full.into(),
-            content: line.text.into(),
-            ending: line.ending,
-            indent,
-            kind,
-            indicators,
-            properties,
-            scalar,
-        });
+            line.full.into(),
+            line.text.into(),
+            line.ending,
+            text,
+        ));
     }
 
     YamlLineScan {
         range,
-        start_line,
-        end_line,
+        start_line: indices.start,
+        end_line: indices.end,
         source_scans: 1,
         scanned_lines: lines.len(),
         tab_indentation,
@@ -157,42 +142,11 @@ pub fn scan_yaml_lines(source: &SourceBuffer, range: Span) -> YamlLineScan {
     }
 }
 
-pub(crate) fn scan_yaml_lines_basic(source: &SourceBuffer, range: Span) -> YamlLineScan {
-    let start_line = source
-        .lines
-        .partition_point(|line| line.full.end() <= range.start);
-    let end_line = source
-        .lines
-        .partition_point(|line| line.full.start() < range.end);
-    let mut tab_indentation = None;
-
-    for index in start_line..end_line {
-        let text = source.line_text(index);
-        if let Some(column) = tab_in_indentation(text) {
-            tab_indentation = Some(YamlTabIndentation {
-                line_index: index,
-                column,
-            });
-            break;
-        }
-    }
-
-    YamlLineScan {
-        range,
-        start_line,
-        end_line,
-        source_scans: 1,
-        scanned_lines: end_line.saturating_sub(start_line),
-        tab_indentation,
-        lines: Vec::new(),
-    }
-}
-
-fn classify_line(text: &str) -> YamlLineKind {
-    let trimmed = text.trim_start_matches('\u{feff}').trim();
+fn classify_line(body: &str) -> YamlLineKind {
+    let trimmed = body.trim();
     if trimmed.is_empty() {
         YamlLineKind::Blank
-    } else if document_marker_line(trimmed, "---") || document_marker_line(trimmed, "...") {
+    } else if document_marker_prefix(body).is_some() {
         YamlLineKind::DocumentMarker
     } else if trimmed
         .strip_prefix('#')
@@ -208,432 +162,119 @@ fn classify_line(text: &str) -> YamlLineKind {
     }
 }
 
-fn document_marker_line(text: &str, marker: &str) -> bool {
-    let Some(rest) = text.strip_prefix(marker) else {
-        return false;
-    };
-    rest.is_empty()
-        || rest
-            .chars()
-            .next()
-            .is_some_and(|ch| ch.is_ascii_whitespace())
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DocumentMarkerKind {
+    Start,
+    End,
 }
 
-fn scan_indicators(
-    line_span: Span,
-    text: &str,
-    indent: usize,
-    properties: &[YamlPropertyToken],
-) -> Vec<YamlIndicator> {
-    let bytes = text.as_bytes();
-    let mut indicators = Vec::new();
-    let mut quote = QuoteState::None;
-    let mut escaped = false;
-    let content_start = indent.min(bytes.len());
-    // Only skip recognized names. A '*' inside a plain key such as
-    // "all *: *base" must not swallow the mapping separator.
-    let mut names = properties
-        .iter()
-        .filter(|p| p.kind != YamlPropertyTokenKind::Tag)
-        .peekable();
+// Only column one can start a document marker. With indentation these
+// characters can begin a plain value inside a collection.
+pub(super) fn document_marker_prefix(text: &str) -> Option<(DocumentMarkerKind, usize)> {
+    let (marker, rest) = text.split_at_checked(3)?;
+    let kind = match marker {
+        "---" => DocumentMarkerKind::Start,
+        "..." => DocumentMarkerKind::End,
+        _ => return None,
+    };
+    rest.as_bytes()
+        .first()
+        .is_none_or(u8::is_ascii_whitespace)
+        .then_some((kind, marker.len()))
+}
 
-    let mut i = content_start;
-    while i < bytes.len() {
-        if let Some(name) = names.next_if(|name| name.span.start == line_span.start + i) {
-            i = name.span.end - line_span.start;
-            continue;
-        }
-        let byte = bytes[i];
-        match quote {
-            QuoteState::None => {
-                let kind = match byte {
-                    b'\'' => {
-                        quote = QuoteState::Single;
-                        None
-                    }
-                    b'"' => {
-                        quote = QuoteState::Double;
-                        escaped = false;
-                        None
-                    }
-                    b'#' => break,
-                    b'-' if i == content_start
-                        && bytes
-                            .get(i + 1)
-                            .is_none_or(|next| next.is_ascii_whitespace()) =>
-                    {
-                        Some(YamlIndicatorKind::SequenceEntry)
-                    }
-                    b':' => Some(YamlIndicatorKind::MappingValue),
-                    b'[' => Some(YamlIndicatorKind::FlowSequenceStart),
-                    b']' => Some(YamlIndicatorKind::FlowSequenceEnd),
-                    b'{' => Some(YamlIndicatorKind::FlowMappingStart),
-                    b'}' => Some(YamlIndicatorKind::FlowMappingEnd),
-                    b',' => Some(YamlIndicatorKind::FlowEntrySeparator),
-                    b'?' if i == content_start
-                        && bytes
-                            .get(i + 1)
-                            .is_none_or(|next| next.is_ascii_whitespace()) =>
-                    {
-                        Some(YamlIndicatorKind::ExplicitKey)
-                    }
-                    b'|' | b'>' if scalar_token_start(bytes, content_start, i) => {
-                        Some(YamlIndicatorKind::BlockScalarHeader)
-                    }
-                    _ => None,
-                };
-                if let Some(kind) = kind {
+// Only whole-line consumers skip the prefix. A node inside a line can
+// legitimately start with the same three characters.
+pub(super) fn line_token_start(text: &str) -> usize {
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let bom = text.len() - body.len();
+    bom + document_marker_prefix(body).map_or(0, |(_, end)| end)
+}
+
+impl YamlScannedLine {
+    fn scan(index: usize, full: Span, content: Span, ending: LineEnding, text: &str) -> Self {
+        let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let indent = leading_spaces(body);
+        let kind = classify_line(body);
+        let mut indicators = Vec::new();
+        let mut properties = Vec::new();
+        let mut scalar = None;
+        for token in Tokens::new(text, line_token_start(text)) {
+            let span = Span::new(
+                content.start + token.span.start,
+                content.start + token.span.end,
+            );
+            match token.kind {
+                TokenKind::Indicator(kind) => {
                     indicators.push(YamlIndicator {
                         kind,
-                        span: Span::new(line_span.start + i, line_span.start + i + 1),
+                        span: Span::new(span.start, span.start + 1),
                     });
+                    if token.depth == 0 {
+                        match kind {
+                            YamlIndicatorKind::MappingValue => scalar = None,
+                            YamlIndicatorKind::BlockScalarHeader => {
+                                scalar = Some(YamlScalarToken {
+                                    kind: YamlScalarTokenKind::BlockScalarHeader,
+                                    span,
+                                });
+                            }
+                            YamlIndicatorKind::FlowSequenceStart
+                            | YamlIndicatorKind::FlowMappingStart => {
+                                // The public line scan exposes a collection as one raw value.
+                                scalar = Some(YamlScalarToken {
+                                    kind: YamlScalarTokenKind::Plain,
+                                    span: Span::new(span.start, content.end),
+                                });
+                            }
+                            YamlIndicatorKind::FlowSequenceEnd
+                            | YamlIndicatorKind::FlowMappingEnd => {
+                                if let Some(value) = &mut scalar {
+                                    value.span.end = span.end;
+                                }
+                            }
+                            YamlIndicatorKind::SequenceEntry
+                            | YamlIndicatorKind::ExplicitKey
+                            | YamlIndicatorKind::FlowEntrySeparator => {}
+                        }
+                    }
                 }
-            }
-            QuoteState::Single => {
-                if byte == b'\'' {
-                    quote = QuoteState::None;
+                TokenKind::Property(kind) => properties.push(YamlPropertyToken { kind, span }),
+                TokenKind::Scalar(kind) if token.depth == 0 => {
+                    scalar = Some(YamlScalarToken { kind, span });
                 }
-            }
-            QuoteState::Double => {
-                if escaped {
-                    escaped = false;
-                } else if byte == b'\\' {
-                    escaped = true;
-                } else if byte == b'"' {
-                    quote = QuoteState::None;
-                }
+                TokenKind::Comment => break,
+                TokenKind::Scalar(_) => {}
             }
         }
-        i += 1;
-    }
-
-    indicators
-}
-
-fn scan_property_tokens(line_span: Span, text: &str, indent: usize) -> Vec<YamlPropertyToken> {
-    let bytes = text.as_bytes();
-    let content_start = indent.min(bytes.len());
-    let mut properties = Vec::new();
-    let mut expect_node_start = true;
-    let mut flow_depth = 0usize;
-    let mut i = content_start;
-
-    while i < bytes.len() {
-        match bytes[i] {
-            byte if byte.is_ascii_whitespace() => {
-                i += 1;
-            }
-            b'#' => break,
-            b'\'' => {
-                i = quoted_end(bytes, i, b'\'');
-                expect_node_start = false;
-            }
-            b'"' => {
-                i = double_quoted_end(bytes, i);
-                expect_node_start = false;
-            }
-            b'-' if i == content_start
-                && bytes
-                    .get(i + 1)
-                    .is_none_or(|next| next.is_ascii_whitespace()) =>
-            {
-                i += 1;
-                expect_node_start = true;
-            }
-            b'?' if i == content_start
-                && bytes
-                    .get(i + 1)
-                    .is_none_or(|next| next.is_ascii_whitespace()) =>
-            {
-                i += 1;
-                expect_node_start = true;
-            }
-            b'[' | b'{' => {
-                flow_depth += 1;
-                i += 1;
-                expect_node_start = true;
-            }
-            b',' => {
-                i += 1;
-                expect_node_start = flow_depth > 0;
-            }
-            b':' if colon_starts_mapping_value(bytes, i) => {
-                i += 1;
-                expect_node_start = true;
-            }
-            b':' => {
-                i += 1;
-                expect_node_start = false;
-            }
-            b']' | b'}' => {
-                flow_depth = flow_depth.saturating_sub(1);
-                i += 1;
-                expect_node_start = false;
-            }
-            b'!' if expect_node_start => {
-                let end = tag_token_end(bytes, i);
-                properties.push(YamlPropertyToken {
-                    kind: YamlPropertyTokenKind::Tag,
-                    span: Span::new(line_span.start + i, line_span.start + end),
-                });
-                i = end;
-                expect_node_start = true;
-            }
-            b'&' if expect_node_start => {
-                let end = anchor_or_alias_token_end(bytes, i);
-                properties.push(YamlPropertyToken {
-                    kind: YamlPropertyTokenKind::Anchor,
-                    span: Span::new(line_span.start + i, line_span.start + end),
-                });
-                i = end;
-                expect_node_start = true;
-            }
-            b'*' if expect_node_start => {
-                let end = anchor_or_alias_token_end(bytes, i);
-                properties.push(YamlPropertyToken {
-                    kind: YamlPropertyTokenKind::Alias,
-                    span: Span::new(line_span.start + i, line_span.start + end),
-                });
-                i = end;
-                expect_node_start = false;
-            }
-            _ => {
-                i += 1;
-                expect_node_start = false;
-            }
+        Self {
+            index,
+            full,
+            content,
+            ending,
+            indent,
+            kind,
+            indicators,
+            properties,
+            scalar,
         }
-    }
-
-    properties
-}
-
-fn colon_starts_mapping_value(bytes: &[u8], index: usize) -> bool {
-    bytes
-        .get(index + 1)
-        .is_none_or(|byte| byte.is_ascii_whitespace() || matches!(byte, b',' | b']' | b'}'))
-}
-
-pub(super) fn tag_token_end(bytes: &[u8], start: usize) -> usize {
-    if bytes.get(start + 1) == Some(&b'<') {
-        let mut i = start + 2;
-        while i < bytes.len() {
-            if bytes[i] == b'>' {
-                return i + 1;
-            }
-            i += 1;
-        }
-        return bytes.len();
-    }
-    let mut i = start + 1;
-    while i < bytes.len() && !property_token_delimiter(bytes[i]) {
-        i += 1;
-    }
-    i
-}
-
-// YAML 1.2 §6.9.2 excludes separation and flow delimiters from names.
-// Quotes, hashes and colons inside a name have no special meaning.
-pub(super) fn anchor_or_alias_token_end(bytes: &[u8], start: usize) -> usize {
-    let mut i = start + 1;
-    while i < bytes.len()
-        && !bytes[i].is_ascii_whitespace()
-        && !matches!(bytes[i], b',' | b'[' | b']' | b'{' | b'}')
-    {
-        i += 1;
-    }
-    i
-}
-
-fn property_token_delimiter(byte: u8) -> bool {
-    byte.is_ascii_whitespace() || matches!(byte, b'#' | b',' | b'[' | b']' | b'{' | b'}')
-}
-
-fn scan_scalar_token(
-    source: &SourceBuffer,
-    line_span: Span,
-    text: &str,
-    indent: usize,
-    indicators: &[YamlIndicator],
-    properties: &[YamlPropertyToken],
-) -> Option<YamlScalarToken> {
-    let bytes = text.as_bytes();
-    let mut start = indent.min(bytes.len());
-    if bytes.get(start) == Some(&b'-') {
-        start += 1;
-        while bytes
-            .get(start)
-            .is_some_and(|byte| byte.is_ascii_whitespace())
-        {
-            start += 1;
-        }
-    }
-    if bytes.get(start) == Some(&b'?') {
-        start += 1;
-        while bytes
-            .get(start)
-            .is_some_and(|byte| byte.is_ascii_whitespace())
-        {
-            start += 1;
-        }
-    }
-    if let Some(colon) = indicators
-        .iter()
-        .find(|indicator| indicator.kind == YamlIndicatorKind::MappingValue)
-    {
-        let relative_colon = colon.span.start.saturating_sub(line_span.start);
-        if relative_colon >= start {
-            start = relative_colon + 1;
-            while bytes
-                .get(start)
-                .is_some_and(|byte| byte.is_ascii_whitespace())
-            {
-                start += 1;
-            }
-        }
-    }
-    while bytes
-        .get(start)
-        .is_some_and(|byte| byte.is_ascii_whitespace())
-    {
-        start += 1;
-    }
-    start = skip_property_tokens_at_start(bytes, line_span, start, properties);
-    if start >= bytes.len() || bytes[start] == b'#' {
-        return None;
-    }
-
-    let (kind, end) = match bytes[start] {
-        b'\'' => (
-            YamlScalarTokenKind::SingleQuoted,
-            quoted_end(bytes, start, b'\''),
-        ),
-        b'"' => (
-            YamlScalarTokenKind::DoubleQuoted,
-            double_quoted_end(bytes, start),
-        ),
-        b'|' | b'>' if scalar_token_start(bytes, indent.min(bytes.len()), start) => {
-            let end = bytes[start..]
-                .iter()
-                .position(|byte| byte.is_ascii_whitespace() || *byte == b'#')
-                .map(|offset| start + offset)
-                .unwrap_or(bytes.len());
-            (YamlScalarTokenKind::BlockScalarHeader, end)
-        }
-        _ => {
-            let end = plain_scalar_end(bytes, start);
-            (YamlScalarTokenKind::Plain, end)
-        }
-    };
-    let span = Span::new(line_span.start + start, line_span.start + end);
-    (!source.slice(span).is_empty()).then_some(YamlScalarToken { kind, span })
-}
-
-fn skip_property_tokens_at_start(
-    bytes: &[u8],
-    line_span: Span,
-    mut start: usize,
-    properties: &[YamlPropertyToken],
-) -> usize {
-    loop {
-        while bytes
-            .get(start)
-            .is_some_and(|byte| byte.is_ascii_whitespace())
-        {
-            start += 1;
-        }
-        let absolute = line_span.start + start;
-        let Some(property) = properties
-            .iter()
-            .find(|property| property.span.start == absolute)
-        else {
-            return start;
-        };
-        start = property.span.end.saturating_sub(line_span.start);
     }
 }
 
-fn scalar_token_start(bytes: &[u8], content_start: usize, index: usize) -> bool {
-    if index == content_start {
-        return true;
-    }
-    let mut i = content_start;
-    if bytes.get(i) == Some(&b'-') || bytes.get(i) == Some(&b'?') {
-        i += 1;
-        while bytes.get(i).is_some_and(|byte| byte.is_ascii_whitespace()) {
-            i += 1;
-        }
-    }
-    if i == index {
-        return true;
-    }
-    bytes[..index]
-        .iter()
-        .rposition(|byte| *byte == b':')
-        .is_some_and(|colon| bytes[colon + 1..index].iter().all(u8::is_ascii_whitespace))
-}
-
-fn quoted_end(bytes: &[u8], start: usize, quote: u8) -> usize {
-    let mut i = start + 1;
-    while i < bytes.len() {
-        if bytes[i] == quote {
-            return i + 1;
-        }
-        i += 1;
-    }
-    bytes.len()
-}
-
-fn double_quoted_end(bytes: &[u8], start: usize) -> usize {
-    let mut i = start + 1;
-    let mut escaped = false;
-    while i < bytes.len() {
-        if escaped {
-            escaped = false;
-        } else if bytes[i] == b'\\' {
-            escaped = true;
-        } else if bytes[i] == b'"' {
-            return i + 1;
-        }
-        i += 1;
-    }
-    bytes.len()
-}
-
-fn plain_scalar_end(bytes: &[u8], start: usize) -> usize {
-    let mut i = start;
-    let mut end = bytes.len();
-    while i < bytes.len() {
-        if bytes[i] == b'#' && (i == start || bytes[i - 1].is_ascii_whitespace()) {
-            end = i;
-            break;
-        }
-        i += 1;
-    }
-    while end > start && bytes[end - 1].is_ascii_whitespace() {
-        end -= 1;
-    }
-    end
-}
-
-fn indentation(text: &str) -> usize {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+pub(super) fn leading_spaces(text: &str) -> usize {
     text.bytes().take_while(|byte| *byte == b' ').count()
 }
 
-fn tab_in_indentation(text: &str) -> Option<usize> {
-    for (column, byte) in text.bytes().enumerate() {
-        match byte {
-            b' ' => {}
-            b'\t' => return Some(column),
-            _ => return None,
-        }
-    }
-    None
+pub(super) fn indentation(text: &str) -> usize {
+    let bom = if text.starts_with('\u{feff}') {
+        '\u{feff}'.len_utf8()
+    } else {
+        0
+    };
+    bom + leading_spaces(&text[bom..])
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum QuoteState {
-    None,
-    Single,
-    Double,
+pub(super) fn tab_in_indentation(text: &str) -> Option<usize> {
+    let column = indentation(text);
+    (text.as_bytes().get(column) == Some(&b'\t')).then_some(column)
 }

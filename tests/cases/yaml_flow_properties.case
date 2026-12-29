@@ -1,0 +1,13 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+tags: [!org#team Sam,Kim] # members
+ports: &ports[80,443]
+copy: *ports
+-- stdout
+tags: [!org#team Sam,Kim] # members
+ports: &ports [80, 443]
+copy: *ports
+-- stderr
+-- status
+0

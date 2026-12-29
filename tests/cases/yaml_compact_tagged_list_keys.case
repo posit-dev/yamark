@@ -1,0 +1,14 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+- !!str id: linux
+  version: 4
+- !!str build: [a,b]
+- !!str : [a,b]
+-- stdout
+- {!!str id: linux, version: 4}
+- !!str build: [a, b]
+- !!str : [a,b]
+-- stderr
+-- status
+0

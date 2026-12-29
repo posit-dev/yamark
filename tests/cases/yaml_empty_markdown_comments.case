@@ -1,0 +1,28 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+# fmt: markdown
+O'Brien: # important
+tagged: !md # once
+plain: # still null
+body: # fmt: markdown
+next: [a,b]
+---
+# fmt: markdown
+- # note
+- [a,b]
+-- stdout
+# fmt: markdown
+O'Brien: "" # important
+tagged: !md "" # once
+plain: # still null
+body: # fmt: markdown
+  ""
+next: [a, b]
+---
+# fmt: markdown
+- "" # note
+- [a, b]
+-- stderr
+-- status
+0

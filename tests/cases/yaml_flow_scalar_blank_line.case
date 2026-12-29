@@ -1,0 +1,31 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+- {id: 1,
+   text: "x\n\n"}
+
+  # note
+- id: 2
+  text: "y\n\n"
+
+- next
+- {id: 3,
+   text: "z\n\n"}
+- last
+-- stdout
+- id: 1
+  text: "x\n\n"
+
+  # note
+- id: 2
+  text: "y\n\n"
+
+- next
+- id: 3
+  text: |+
+    z
+
+- last
+-- stderr
+-- status
+0

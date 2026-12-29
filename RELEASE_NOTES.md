@@ -2,16 +2,26 @@
 
 With `--wrap sentence` or `--wrap sentence:<n>`, Yamark now keeps the column proportions in a pipe table's separator row while removing extra padding from header and body cells.
 
-With `--compact`, Yamark now uses the final indentation of a YAML list to decide whether a flat mapping fits on one line. Reindenting a build matrix can now compact a row on the first pass or leave it in block style when it no longer fits.
+Yamark now uses the final indentation to decide whether a YAML collection fits on one line, including with `--compact`. When a build matrix row expands, its keys line up with the first key after the dash at any indent width. Empty lists and mappings stay `[]` and `{}`.
 
 Set `skip_embedded_formatters = true` under `[format]` in `yamark.toml` to skip external formatters for the project. Yamark still formats Markdown and YAML, including front matter and Quarto chunk options.
 
 Yamark now keeps line breaks and relative indentation in plain YAML scalars that start below their key or have a hanging indent. Even a short command stays below its key. Use `>-` with evenly indented lines for prose you want Yamark to rewrap.
 
-When a YAML list expands to block style, Yamark now removes unnecessary quotes around simple commands such as `echo ${PORT:-123}` on the first pass. Lists that stay in brackets keep their existing quoting rules.
+When a YAML list or mapping expands to block style, Yamark now applies block quoting rules on the first pass. Simple commands such as `echo ${PORT:-123}` can lose their quotes as soon as they leave the brackets. It also keeps following blank lines and comments outside multiline strings.
 
 Yamark no longer mistakes a colon in a YAML list item's trailing comment for a mapping separator. With `--compact`, `- example.com # TODO: edit` stays a string with a comment.
 
-Yamark now keeps the original YAML document when a list item starts with a mapping used as a key, as in `- {a: b}: c`. Previously, formatting could turn `b}: c` into a string and lose the key.
+Yamark now keeps the original YAML document when a list item starts with a mapping used as a key, as in `- {a: b}: c`. Previously, formatting could turn `b}: c` into a string and lose the key. After an explicit value indicator, as in `: {a: b}: c`, Yamark can move the mapping to the next line and keep `{a: b}` as the key.
 
 Yamark now keeps YAML aliases such as `*O'Brien` and `*db#1` as references when formatting block values or compacting a list. Existing flow collections with punctuation in an anchor or alias name keep their original layout.
+
+Apostrophes in plain YAML text no longer hide the next field. For example, `{a: Sam's hat, b: Kim's hat}` keeps both fields. Names such as `"Sam's"` can lose their quotes inside brackets on the first pass. Keys such as `D'Angelo` and `api:v1` stay keys after a list dash.
+
+Yamark can expand a YAML list below a tagged key such as `!!str build` and compact mappings with explicit tagged keys. It can format neighboring fields even when a collection has an anchor such as `&db:1`.
+
+Yamark keeps a YAML list together across formatting directives and moves explicit keys with the other fields in a list item. With `--compact`, a nested key such as `? ? token` stays a mapping. Tabs between list entries no longer delay expansion until a second pass.
+
+Yamark formats shorthand pairs inside brackets with the same spacing and quoting as pairs inside braces. For example, `["os":"linux"]` becomes `[os: linux]`. Extra spaces inside a pair no longer cause a list to expand on one pass and compact on the next.
+
+Empty YAML values marked as Markdown keep their comments when rendered as `""`. A directive after an empty entry applies to the following target. Embedded code keeps the indentation returned by its formatter.

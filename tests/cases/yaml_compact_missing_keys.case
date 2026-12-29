@@ -1,0 +1,29 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+absent:
+  : a
+  : b
+explicit:
+  "": c
+  other: d
+---
+# fmt: compact table
+- : a
+  other: b
+- "": c
+  other: d
+-- stdout
+absent:
+  : a
+  : b
+explicit: {"": c, other: d}
+---
+# fmt: compact table
+- : a
+  other: b
+- "": c
+  other: d
+-- stderr
+-- status
+0

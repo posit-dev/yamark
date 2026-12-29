@@ -3,12 +3,14 @@ use std::fs;
 use tempfile::tempdir;
 
 #[test]
-fn unsupported_flow_values_preserve_container_prefixes() {
+fn preserved_flow_values_keep_container_prefixes() {
+    // Punctuation in an anchor name retains the collection. An apostrophe
+    // in plain text alone is supported and no longer forces preservation.
     for suffix in [
-        "sequence:\n  - [it's quoted]\n",
-        "sequence:\n  -\n    [it's quoted]\n",
-        "nested:\n  [it's quoted]\n",
-        "? explicit\n: [it's quoted]\n",
+        "sequence:\n  - [it's quoted,  &team-lead Kim]\n",
+        "sequence:\n  -\n    [it's quoted,  &team-lead Kim]\n",
+        "nested:\n  [it's quoted,  &team-lead Kim]\n",
+        "? explicit\n: [it's quoted,  &team-lead Kim]\n",
     ] {
         let input = format!("top: [a,b]\n{suffix}");
         let expected = format!("top: [a, b]\n{suffix}");

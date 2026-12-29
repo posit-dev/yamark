@@ -1,0 +1,13 @@
+-- args
+format --stdin-file-path input.yaml --indent-width 4 --line-width 20 --verify
+-- stdin
+- {os: linux, r: devel}
+- {name: api, allowed-methods: []}
+-- stdout
+- os: linux
+  r: devel
+- name: api
+  allowed-methods: []
+-- stderr
+-- status
+0

@@ -1,0 +1,13 @@
+-- args
+format --stdin-file-path input.yaml --indent-width 4 --verify
+-- stdin
+text: "\n\n"
+  # note
+other: [a,b]
+-- stdout
+text: "\n\n"
+  # note
+other: [a, b]
+-- stderr
+-- status
+0

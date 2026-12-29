@@ -1,0 +1,41 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+items:
+    - first
+    # fmt: compact
+    - second
+protected:
+    - first
+    # fmt: off
+    -   second
+    # fmt: on
+    - [a,b]
+rows:
+  - first
+  # fmt: table
+  - {k: x, v: 3}
+  - {k: yy, v: 4}
+  # fmt: skip
+  -    [y,z]
+-- stdout
+items:
+  - first
+    # fmt: compact
+  - second
+protected:
+    - first
+    # fmt: off
+    -   second
+    # fmt: on
+    - [a, b]
+rows:
+  - first
+  # fmt: table
+  - {k: x,  v: 3}
+  - {k: yy, v: 4}
+  # fmt: skip
+  -    [y,z]
+-- stderr
+-- status
+0

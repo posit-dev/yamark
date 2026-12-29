@@ -1,0 +1,21 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+# fmt: compact table
+- name: test
+  platforms:
+    - mac
+    - linux
+- name: other
+  platforms: [bsd,linux]
+-- stdout
+# fmt: compact table
+- name: test
+  platforms:
+    - mac
+    - linux
+- name: other
+  platforms: [bsd,linux]
+-- stderr
+-- status
+0

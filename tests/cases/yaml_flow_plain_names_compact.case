@@ -1,0 +1,16 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+labels:
+  a: Sam's hat
+  b: Kim's hat
+people:
+  - D'Angelo
+  - "'tis"
+  - Sam's hat, XL
+-- stdout
+labels: {a: Sam's hat, b: Kim's hat}
+people: [D'Angelo, "'tis", "Sam's hat, XL"]
+-- stderr
+-- status
+0

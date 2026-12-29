@@ -46,7 +46,7 @@ Ordinary Markdown wrapping plans are created and resolved one node at a time aft
 
 Block scalar comments are content only at or beyond the explicit or inferred content indentation. A dedented comment ends the body and remains available to YAML directive processing. When a YAML comment follows a scalar, its content and containing collections retain their source indentation so formatting cannot absorb that comment into the value. Blank embedded output followed by a comment indented beyond the YAML parent is rejected: there is no content left to establish that boundary, and changing the comment's indentation or the embedded target's scalar style is unsupported.
 
-Ordinary conversion from plain or quoted scalars to block style checks the first following nonblank line against the emitted body indentation. If that line is a comment at or beyond the body indentation, the scalar remains plain or quoted. This check runs only for eligible block layouts and uses the source line index without allocating another buffer. Flow expansion carries the enclosing collection's following comment boundary through its final descendants, since emission removes the closing delimiters.
+When converting plain or quoted scalars to block style, `ScalarBlockLayout` checks the following blank lines and the first nonblank line. Keep the original style if the new body would absorb whitespace, a newline or an indented comment. Expansion removes the closing delimiters of a flow collection, so only its last child inherits this boundary. Each earlier child ends at the next entry.
 
 Explicit inline Markdown targets still format when followed by an indented comment. Their new block content uses indentation beyond the comment, keeping the comment outside the value. Empty targets remain quoted empty strings.
 
@@ -74,25 +74,60 @@ With `format-trace` enabled, diagnostics inspect finalized retained preservation
 
 ## YAML parsing and planning
 
-`YamlParser` owns the input cursor, trivia, directive engine, and construction of semantic nodes. `YamlPlanner` in `yaml/plan.rs` borrows the source, effective options, document, and YAML arena to select emission plans. It has no input cursor or directive engine. Replanning an existing document uses this borrowed view directly; it does not construct a parser or ingest the YAML again.
+`O'Brien`, `*O'Brien`, and `'O''Brien'` begin with different tokens. The first is plain text, the second an alias, and the third a quoted scalar. The writer receives that distinction from the parser.
 
-These are ownership boundaries, not additional physical passes. Parsing still invokes planning at the existing node-completion points. Constructing a planner only borrows existing storage; it does not allocate a second representation or scan the source. `YamlTemplatePresence` retains conservative source/configuration facts and per-state memoization across these short-lived planner calls.
+| Decision                                    | Owner under `src/core/`                                                      | Example                                                                        |
+| ------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Where does a token end?                     | `yaml_scan/tokens.rs`                                                        | The apostrophe in `Sam's hat` is part of a plain scalar.                       |
+| Which node owns the value and its comments? | `yaml/parse.rs`, `yaml/flow_parse.rs`                                        | In `- api:v1: [a,b]`, the second colon separates the key and value.            |
+| Which source must stay intact?              | `yaml/policy.rs`                                                             | An existing collection containing `*O'Brien` keeps its spelling.               |
+| How is a value spelled and measured?        | `yaml/scalar.rs`, `yaml/inline.rs`                                           | A comma can be plain text in a block and require quoting in brackets.          |
+| Where does a child fit?                     | `yaml/plan.rs`                                                               | A mapping after a dash starts two columns past the dash at every indent width. |
+| Which bytes should be written?              | `yaml/emit.rs`, `yaml/flow_emit.rs`, `yaml/block_scalar.rs`, `yaml/table.rs` | A retained value may include a parent header already started on the same line. |
 
-Planning is not a single irreversible decision at node creation:
+### Recognize the source
 
-1. A completed node can receive a provisional plan before its parent's context is known.
-2. File-scoped directives patch existing states and nested Markdown documents. A layout-only refresh retains preservation decisions but clears width measurements and recomputes all emission plans. Changes to preservation, target eligibility, or template delimiters also invalidate preservation decisions. Both refreshes retain parser-required parent-entry boundaries and source indentation.
-3. Final document planning uses child-before-parent arena order to propagate source-indentation constraints, then applies parent indentation and available width to descendants. Root document markers are parser-owned source structure, not layout decisions.
+`SourceBuffer::line_indices` gives every parser the physical lines covered by a byte span. The YAML parser usually needs just those indices. A full `YamlLineScan` supplies per-line tokens when checking for active directives around unsupported indentation or a BOM-prefixed root.
 
-Do not move work across these boundaries without checking directive error precedence, owned-source diagnostic coordinates, and parent-header preservation. A validation parse still builds semantic structure without ordinary emission planning. This separation preserves the current schedule; it is not a claim that every source byte or AST node is visited only once.
+The line scanner, block separator queries, flow parser and standalone formatters read the same borrowed tokens. A quote opens quoted text only at a node boundary. Whole-line scans use `line_token_start` to skip a byte order mark and a document marker in column one. A colon inside an anchor or alias belongs to its name. Use token spans for these decisions. Searching the enclosing line for punctuation can mistake a literal, comment or property for structure.
 
-`YamlAstNode::must_preserve_source` is a memo for the current policy, not a durable source fact. The parser records a required parent-entry boundary separately, so a later template directive can invalidate the memo without dropping a tag, anchor, comment, or intervening trivia. Attaching scalar properties resets that structural requirement before the enclosing parser reestablishes it: the new tag can make the scalar an explicit Markdown target. The early/late policy tests in `tests/yaml_policy_invalidation.rs` protect this distinction. Template recognition still follows the existing YAML preservation policy, including whole-scalar preservation for templated Markdown targets.
+In `!!str build: [a,b]`, the tag belongs to the key. The collection can expand below it. In `!!str : [a,b]`, the tag occupies the entire key span. Keep the separator gap or the colon would extend the tag. In `build*: &db:1 [a,b]`, the anchor belongs to the list and the asterisk is plain text. The parsed collection can retain this entry while its siblings still format.
 
-`YamlPlanRefresh` classifies every `DirectiveDelta` field explicitly, so adding a field requires revisiting cache dependencies. A layout-only delta must not skip emission planning: compactness or Markdown options can change an emission plan while its preservation answer remains valid. Nested-document replanning uses the same classification and refreshes layout even for an empty delta, since its base options may have changed. Property attachment still performs full invalidation because the node's source properties, not just its directive state, changed.
+`YamlParser` owns the input cursor, trivia, directives, semantic nodes and source spans. `parse_entry_value` handles implicit mapping values, explicit mapping values and sequence items. `EntryKind` identifies where compact collections or indentless lists are legal. A directive between two dashes can affect the following rows. Both dashes still belong to one sequence and share its indentation constraint. `Document::yaml_sequence_sections` stores only the ranges that need table alignment or verbatim output.
 
-Ordinary and compact block sequences share `parse_sequence_item_at` in `yaml/parse.rs`. That method owns value-recognition precedence, same-line directive handling, node properties, and parent-header preservation. The two sequence loops retain their distinct marker and termination rules, including compact entries that begin after another marker on the same physical line. New sequence value syntax belongs in the shared method, not in two parallel branches.
+After a dash or an explicit `?` or `:`, `parse_compact_collection` recognizes nested block collections. In `? ? token`, the inner pair has an omitted value. Its key belongs to a mapping even though the line has no colon.
 
-`tests/yaml_planning_contracts.rs` exercises these boundaries through public parsing, preparation, and formatting APIs. Start with that suite and a focused [CLI transcript](../tests/cases/README.md), then run the full public and allocation suites. The trace assertions cover input ingestion counts; they do not count every planning visit.
+Check for a child before consuming the following comments. Reading them applies directives, which may belong to a sibling or the next document. When an entry has a child below the marker, the entry owns the marker's comment. Otherwise the scalar owns an ordinary trailing comment, even when the value is empty. A same-line directive stays on the marker. If it requests Markdown for an empty value, write `""` below the directive so that it still applies on the next pass.
+
+`flow_entry_at` recognizes layout cues on the value line and on the next line. In `: {a: b}: c`, the colon after the closing brace makes `{a: b}` a key. A lone `[` followed by a block dash asks to collapse the list. Read the items as block nodes so a literal `]` in an item cannot close the list.
+
+`YamlTemplatePresence` shares facts about possible template openers between parsing and planning. The parser attaches properties from parent lines, parses explicit Markdown targets as soon as they become known, applies late file directives and records document markers. Validation stops here. Keep target diagnostics and original source coordinates in this phase.
+
+### Plan the complete tree
+
+`YamlPlanner` visits children before their parents in arena order. It resolves preservation, measures candidate layouts and propagates source indentation constraints. A retained child pins the margin of its block collection. A formatter that can decline an embedded target at write time needs the same constraint.
+
+The second traversal starts at each root. For each value it places, the planner computes a block position and an optional inline column. A parent comment can close the inline position while the block below it still moves. `BlockPosition` applies the same rules to authored and expanded collections. Sibling keys and indentless lists align with the first key after a dash. Nested mappings and scalar bodies use the configured indentation.
+
+Placement can discover that an entry must keep its source. For example, an unmatched `[` asks for a one-line list that may only fit at some columns. If it cannot fit, its original header fixes the margin of its siblings too. Propagate each new constraint through the parents and place the affected layout again. Each repeat retains at least one additional entry. A fresh layout starts without these width-dependent decisions.
+
+`block_mapping_entry` and `sequence_parts` identify the values that need individual placement and emission. Table sections, skipped rows and explicit pairs with intervening comments own their entire spans. Testing an unused layout inside one of those spans could cancel a sibling's rewrite.
+
+A required parent-entry boundary is a source fact. A cached preservation decision (`YamlAstNode::must_preserve_source`) depends on current policy. When an outer document replans nested YAML, `YamlPlanRefresh::for_delta` classifies each directive field. Layout changes clear widths and recompute plans. Changes to preservation, target eligibility or template delimiters also clear cached preservation decisions. Both paths reuse the source boundaries and parsed tree. Even an empty delta can carry different base options. See `tests/yaml_policy_invalidation.rs`.
+
+### Write the chosen layout
+
+`Inline` measures and writes through the same traversal. Choose `Block` for a value exposed by expansion, `Flow` for a child still inside brackets or braces, and `Compact` to collapse a block collection. Keep separators, quoting and eligibility together so the measured width describes the emitted text. For example, a tab after a comma disappears when the writer adds a space. A tab inside a scalar needs quoting in both block and flow style. Tables use the same field visitor for eligibility and alignment.
+
+Measure and write a shorthand pair such as `[os:     linux]` as `[os: linux]`. Counting the original padding can cause expansion on one pass and compaction on the next. The spelling stays the same when a directive compacts the parent list. Keep an explicit pair such as `[? os: linux]` or a pair with an omitted key or value intact so neighboring pairs can still format.
+
+`InlineOutput::expanded_key` accounts for the position of a key when braces disappear. At column zero, a key such as `"--- foo"` needs its quotes. A shorthand pair such as `[x: "a\nb"]` needs a block mapping when the brackets disappear. Check that the pair fits after the dash, then lay out its value like any other mapping value, including the new body indentation and following blank lines.
+
+`BlockEntry` writes keys and dashes. It checks whether to copy the complete source entry before writing the marker. External formatters receive dedented code. Restoring the YAML margin must preserve all indentation returned by the formatter.
+
+If expansion needs a nested block spelling that Yamark cannot produce, the planner marks the containing document for retention. A layout refresh replaces that decision. Retention required by the input syntax survives a refresh. The writer visits siblings before restoring the document so errors in embedded formatters remain visible.
+
+Start with a failing [CLI transcript](../tests/cases/README.md) and run [the YAML development checks](DEVELOPMENT.md#validation). Use an editable sibling to prove that preservation stays local. A shared parser can make the same mistake on both sides of `--verify`, so also check decoded values with an independent reader. `tests/yaml_planning_contracts.rs` covers the public parsing and preparation boundaries. Trace counters measure ingestion passes.
 
 ## Process and file boundaries
 

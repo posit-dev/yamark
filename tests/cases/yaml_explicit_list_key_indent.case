@@ -1,0 +1,29 @@
+-- args
+format --stdin-file-path input.yaml --indent-width 4 --verify
+-- stdin
+jobs:
+  - name: test
+    ? other
+    : 0
+---
+jobs:
+  - name: test
+    ? other
+    # keep
+    : 0
+  - ports: [80,443]
+-- stdout
+jobs:
+    - name: test
+      ? other
+      : 0
+---
+jobs:
+  - name: test
+    ? other
+    # keep
+    : 0
+  - ports: [80, 443]
+-- stderr
+-- status
+0

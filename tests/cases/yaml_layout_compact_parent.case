@@ -1,0 +1,12 @@
+-- args
+format --stdin-file-path input.yaml --compact --indent-width 4 --line-width 29 --verify
+-- stdin
+- jobs: # keep
+    - os:
+        - {id: 1, r: [dev]}
+-- stdout
+- jobs: # keep
+  - {os: [{id: 1, r: [dev]}]}
+-- stderr
+-- status
+0

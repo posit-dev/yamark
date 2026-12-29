@@ -1,0 +1,22 @@
+-- args
+format --stdin-file-path input.yaml --line-width 20 --prose-width 20 --verify
+-- stdin
+job: {id: 1, text: "apples, oranges and pears"}
+    # keep
+short: {text: "a,b"}
+steps: ["start",
+  "O'Brien", "1,000", "x: y"]
+-- stdout
+job:
+  id: 1
+  text: apples, oranges and pears
+    # keep
+short: {text: "a,b"}
+steps:
+  - start
+  - O'Brien
+  - 1,000
+  - "x: y"
+-- stderr
+-- status
+0

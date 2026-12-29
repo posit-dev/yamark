@@ -1,0 +1,32 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+patterns: [
+  - "foo]bar"
+  - baz
+other:
+[
+  - red
+  - blue
+note: Press ] to continue
+literal: [
+  - end]
+  - ok
+mapping: {label: foo}bar
+  ok: true
+closed: [
+  "foo]bar",
+  baz
+]
+-- stdout
+patterns: ["foo]bar", baz]
+other: [red, blue]
+note: Press ] to continue
+literal: ['end]', ok]
+mapping: {label: 'foo}bar', ok: true}
+closed:
+  - foo]bar
+  - baz
+-- stderr
+-- status
+0

@@ -562,12 +562,23 @@ body: |
 
 #[test]
 fn yaml_inline_markdown_scalar_uses_dominant_line_ending_without_final_newline() {
-    let input = "# fmt: markdown wrap=none\r\nbody: This is __strong__ text.";
-    let expected = "# fmt: markdown wrap=none\r\nbody: |\r\n  This is __strong__ text.\r\n";
-    let (status, stdout, stderr) = run_stdin(&["format", "--stdin-file-path", "input.yaml"], input);
-    assert_eq!(status, 0, "{stderr}");
-    assert_eq!(stdout, expected);
-    assert_eq!(stderr, "");
+    for (value, output) in [
+        (
+            "This is __strong__ text.",
+            "|\r\n  This is __strong__ text.",
+        ),
+        ("# note", "\"\" # note"),
+    ] {
+        let prefix = "# fmt: markdown wrap=none\r\nbody: ";
+        let input = format!("{prefix}{value}");
+        let (status, stdout, stderr) = run_stdin(
+            &["format", "--stdin-file-path", "input.yaml", "--verify"],
+            &input,
+        );
+        assert_eq!(status, 0, "{stderr}");
+        assert_eq!(stdout, format!("{prefix}{output}\r\n"));
+        assert_eq!(stderr, "");
+    }
 }
 
 #[test]

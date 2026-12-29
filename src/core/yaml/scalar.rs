@@ -1,30 +1,29 @@
 //! YAML scalar normalization, quoting, widths, and prose layout.
 
 use super::block_scalar::{
-    ExternalBlockScalarAction, block_scalar_body_indent, block_scalar_output_body_indent,
-    emit_yaml_formatted_external_block_scalar, emit_yaml_nested_markdown_block_scalar,
-    explicit_block_scalar_body_indent, external_block_scalar_action, line_ending_or_default,
+    block_scalar_body_indent, block_scalar_output_body_indent,
+    emit_yaml_nested_markdown_block_scalar, explicit_block_scalar_body_indent,
+    format_external_block_scalar, line_ending_or_default,
     normalize_nontrailing_block_scalar_blank_lines, reindent_block_lines,
     render_empty_markdown_scalar, render_inline_markdown_scalar,
     render_yaml_block_scalar_value_header,
 };
-use super::flow_emit::{emit_inline_comment, emit_spaces, scalar_has_properties};
+use super::emit::{YamlEmitContext, emit_inline_comment, emit_spaces};
 use super::simple::strip_newline;
 use super::syntax::{
-    ScalarMetadata, document_marker, find_trailing_comment, indentation, leading_spaces,
-    line_ending_for_span, scalar_metadata, scalar_style,
+    ScalarMetadata, comment_indent, document_marker, find_trailing_comment, indentation,
+    leading_spaces, line_ending_for_span, scalar_metadata, scalar_style,
 };
-use crate::core::document::{Document, FormatOptions};
+use crate::core::document::FormatOptions;
 use crate::core::lines::text_lines;
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
 use crate::core::yaml_model::{
-    YamlAstKind, YamlAstNode, YamlEmitPlan, YamlRenderedKind, YamlScalar, YamlScalarSemantic,
-    YamlScalarStyle, YamlTriviaKind,
+    YamlAstKind, YamlAstNode, YamlBlockChomp, YamlEmitPlan, YamlRenderedKind, YamlScalar,
+    YamlScalarSemantic, YamlScalarStyle,
 };
 use crate::core::yaml_scalar;
 use crate::core::yaml_scalar::{DecodePolicy, decode_quoted_chars};
 use crate::diagnostic::Result;
-use crate::plugins::PluginRegistry;
 use std::borrow::Cow;
 use unicode_width::UnicodeWidthStr;
 
@@ -91,97 +90,41 @@ pub(super) fn emit_plain_scalar_below_parent(
     emit_scalar_source(output, source, scalar, node, Some(indent));
 }
 
-pub(super) fn emit_yaml_scalar(
-    out: &mut String,
-    source: &SourceBuffer,
-    document: &Document,
-    scalar: &YamlScalar,
-    node: &YamlAstNode,
-    options: FormatOptions,
-    plugins: &PluginRegistry,
-) -> Result<()> {
-    let _ = (scalar.style, scalar.semantic, scalar.tag, scalar.anchor);
-    match &node.emit {
-        YamlEmitPlan::None => {
-            out.push_str(source.slice(node.span));
-            Ok(())
-        }
-        YamlEmitPlan::PreserveSource => {
-            out.push_str(source.slice(node.span));
-            Ok(())
-        }
-        YamlEmitPlan::Rendered(_) => {
-            let state = document.state(node.state);
-            emit_yaml_rendered_scalar_plan(
-                out,
-                source,
-                scalar,
-                node,
-                state,
-                options,
-                YamlScalarEmitPosition {
-                    body_indent: None,
-                    root_line_start: false,
-                },
-            );
-            Ok(())
-        }
-        YamlEmitPlan::NestedMarkdownBlockScalar { nested } => {
-            emit_yaml_nested_markdown_block_scalar(
-                out,
-                source,
-                document,
-                scalar,
-                node,
-                options,
-                plugins,
-                *nested as usize,
-                None,
-            )
-        }
-        YamlEmitPlan::ExternalBlockScalar => {
-            if let Some(name) = document.state(node.state).embedded_formatter.as_deref()
-                && let Some(action) =
-                    external_block_scalar_action(source, scalar, node, options, plugins, name)?
-            {
-                match action {
-                    ExternalBlockScalarAction::Preserve => {
-                        out.push_str(source.slice(node.span));
-                    }
-                    ExternalBlockScalarAction::Formatted(formatted) => {
-                        emit_yaml_formatted_external_block_scalar(
-                            out, source, scalar, node, &formatted, options,
-                        );
-                    }
-                }
-            }
-            Ok(())
+#[derive(Clone, Copy)]
+pub(super) enum ScalarPosition {
+    Root,
+    AfterMarker(usize),
+}
+
+impl ScalarPosition {
+    fn body_indent(self) -> Option<usize> {
+        match self {
+            Self::Root => None,
+            Self::AfterMarker(indent) => Some(indent),
         }
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct YamlScalarEmitPosition {
-    pub(super) body_indent: Option<usize>,
-    pub(super) root_line_start: bool,
-}
-
-pub(super) fn emit_yaml_rendered_scalar_plan(
+pub(super) fn emit_yaml_scalar(
     out: &mut String,
-    source: &SourceBuffer,
+    context: YamlEmitContext<'_>,
     scalar: &YamlScalar,
     node: &YamlAstNode,
-    state: &crate::core::directives::DirectiveState,
-    options: FormatOptions,
-    position: YamlScalarEmitPosition,
-) {
+    position: ScalarPosition,
+) -> Result<()> {
+    let YamlEmitContext {
+        source,
+        document,
+        options,
+        ..
+    } = context;
     match &node.emit {
+        YamlEmitPlan::None | YamlEmitPlan::PreserveSource => out.push_str(source.slice(node.span)),
         YamlEmitPlan::Rendered(YamlRenderedKind::EmptyMarkdownScalar) => {
             out.push_str(&render_empty_markdown_scalar(
                 source,
                 scalar,
-                scalar.trailing_comment,
-                line_ending_for_span(source, node.span),
+                line_ending_or_default(source, node.span, options),
             ));
         }
         YamlEmitPlan::Rendered(YamlRenderedKind::InlineMarkdownScalar) => {
@@ -189,9 +132,9 @@ pub(super) fn emit_yaml_rendered_scalar_plan(
                 source,
                 scalar,
                 node,
-                state,
+                document.state(node.state),
                 options,
-                position.body_indent,
+                position.body_indent(),
             ) {
                 out.push_str(&output);
             }
@@ -199,8 +142,29 @@ pub(super) fn emit_yaml_rendered_scalar_plan(
         YamlEmitPlan::Rendered(YamlRenderedKind::Scalar) => {
             emit_yaml_scalar_plan_output_into(out, source, scalar, node, options, position);
         }
-        _ => unreachable!("non-scalar YAML render plan used for scalar output"),
+        YamlEmitPlan::Rendered(_) => unreachable!("collection plan used for a YAML scalar"),
+        YamlEmitPlan::NestedMarkdownBlockScalar { nested } => {
+            emit_yaml_nested_markdown_block_scalar(
+                out,
+                context,
+                scalar,
+                node,
+                *nested as usize,
+                position.body_indent().unwrap_or(options.indent_width),
+            )?;
+        }
+        YamlEmitPlan::ExternalBlockScalar => {
+            // Block entries run this action before writing the key or dash,
+            // since a skipped formatter retains the complete parent entry.
+            if let Some(block) = format_external_block_scalar(context, scalar, node)? {
+                let header = scalar.header.expect("external block scalar header");
+                block.emit(out, source.slice(header));
+            } else {
+                out.push_str(source.slice(node.span));
+            }
+        }
     }
+    Ok(())
 }
 
 fn emit_yaml_scalar_plan_output_into(
@@ -209,9 +173,11 @@ fn emit_yaml_scalar_plan_output_into(
     scalar: &YamlScalar,
     node: &YamlAstNode,
     options: FormatOptions,
-    position: YamlScalarEmitPosition,
+    position: ScalarPosition,
 ) {
-    let body_indent = position.body_indent;
+    let body_indent = position.body_indent();
+    let root_line_start = matches!(position, ScalarPosition::Root)
+        && (output.is_empty() || output.ends_with(['\n', '\r']));
     if let Some(body) = scalar.body {
         output.push_str(&render_yaml_block_scalar_value_header(source, scalar));
         let body_indent = body_indent.map(|body_indent| {
@@ -242,13 +208,13 @@ fn emit_yaml_scalar_plan_output_into(
         }
         return;
     }
-    if scalar.value.is_empty() && scalar_has_properties(scalar) {
+    if scalar.value.is_empty() && scalar.has_properties() {
         let (body, newline) = strip_newline(source.slice(node.span));
         output.push_str(body.trim_ascii_end());
         output.push_str(newline);
         return;
     }
-    if position.root_line_start
+    if root_line_start
         && scalar.style == YamlScalarStyle::Plain
         && document_marker(source.slice(scalar.value))
     {
@@ -271,16 +237,17 @@ fn emit_yaml_scalar_plan_output_into(
         return;
     }
     // A new literal header follows the emitted prefix, not the source indentation.
-    let literal_body_indent =
-        body_indent.unwrap_or_else(|| yaml_output_line_indent(output) + options.indent_width);
-    if let Some(rendered) = render_scalar_block_layout(
-        source,
-        scalar,
-        node,
-        options,
-        body_indent,
-        literal_body_indent,
-    ) {
+    let layout = ScalarBlockLayout {
+        body_indent: body_indent
+            .unwrap_or_else(|| yaml_output_line_indent(output) + options.indent_width),
+        newline: line_ending_or_default(source, node.span, options),
+        final_newline: !line_ending_for_span(source, node.span).is_empty(),
+        end: ScalarEnd::Source(scalar.value.end()),
+    };
+    // A block header on the document marker line is opaque on reparse.
+    if node.inline_document_marker(source).is_none()
+        && let Some(rendered) = layout.render(source, scalar, options)
+    {
         output.push_str(&rendered);
         return;
     }
@@ -288,7 +255,7 @@ fn emit_yaml_scalar_plan_output_into(
         return;
     }
     if let Some(mut normalized) = normalize_quoted_string_scalar(source, scalar, false) {
-        if position.root_line_start && document_marker(&normalized) {
+        if root_line_start && document_marker(&normalized) {
             normalized = quote_yaml_string(&normalized, scalar.style);
         }
         output.push_str(&normalized);
@@ -489,10 +456,7 @@ fn normalize_quoted_string_scalar(
         Cow::Owned(decode_quoted_scalar(raw)?)
     };
     if can_emit_plain_string(&decoded, scalar.style, flow_context) {
-        // Removing the quotes around "It's sunny" would hide a following
-        // comment from the line scanner on the next pass.
-        if scalar.trailing_comment.is_some()
-            && find_trailing_comment(&format!("{decoded} #"), 0) != Some(decoded.len() + 1)
+        if scalar.trailing_comment.is_some() && super::syntax::plain_comment_is_ambiguous(&decoded)
         {
             return None;
         }
@@ -502,197 +466,228 @@ fn normalize_quoted_string_scalar(
     }
 }
 
-enum ScalarLayoutContext {
-    Block,
-    // The enclosing flow emitter checks the boundary after removing delimiters.
-    Flow,
+/// Only the final child of an expanded collection can absorb the lines
+/// following its closing delimiter. Other children end at the next entry.
+#[derive(Clone, Copy)]
+pub(super) enum ScalarEnd {
+    NextEntry,
+    Source(usize),
 }
 
-impl ScalarLayoutContext {
-    fn following_comment_enters_body(
+impl ScalarEnd {
+    fn permits_block(self, source: &SourceBuffer, indent: usize, chomp: YamlBlockChomp) -> bool {
+        let Self::Source(end) = self else { return true };
+        let following = FollowingLines::after(source, end);
+        indent >= following.minimum_indent && !(chomp == YamlBlockChomp::Keep && following.blank)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct FollowingLines {
+    pub(super) minimum_indent: usize,
+    blank: bool,
+}
+
+impl FollowingLines {
+    pub(super) fn after(source: &SourceBuffer, end: usize) -> Self {
+        let mut following = Self::default();
+        let last_line = source.line_at_byte(end - 1);
+        for line in &source.lines[last_line + 1..] {
+            let text = source.slice(line.text);
+            if text.trim_ascii().is_empty() {
+                // Spaces past the block margin are content, even with |- or >-.
+                following.blank = true;
+                following.minimum_indent = following.minimum_indent.max(text.len());
+                continue;
+            }
+            if let Some(indent) = comment_indent(text) {
+                following.minimum_indent = following.minimum_indent.max(indent + 1);
+            }
+            break;
+        }
+        following
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ScalarBlockLayout<'a> {
+    pub(super) body_indent: usize,
+    pub(super) newline: &'a str,
+    pub(super) final_newline: bool,
+    pub(super) end: ScalarEnd,
+}
+
+impl ScalarBlockLayout<'_> {
+    pub(super) fn render(
         self,
         source: &SourceBuffer,
         scalar: &YamlScalar,
-        body_indent: usize,
-    ) -> bool {
-        match self {
-            Self::Block => following_comment_indent(source, scalar.value.end())
-                .is_some_and(|indent| indent >= body_indent),
-            Self::Flow => false,
+        options: FormatOptions,
+    ) -> Option<String> {
+        let text = scalar_text_for_block_layout(source, scalar)?;
+        if matches!(
+            scalar.style,
+            YamlScalarStyle::SingleQuoted | YamlScalarStyle::DoubleQuoted
+        ) && let Some(output) = self.literal(source, scalar, &text, options)
+        {
+            return Some(output);
         }
-    }
-}
-
-fn render_scalar_block_layout(
-    source: &SourceBuffer,
-    scalar: &YamlScalar,
-    node: &YamlAstNode,
-    options: FormatOptions,
-    body_indent: Option<usize>,
-    literal_body_indent: usize,
-) -> Option<String> {
-    // A block header on the document marker line is opaque on reparse.
-    if node.leading_trivia.last().is_some_and(|trivia| {
-        trivia.kind == YamlTriviaKind::DocumentMarker
-            && line_ending_for_span(source, trivia.span).is_empty()
-    }) {
-        return None;
-    }
-    // Literal and folded layouts share the decoded value for this emission.
-    let text = scalar_text_for_block_layout(source, scalar)?;
-    let newline = line_ending_or_default(source, node.span, options);
-    let final_newline = !line_ending_for_span(source, node.span).is_empty();
-    if matches!(
-        scalar.style,
-        YamlScalarStyle::SingleQuoted | YamlScalarStyle::DoubleQuoted
-    ) && let Some(output) = render_decoded_literal_scalar(
-        source,
-        scalar,
-        &text,
-        options,
-        literal_body_indent,
-        ScalarLayoutContext::Block,
-        newline,
-        final_newline,
-    ) {
-        return Some(output);
-    }
-    render_decoded_folded_scalar(
-        source,
-        scalar,
-        node,
-        &text,
-        options,
-        body_indent,
-        ScalarLayoutContext::Block,
-        newline,
-        final_newline,
-    )
-}
-
-pub(super) fn render_quoted_literal_scalar_with_layout(
-    source: &SourceBuffer,
-    scalar: &YamlScalar,
-    options: FormatOptions,
-    body_indent: usize,
-    newline: &str,
-    final_newline: bool,
-) -> Option<String> {
-    if !matches!(
-        scalar.style,
-        YamlScalarStyle::SingleQuoted | YamlScalarStyle::DoubleQuoted
-    ) {
-        return None;
-    }
-    let decoded = scalar_text_for_block_layout(source, scalar)?;
-    render_decoded_literal_scalar(
-        source,
-        scalar,
-        &decoded,
-        options,
-        body_indent,
-        ScalarLayoutContext::Flow,
-        newline,
-        final_newline,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_decoded_literal_scalar(
-    source: &SourceBuffer,
-    scalar: &YamlScalar,
-    decoded: &str,
-    options: FormatOptions,
-    body_indent: usize,
-    context: ScalarLayoutContext,
-    newline: &str,
-    final_newline: bool,
-) -> Option<String> {
-    if decoded == "\n" {
-        return None;
-    }
-    let needs_indent_indicator = decoded
-        .split('\n')
-        .find(|line| !line.is_empty())
-        .is_some_and(|line| line.starts_with(' '));
-    if needs_indent_indicator && !(1..=9).contains(&options.indent_width) {
-        return None;
-    }
-    if !decoded.contains('\n')
-        && (can_emit_plain_string(decoded, scalar.style, false)
-            || !decoded.contains('\'')
-            || !decoded.contains(['"', '\\']))
-    {
-        return None;
-    }
-    if decoded.contains('\r') {
-        return None;
-    }
-    if decoded
-        .chars()
-        .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t'))
-    {
-        return None;
-    }
-    if context.following_comment_enters_body(source, scalar, body_indent) {
-        return None;
+        self.folded(source, scalar, &text, options)
     }
 
-    let indent = " ".repeat(body_indent);
+    fn literal(
+        self,
+        source: &SourceBuffer,
+        scalar: &YamlScalar,
+        decoded: &str,
+        options: FormatOptions,
+    ) -> Option<String> {
+        let Self {
+            body_indent,
+            newline,
+            final_newline,
+            end,
+        } = self;
+        // Without a content line there is no inferred body margin. The
+        // next indented comment could become the first nonempty line.
+        if decoded.bytes().all(|byte| byte == b'\n') {
+            return None;
+        }
+        let needs_indent_indicator = decoded
+            .split('\n')
+            .find(|line| !line.is_empty())
+            .is_some_and(|line| line.starts_with(' '));
+        if needs_indent_indicator && !(1..=9).contains(&options.indent_width) {
+            return None;
+        }
+        if !decoded.contains('\n')
+            && (can_emit_plain_string(decoded, scalar.style, false)
+                || !decoded.contains('\'')
+                || !decoded.contains(['"', '\\']))
+        {
+            return None;
+        }
+        if decoded.contains('\r') {
+            return None;
+        }
+        if decoded
+            .chars()
+            .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t'))
+        {
+            return None;
+        }
+        let trailing_newlines = decoded
+            .as_bytes()
+            .iter()
+            .rev()
+            .take_while(|byte| **byte == b'\n')
+            .count();
+        let (chomp, marker) = match trailing_newlines {
+            0 => (YamlBlockChomp::Strip, "|-"),
+            1 => (YamlBlockChomp::Clip, "|"),
+            _ => (YamlBlockChomp::Keep, "|+"),
+        };
+        if !end.permits_block(source, body_indent, chomp) {
+            return None;
+        }
+        let indent = " ".repeat(body_indent);
+        let mut out = String::new();
+        let marker = if needs_indent_indicator {
+            Cow::Owned(format!("|{}{}", options.indent_width, &marker[1..]))
+        } else {
+            Cow::Borrowed(marker)
+        };
+        out.push_str(&render_explicit_core_scalar(source, scalar, &marker));
+        out.push_str(newline);
 
-    let mut out = String::new();
-    let trailing_newlines = decoded
-        .as_bytes()
-        .iter()
-        .rev()
-        .take_while(|byte| **byte == b'\n')
-        .count();
-    let chomp = match trailing_newlines {
-        0 => "-",
-        1 => "",
-        _ => "+",
-    };
-    let marker = if needs_indent_indicator {
-        Cow::Owned(format!("|{}{chomp}", options.indent_width))
-    } else {
-        Cow::Borrowed(match trailing_newlines {
-            0 => "|-",
-            1 => "|",
-            _ => "|+",
-        })
-    };
-    out.push_str(&render_explicit_core_scalar(source, scalar, &marker));
-    out.push_str(newline);
-
-    if trailing_newlines == 0 {
-        let lines = decoded.split('\n').collect::<Vec<_>>();
-        for (index, line) in lines.iter().enumerate() {
-            if !line.is_empty() {
-                out.push_str(&indent);
-                out.push_str(line);
+        if trailing_newlines == 0 {
+            let lines = decoded.split('\n').collect::<Vec<_>>();
+            for (index, line) in lines.iter().enumerate() {
+                if !line.is_empty() {
+                    out.push_str(&indent);
+                    out.push_str(line);
+                }
+                if index + 1 < lines.len() || final_newline {
+                    out.push_str(newline);
+                }
             }
+        } else {
+            let body = &decoded[..decoded.len() - trailing_newlines];
+            for line in body.split('\n') {
+                if !line.is_empty() {
+                    out.push_str(&indent);
+                    out.push_str(line);
+                }
+                out.push_str(newline);
+            }
+            for _ in 1..trailing_newlines {
+                out.push_str(newline);
+            }
+        }
+        Some(out)
+    }
+
+    fn folded(
+        self,
+        source: &SourceBuffer,
+        scalar: &YamlScalar,
+        prose: &str,
+        options: FormatOptions,
+    ) -> Option<String> {
+        let Self {
+            body_indent,
+            newline,
+            final_newline,
+            end,
+        } = self;
+        if !foldable_yaml_prose(prose)
+            || prose.chars().count() <= options.prose_width
+            || !end.permits_block(source, body_indent, YamlBlockChomp::Strip)
+        {
+            return None;
+        }
+        let lines = wrap_yaml_prose(prose, options.prose_width.max(1));
+        if lines.len() <= 1 {
+            return None;
+        }
+        let indent = " ".repeat(body_indent);
+        let mut out = String::new();
+        out.push_str(&render_explicit_core_scalar(source, scalar, ">-"));
+        out.push_str(newline);
+        for (index, line) in lines.iter().enumerate() {
+            out.push_str(&indent);
+            out.push_str(line);
             if index + 1 < lines.len() || final_newline {
                 out.push_str(newline);
             }
         }
-    } else {
-        let body = &decoded[..decoded.len() - trailing_newlines];
-        for line in body.split('\n') {
-            if !line.is_empty() {
-                out.push_str(&indent);
-                out.push_str(line);
-            }
-            out.push_str(newline);
-        }
-        for _ in 1..trailing_newlines {
-            out.push_str(newline);
-        }
+        Some(out)
     }
-    Some(out)
 }
 
 pub(super) fn decode_quoted_scalar(raw: &str) -> Option<String> {
     yaml_scalar::decode_quoted(raw, DecodePolicy::Format)
+}
+
+// At the start of a line, removing quotes can turn a key into a document
+// marker. Check the decoded text so escaped punctuation counts too. An
+// exact "---" or "..." is followed directly by the colon and is safe.
+pub(super) fn quoted_marker_key<'a>(
+    source: &'a SourceBuffer,
+    scalar: &YamlScalar,
+) -> Option<Cow<'a, str>> {
+    if scalar.has_properties() {
+        return None;
+    }
+    let key = scalar_text_for_block_layout(source, scalar)?;
+    if key.len() <= 3 || !document_marker(&key) {
+        return None;
+    }
+    Some(if scalar.style == YamlScalarStyle::Plain {
+        Cow::Owned(quote_yaml_string(&key, scalar.style))
+    } else {
+        Cow::Borrowed(source.slice(scalar.value))
+    })
 }
 
 fn scalar_text_for_block_layout<'a>(
@@ -724,87 +719,6 @@ fn scalar_text_for_block_layout<'a>(
         }
         YamlScalarStyle::LiteralBlock | YamlScalarStyle::FoldedBlock => None,
     }
-}
-
-pub(super) fn render_folded_prose_scalar_with_layout(
-    source: &SourceBuffer,
-    scalar: &YamlScalar,
-    node: &YamlAstNode,
-    options: FormatOptions,
-    body_indent: Option<usize>,
-    newline: &str,
-    final_newline: bool,
-) -> Option<String> {
-    let prose = scalar_text_for_block_layout(source, scalar)?;
-    render_decoded_folded_scalar(
-        source,
-        scalar,
-        node,
-        &prose,
-        options,
-        body_indent,
-        ScalarLayoutContext::Flow,
-        newline,
-        final_newline,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_decoded_folded_scalar(
-    source: &SourceBuffer,
-    scalar: &YamlScalar,
-    node: &YamlAstNode,
-    prose: &str,
-    options: FormatOptions,
-    body_indent: Option<usize>,
-    context: ScalarLayoutContext,
-    newline: &str,
-    final_newline: bool,
-) -> Option<String> {
-    if !foldable_yaml_prose(prose) {
-        return None;
-    }
-    if prose.chars().count() <= options.prose_width {
-        return None;
-    }
-    let indent = body_indent.unwrap_or_else(|| {
-        let line_index = source.line_at_byte(node.span.start());
-        indentation(source.line_text(line_index)) + options.indent_width
-    });
-    if context.following_comment_enters_body(source, scalar, indent) {
-        return None;
-    }
-    let lines = wrap_yaml_prose(prose, options.prose_width.max(1));
-    if lines.len() <= 1 {
-        return None;
-    }
-    let indent = " ".repeat(indent);
-    let mut out = String::new();
-    out.push_str(&render_explicit_core_scalar(source, scalar, ">-"));
-    out.push_str(newline);
-    for (index, line) in lines.iter().enumerate() {
-        out.push_str(&indent);
-        out.push_str(line);
-        if index + 1 < lines.len() || final_newline {
-            out.push_str(newline);
-        }
-    }
-    Some(out)
-}
-
-pub(super) fn following_comment_indent(source: &SourceBuffer, value_end: usize) -> Option<usize> {
-    // Blank lines do not end a block scalar. Its first following nonblank line
-    // must remain outside the new body, including after the parent is reindented.
-    let last_line = source.line_at_byte(value_end - 1);
-    for line in &source.lines[last_line + 1..] {
-        let text = source.slice(line.text);
-        if text.trim_ascii().is_empty() {
-            continue;
-        }
-        let indent = indentation(text);
-        return (text.as_bytes().get(indent) == Some(&b'#')).then_some(indent);
-    }
-    None
 }
 
 fn render_rewrapped_folded_block_scalar(
@@ -980,7 +894,7 @@ pub(super) fn emit_yaml_scalar_inline_into(
         out.push_str(&normalized);
         return Some(());
     }
-    if scalar.tag.is_some() || scalar.anchor.is_some() {
+    if scalar.has_properties() {
         return None;
     }
     if emit_simple_quoted_string_scalar_into(out, raw, scalar, flow_context).is_some() {
@@ -993,7 +907,7 @@ pub(super) fn emit_yaml_scalar_inline_into(
     if flow_context && raw.contains(['\n', '\r']) {
         return None;
     }
-    if !flow_context || scalar.style != YamlScalarStyle::Plain || flow_plain_scalar_safe(raw) {
+    if scalar.style != YamlScalarStyle::Plain || plain_string_safe(raw, flow_context) {
         out.push_str(raw);
         return Some(());
     }
@@ -1030,7 +944,7 @@ fn emit_plain_scalar_inline_into(
             out.push_str(normalize_yaml_null(raw)?);
             Some(())
         }
-        _ if !flow_context || flow_plain_scalar_safe(raw) => {
+        _ if plain_string_safe(raw, flow_context) => {
             out.push_str(raw);
             Some(())
         }
@@ -1076,7 +990,7 @@ pub(super) fn render_yaml_scalar_inline_width(
     if let Some(width) = normalize_core_scalar_width(source, scalar, flow_context) {
         return Some(width);
     }
-    if scalar.tag.is_some() || scalar.anchor.is_some() {
+    if scalar.has_properties() {
         return None;
     }
     if let Some(width) = normalize_quoted_string_scalar_width(source, scalar, flow_context) {
@@ -1085,7 +999,7 @@ pub(super) fn render_yaml_scalar_inline_width(
     if flow_context && raw.contains(['\n', '\r']) {
         return None;
     }
-    if !flow_context || scalar.style != YamlScalarStyle::Plain || flow_plain_scalar_safe(raw) {
+    if scalar.style != YamlScalarStyle::Plain || plain_string_safe(raw, flow_context) {
         return Some(raw.chars().count());
     }
     Some(quote_yaml_single_for_flow_width(raw))
@@ -1441,50 +1355,36 @@ fn can_emit_plain_string(value: &str, style: YamlScalarStyle, flow_context: bool
     if style != YamlScalarStyle::Plain && yaml_1_1_only_bool(value.as_bytes()) {
         return false;
     }
-    scalar_semantic(value) == YamlScalarSemantic::String
-        && if flow_context {
-            flow_plain_scalar_safe(value)
-        } else {
-            block_plain_string_safe(value)
-        }
+    scalar_semantic(value) == YamlScalarSemantic::String && plain_string_safe(value, flow_context)
 }
 
 fn block_plain_string_safe(value: &str) -> bool {
-    if value.is_empty() || plain_scalar_unsafe_start_value(value) {
-        return false;
-    }
-    let mut chars = value.chars();
-    let mut previous = chars.next().expect("non-empty strings have a first char");
-    if previous.is_whitespace() || yaml_scalar_character_requires_escape(previous) {
-        return false;
-    }
-    for ch in chars {
-        if yaml_scalar_character_requires_escape(ch)
-            || matches!((previous, ch), (':', ' ') | (' ', '#'))
-        {
-            return false;
-        }
-        previous = ch;
-    }
-    !previous.is_whitespace() && previous != ':'
+    plain_string_safe(value, false)
 }
 
-pub(super) fn flow_plain_scalar_safe(value: &str) -> bool {
+fn plain_string_safe(value: &str, flow_context: bool) -> bool {
     if value.is_empty() || plain_scalar_unsafe_start_value(value) {
         return false;
     }
     let mut previous = None;
     for ch in value.chars() {
         if previous.is_none() && ch.is_whitespace()
-            || yaml_scalar_character_requires_escape(ch)
-            || matches!(ch, ',' | '[' | ']' | '{' | '}' | '\'' | '"')
-            || matches!((previous, ch), (Some(':'), ' ') | (Some(' '), '#'))
+            || requires_scalar_quotes(previous, ch, flow_context)
         {
             return false;
         }
         previous = Some(ch);
     }
     previous.is_some_and(|ch| !ch.is_whitespace() && ch != ':')
+}
+
+// Use the same rule for complete strings and for escapes decoded one
+// character at a time during measurement. Only a leading apostrophe
+// starts a quoted scalar.
+fn requires_scalar_quotes(previous: Option<char>, ch: char, flow_context: bool) -> bool {
+    yaml_scalar_character_requires_escape(ch)
+        || flow_context && matches!(ch, ',' | '[' | ']' | '{' | '}' | '"')
+        || matches!((previous, ch), (Some(':'), ' ') | (Some(' '), '#'))
 }
 
 fn decoded_quoted_explicit_string_width(raw: &str, flow_context: bool) -> Option<usize> {
@@ -1774,10 +1674,7 @@ impl DecodedStringWidthState {
         if ch == '\'' {
             self.single_quote_count += 1;
         }
-        if yaml_scalar_character_requires_escape(ch)
-            || self.flow_context && matches!(ch, ',' | '[' | ']' | '{' | '}' | '\'' | '"')
-            || matches!((self.previous, ch), (Some(':'), ' ') | (Some(' '), '#'))
-        {
+        if requires_scalar_quotes(self.previous, ch, self.flow_context) {
             self.plain_unsafe = true;
         }
         if yaml_scalar_character_requires_escape(ch) {

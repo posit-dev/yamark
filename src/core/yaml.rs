@@ -5,8 +5,10 @@ mod directives;
 mod emit;
 mod flow_emit;
 mod flow_parse;
+mod inline;
 mod parse;
 mod plan;
+mod policy;
 mod scalar;
 mod simple;
 mod syntax;
@@ -21,22 +23,90 @@ use crate::core::document::{
 };
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
 use crate::core::yaml_model::{
-    YamlAstKind, YamlAstNode, YamlDocumentAst, YamlNodeId, YamlRoot, YamlTrivia, YamlTriviaKind,
+    YamlAstKind, YamlAstNode, YamlDocumentAst, YamlDocumentRetention, YamlMappingPair, YamlNodeId,
+    YamlRoot, YamlSequenceSection, YamlTrivia, YamlTriviaKind,
 };
-use crate::core::yaml_scan::{YamlLineScan, scan_yaml_lines, scan_yaml_lines_basic};
+use crate::core::yaml_scan::{DocumentMarkerKind, scan_yaml_lines};
 use crate::diagnostic::Result;
 pub(crate) use block_scalar::{InlineMarkdownPlan, resolve_inline_markdown_plan};
 pub use emit::YamlEmissionStats;
 pub(crate) use emit::emit_planned_yaml_document_with_stats;
-use flow_emit::source_contains_any_template_opener;
-use flow_parse::RecognizedFlowCollection;
 use plan::YamlPlanRefresh;
+use policy::YamlTemplatePresence;
 pub use simple::{format_flow_table, format_simple_yaml_line};
-use std::cell::RefCell;
 use syntax::{
-    DocumentMarkerKind, document_marker_kind, yaml_error_at, yaml_scan_has_active_fmt_directive,
+    document_marker_kind, yaml_error_at, yaml_scan_has_active_fmt_directive,
     yaml_scan_has_tab_indentation, yaml_scan_has_unsupported_preserve_syntax,
 };
+
+struct MappingEntry {
+    value: YamlNodeId,
+    explicit_line: Option<usize>,
+}
+
+// A retained pair owns its entire source span. Its value has no separate
+// output column and cannot force expansion of the surrounding document.
+fn block_mapping_entry(
+    source: &SourceBuffer,
+    document: &Document,
+    ast: &YamlDocumentAst,
+    pair: &YamlMappingPair,
+) -> Option<MappingEntry> {
+    let value = pair.value?;
+    let explicit_line = if pair.explicit {
+        // Only a one-line key immediately followed by the value indicator
+        // can move without losing intervening trivia.
+        if pair.colon.is_empty() || document.state(ast.node(value).state).preserve {
+            return None;
+        }
+        let line = source.line_at_byte(pair.source.start());
+        let end = source.lines[line].full.end();
+        if pair.line.start() != end
+            || pair
+                .key_node
+                .is_some_and(|key| ast.node(key).span.end() > end)
+        {
+            return None;
+        }
+        Some(line)
+    } else {
+        None
+    };
+    Some(MappingEntry {
+        value,
+        explicit_line,
+    })
+}
+
+enum SequencePart<'a> {
+    Row(usize),
+    Section(&'a YamlSequenceSection),
+}
+
+// A directive can give a group of rows its own writer. No individual
+// row in that range contributes to ordinary block placement.
+fn sequence_parts(
+    document: &Document,
+    id: YamlNodeId,
+    len: usize,
+) -> impl Iterator<Item = SequencePart<'_>> {
+    let mut sections = document
+        .yaml_sequence_sections
+        .get(&id.index())
+        .into_iter()
+        .flatten()
+        .peekable();
+    let mut rows = 0..len;
+    std::iter::from_fn(move || {
+        let index = rows.next()?;
+        if let Some(section) = sections.next_if(|section| section.rows.start == index) {
+            rows.start = section.rows.end;
+            Some(SequencePart::Section(section))
+        } else {
+            Some(SequencePart::Row(index))
+        }
+    })
+}
 
 pub(crate) fn parse_yaml(
     source: &SourceBuffer,
@@ -156,24 +226,30 @@ fn parse_yaml_impl(
     ) {
         options.default_line_ending = source.dominant_line_ending.as_str();
     }
-    let mut scan = scan_yaml_lines_basic(source, range);
-    if mode.preserve_unsupported_for_formatting
-        && scan.has_tab_indentation(source).is_some()
-        && yaml_scan_has_tab_indentation(source, &scan)
-    {
-        scan = scan_yaml_lines(source, range);
-        scan.source_scans += 1;
-        if !yaml_scan_has_active_fmt_directive(source, &scan) {
-            return Ok(preserved_yaml_document(range, options, &scan));
+    let lines = source.line_indices(range);
+    let mut doc = Document::new(DocumentKind::Yaml, range);
+    doc.options = options;
+    doc.trace.source_scans = 1;
+    doc.trace.parse_passes = 1;
+    doc.trace.yaml_scanned_lines = lines.len();
+
+    if mode.preserve_unsupported_for_formatting {
+        // Tab-indented input can contain a target that requires a diagnostic.
+        // Only that path needs the full line scan to distinguish directives
+        // from literal text. Unsupported syntax otherwise stays opaque.
+        let preserve = if yaml_scan_has_tab_indentation(source, &lines) {
+            let scan = scan_yaml_lines(source, range);
+            doc.trace.source_scans += scan.source_scans;
+            !yaml_scan_has_active_fmt_directive(source, &scan)
+        } else {
+            yaml_scan_has_unsupported_preserve_syntax(source, &lines)
+        };
+        if preserve {
+            doc.skip_file = true;
+            return Ok(doc);
         }
     }
-    if mode.preserve_unsupported_for_formatting
-        && yaml_scan_has_unsupported_preserve_syntax(source, &scan)
-        && !yaml_scan_has_active_fmt_directive(source, &scan)
-    {
-        return Ok(preserved_yaml_document(range, options, &scan));
-    }
-    let parser = YamlParser::new(source, range, options, config, scan, mode);
+    let parser = YamlParser::new(source, config, doc, lines, mode);
     let mut doc = parser.parse()?;
     doc.push_node(Node {
         kind: NodeKind::Yaml(YamlNodeKind::Document),
@@ -182,16 +258,6 @@ fn parse_yaml_impl(
         emit: EmitPlan::YamlDocument,
     });
     Ok(doc)
-}
-
-fn preserved_yaml_document(range: Span, options: FormatOptions, scan: &YamlLineScan) -> Document {
-    let mut doc = Document::new(DocumentKind::Yaml, range);
-    doc.options = options;
-    doc.trace.source_scans = scan.source_scans;
-    doc.trace.parse_passes = 1;
-    doc.trace.yaml_scanned_lines = scan.scanned_lines;
-    doc.skip_file = true;
-    doc
 }
 
 pub(crate) fn apply_file_scope_delta_to_yaml_document(
@@ -270,59 +336,21 @@ fn replan_yaml_document_with_delta(
         Ok(())
     };
     if result.is_ok() && plan_emits {
-        plan::YamlPlanner::new(
+        plan::plan_yaml_emits(
             plan_source,
             options,
             config,
             &mut doc,
             &mut ast,
             &template_presence,
-        )
-        .plan_yaml_emits(YamlPlanRefresh::for_delta(delta));
+            YamlPlanRefresh::for_delta(delta),
+        );
     }
     if result.is_ok() {
         doc.trace.yaml_semantic_nodes = ast.nodes.len();
     }
     doc.yaml = Some(ast);
     (doc, result)
-}
-
-/// Conservative template-presence facts shared by recognition and planning.
-/// State IDs refer to interned states, so reusing a fact does not depend on an
-/// emission plan. The cache stays with the same source and base configuration.
-struct YamlTemplatePresence {
-    default_openers_present: bool,
-    by_state: RefCell<Vec<Option<bool>>>,
-}
-
-impl YamlTemplatePresence {
-    fn new(source: &SourceBuffer, config: &Config) -> Self {
-        Self {
-            default_openers_present: source_contains_any_template_opener(
-                source.as_str(),
-                &config.template_delimiters,
-            ),
-            by_state: RefCell::new(Vec::new()),
-        }
-    }
-
-    fn spans_possible_for_state(&self, doc: &Document, config: &Config, state: StateId) -> bool {
-        if self.default_openers_present {
-            return true;
-        }
-        let mut cache = self.by_state.borrow_mut();
-        let state = state.index();
-        if state >= cache.len() {
-            cache.resize(state + 1, None);
-        }
-        if let Some(template_spans_possible) = cache[state] {
-            return template_spans_possible;
-        }
-        let template_spans_possible =
-            doc.state(StateId::new(state)).template_delimiters != config.template_delimiters;
-        cache[state] = Some(template_spans_possible);
-        template_spans_possible
-    }
 }
 
 struct YamlParser<'src, 'cfg> {
@@ -337,8 +365,6 @@ struct YamlParser<'src, 'cfg> {
     line: usize,
     end: usize,
     held_trivia: Vec<YamlTrivia>,
-    flow_collection_nodes: Vec<YamlNodeId>,
-    recognized_flow: Option<RecognizedFlowCollection>,
     has_braced_sequence_key: bool,
     template_presence: YamlTemplatePresence,
     collect_trace: bool,
@@ -348,28 +374,18 @@ struct YamlParser<'src, 'cfg> {
 impl<'src, 'cfg> YamlParser<'src, 'cfg> {
     fn new(
         source: &'src SourceBuffer,
-        range: Span,
-        options: FormatOptions,
         config: &'cfg Config,
-        scan: YamlLineScan,
+        doc: Document,
+        lines: std::ops::Range<usize>,
         mode: YamlParseMode,
     ) -> Self {
-        let source_scans = scan.source_scans;
-        let yaml_scanned_lines = scan.scanned_lines;
-        let start_line = scan.start_line;
-        let end_line = scan.end_line;
-        let mut doc = Document::new(DocumentKind::Yaml, range);
-        let mut ast = YamlDocumentAst::new(range);
-        let estimated_nodes = yaml_scanned_lines.saturating_add(yaml_scanned_lines / 16);
+        let mut ast = YamlDocumentAst::new(doc.range);
+        let estimated_nodes = lines.len().saturating_add(lines.len() / 16);
         ast.nodes
             .reserve(estimated_nodes.max(mode.node_capacity_hint));
-        doc.options = options;
-        doc.trace.source_scans = source_scans;
-        doc.trace.parse_passes = 1;
-        doc.trace.yaml_scanned_lines = yaml_scanned_lines;
         Self {
             source,
-            options,
+            options: doc.options,
             config,
             doc,
             ast,
@@ -377,12 +393,10 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 config.template_delimiters.clone(),
             ),
             file_scope_delta: DirectiveDelta::default(),
-            start: start_line,
-            line: start_line,
-            end: end_line,
+            start: lines.start,
+            line: lines.start,
+            end: lines.end,
             held_trivia: Vec::new(),
-            flow_collection_nodes: Vec::new(),
-            recognized_flow: None,
             has_braced_sequence_key: false,
             template_presence: YamlTemplatePresence::new(source, config),
             collect_trace: mode.collect_trace,
@@ -402,7 +416,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 break;
             };
             self.ast.node_mut(node).preserve_document =
-                std::mem::take(&mut self.has_braced_sequence_key);
+                std::mem::take(&mut self.has_braced_sequence_key)
+                    .then_some(YamlDocumentRetention::Syntax);
             self.ast.roots.push(YamlRoot {
                 node: Some(node),
                 start_marker: None,
@@ -433,21 +448,26 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         // one whose state was set by a later `scope=next` or `scope=from-here`
         // directive. In YAML, a file-scoped directive therefore overrides
         // narrower directives for the same option. See `docs/TODO.md`.
-        let plan_refresh = if self.file_scope_delta != DirectiveDelta::default() {
+        if self.file_scope_delta != DirectiveDelta::default() {
             let delta = self.file_scope_delta.clone();
             self.patch_existing_ast_states(&delta);
             if directive_delta_affects_markdown(&delta) {
                 self.patch_nested_markdown_documents(&delta)?;
             }
-            YamlPlanRefresh::for_delta(&delta)
-        } else {
-            YamlPlanRefresh::RetainCaches
-        };
+        }
         self.populate_document_root_markers();
         if self.plan_emits {
-            self.plan_yaml_emits(plan_refresh);
+            plan::plan_yaml_emits(
+                self.source,
+                self.options,
+                self.config,
+                &mut self.doc,
+                &mut self.ast,
+                &self.template_presence,
+                YamlPlanRefresh::Initial,
+            );
             if self.collect_trace {
-                self.record_plan_trace();
+                plan::record_plan_trace(&mut self.doc.trace, &self.ast);
             }
         }
         self.finish_ast();

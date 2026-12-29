@@ -2,10 +2,10 @@
 format --stdin-file-path input.yaml --verify
 -- stdin
 top: [a,b]
-mapping: [it's quoted]
+mapping: [it's quoted,  &team-lead Kim]
 -- stdout
 top: [a, b]
-mapping: [it's quoted]
+mapping: [it's quoted,  &team-lead Kim]
 -- stderr
 -- status
 0

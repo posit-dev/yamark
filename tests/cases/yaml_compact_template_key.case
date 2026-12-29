@@ -1,0 +1,13 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+- Sales {{ team }}:
+  - active
+- Name:
+  - owner
+-- stdout
+- Sales {{ team }}: [active]
+- {Name: [owner]}
+-- stderr
+-- status
+0

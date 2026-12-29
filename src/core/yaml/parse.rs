@@ -1,24 +1,23 @@
 //! Block mappings, sequences, scalar nodes, and source-preserving parse boundaries.
 
 use super::YamlParser;
-use super::block_scalar::{block_scalar_body_indent, reindent_block_lines, yaml_tag_is_markdown};
-use super::flow_emit::source_may_contain_template_span;
-use super::flow_parse::{parse_flow_collection, recognize_flow_collection};
+use super::block_scalar::{block_scalar_body_indent, reindent_block_lines};
+use super::flow_parse::parse_flow_collection;
+use super::policy::{name_has_punctuation, yaml_tag_is_markdown};
 use super::scalar::{scalar_semantic_with_tag, scalar_semantic_with_tag_and_style};
 use super::syntax::{
     BlockScalar, FlowCollapseHint, FlowCollapseRest, FlowCollectionBlock, FlowCollectionScan,
-    LineValue, PlainScalarContinuation, PlainScalarExtension, QuotedScalarBlock, alias_scalar,
-    block_scalar_at, block_scalar_at_value, block_scalar_style, compact_nested_document_index,
-    compact_sequence_marker_at, document_marker_line_info, explicit_indicator_at,
-    explicit_key_line, explicit_value_line, flow_collapse_hint_from_standalone_opener,
-    flow_collapse_hint_from_value, flow_collection_block_from_value,
-    flow_collection_directive_target, indentation, line_has_flow_collapse_hint_value,
-    mapping_colon_at, mapping_colon_from, name_has_punctuation, plain_scalar_comment_start,
-    plain_scalar_continuation_line, quoted_scalar_block_from_value,
-    scalar_content_flow_collection_target, scalar_metadata, scalar_style, sequence_line,
-    skip_ascii_whitespace, split_line_value_comment, starts_with_colon_name, tab_in_indentation,
-    tab_indented_block_at, trim_span_ascii, unsupported_flow_block_at, yaml_error_at,
-    yaml_scan_has_active_fmt_directive,
+    FlowEntry, LineValue, PlainScalarContinuation, PlainScalarExtension, QuotedScalarBlock,
+    alias_scalar, block_scalar_at, block_scalar_at_value, block_scalar_style,
+    compact_nested_document_index, compact_sequence_marker_at, document_marker_line_info,
+    explicit_indicator_at, explicit_key_line, explicit_value_line,
+    flow_collapse_hint_from_standalone_opener, flow_collection_block_from_value,
+    flow_collection_directive_target, flow_entry_at, indentation, mapping_colon_at,
+    mapping_colon_from, plain_scalar_comment_start, plain_scalar_continuation_line,
+    quoted_scalar_block_from_value, scalar_content_flow_collection_target, scalar_metadata,
+    scalar_style, sequence_line, skip_ascii_whitespace, split_line_value_comment,
+    starts_with_colon_name, tab_in_indentation, tab_indented_block_at, trim_span_ascii,
+    yaml_error_at, yaml_scan_has_active_fmt_directive,
 };
 use crate::config::Config;
 use crate::core::directives::{DirectiveState, DirectiveTargetKind, StateId};
@@ -26,7 +25,8 @@ use crate::core::source::{SourceBuffer, SourceSpan, Span};
 use crate::core::yaml_model::{
     YamlAlias, YamlAstKind, YamlAstNode, YamlBlockScalarHeader, YamlMapping, YamlMappingPair,
     YamlNodeId, YamlOpaque, YamlOpaqueReason, YamlScalar, YamlScalarSemantic, YamlScalarStyle,
-    YamlSequence, YamlSequenceItem, YamlTrivia, YamlTriviaKind,
+    YamlSequence, YamlSequenceItem, YamlSequenceSection, YamlSequenceStyle, YamlTrivia,
+    YamlTriviaKind,
 };
 use crate::core::yaml_scan::scan_yaml_lines;
 use crate::diagnostic::{Result, YamarkError};
@@ -46,6 +46,30 @@ pub(super) fn config_for_directive_state(config: &Config, state: &DirectiveState
     let mut config = config.clone();
     config.template_delimiters = state.template_delimiters.clone();
     config
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EntryKind {
+    ImplicitValue,
+    ExplicitValue,
+    SequenceItem,
+}
+
+struct EntryValue {
+    node: YamlNodeId,
+    end: usize,
+    trailing_comment: Option<SourceSpan>,
+    on_marker_line: bool,
+}
+
+enum MappingStart {
+    Line {
+        leading: Vec<YamlTrivia>,
+        container_is_target: bool,
+    },
+    Inline {
+        parent_indent: usize,
+    },
 }
 
 enum BlockKey {
@@ -105,29 +129,26 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 .map(Some);
         }
 
-        if !line_has_flow_collapse_hint_value(self.source, self.line, self.end) {
-            self.recognized_flow = recognize_flow_collection(self.source, self.line, self.end);
-            if self.recognized_flow.is_none()
-                && let Some(block) = unsupported_flow_block_at(self.source, self.line, self.end)
-            {
-                // Opaque multiline entries bypass the sequence item parser.
-                // Keep later siblings from being compacted as a separate list.
-                if let Some(start) = super::syntax::sequence_entry_value_start(text, actual_indent)
-                {
-                    self.has_braced_sequence_key |=
-                        super::syntax::starts_with_braced_mapping_key(&text[start..]);
-                }
-                return self.parse_opaque_flow(block, leading);
-            }
-        }
-
         if sequence_line(text, actual_indent).is_some() {
-            return self.parse_sequence(actual_indent, leading).map(Some);
+            return self
+                .parse_sequence(
+                    actual_indent,
+                    self.source.lines[self.line].full.start(),
+                    leading,
+                )
+                .map(Some);
         }
 
         if let Some(key) = BlockKey::at(text, actual_indent) {
             return self
-                .parse_mapping(actual_indent, key, leading, container_is_target)
+                .parse_mapping(
+                    actual_indent,
+                    key,
+                    MappingStart::Line {
+                        leading,
+                        container_is_target,
+                    },
+                )
                 .map(Some);
         }
 
@@ -157,10 +178,14 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.end,
             actual_indent,
             self.source.lines[self.line].full.start(),
-        )
-        .and_then(FlowCollectionScan::complete)
-        {
-            return self.parse_flow_collection_block(block, leading).map(Some);
+        ) {
+            return match block {
+                FlowCollectionScan::Complete(block) => {
+                    self.parse_flow_collection_block(block, leading)
+                }
+                FlowCollectionScan::Incomplete => self.parse_unclosed_flow(leading),
+            }
+            .map(Some);
         }
 
         self.parse_plain_scalar_line(leading, indent, line_value)
@@ -209,7 +234,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.validate_inline_scalar_directive_target(state, block.value)?;
             // Preserve the whole scalar. The marker already belongs to leading trivia.
             self.line = self.source.line_at_byte(block.full.end.saturating_sub(1)) + 1;
-            self.push_planned_yaml_node(YamlAstNode::semantic(
+            self.ast.push_node(YamlAstNode::semantic(
                 YamlAstKind::Opaque(YamlOpaque {
                     reason: YamlOpaqueReason::UnsupportedLine,
                 }),
@@ -247,9 +272,22 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         &mut self,
         indent: usize,
         mut key: BlockKey,
-        first_leading: Vec<YamlTrivia>,
-        container_is_target: bool,
+        start_kind: MappingStart,
     ) -> Result<YamlNodeId> {
+        let line = self.source.lines[self.line];
+        let mut start = line.full.start();
+        let mut inline_parent = None;
+        let (first_leading, container_is_target) = match start_kind {
+            MappingStart::Line {
+                leading,
+                container_is_target,
+            } => (leading, container_is_target),
+            MappingStart::Inline { parent_indent } => {
+                inline_parent = Some(parent_indent);
+                start = line.text.start() + indent;
+                (Vec::new(), true)
+            }
+        };
         let state = if container_is_target {
             self.engine
                 .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlMapping)
@@ -258,10 +296,11 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         };
         let node_leading = first_leading.clone();
         let mut leading = first_leading;
-        let start = self.source.lines[self.line].full.start();
         let mut pairs = Vec::new();
+        let mut column = indent;
         let end = loop {
-            let (pair, pair_end) = self.parse_block_pair(indent, key, leading)?;
+            let pair = self.parse_block_pair(column, key, leading)?;
+            let pair_end = pair.source.end();
             pairs.push(pair);
             leading = self.take_leading_trivia()?;
             if trivia_has_document_marker(&leading) || self.line >= self.end {
@@ -271,14 +310,22 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             if tab_in_indentation(text).is_some() {
                 break pair_end;
             }
-            let Some(next) = BlockKey::at(text, indent) else {
+            // For a mapping after a marker, the first continuation establishes
+            // the column for all remaining keys (also used by opener repair).
+            if let Some(parent) = inline_parent.take() {
+                column = indentation(text);
+                if column <= parent {
+                    break pair_end;
+                }
+            }
+            let Some(next) = BlockKey::at(text, column) else {
                 break pair_end;
             };
             key = next;
         };
         self.unread_trivia(leading);
 
-        let id = self.push_planned_yaml_node(YamlAstNode::semantic(
+        let id = self.ast.push_node(YamlAstNode::semantic(
             YamlAstKind::Mapping(YamlMapping {
                 indent,
                 pairs,
@@ -290,7 +337,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             node_leading,
             state,
         ));
-        self.plan_yaml_contextual_child_emits(id);
         Ok(id)
     }
 
@@ -299,231 +345,69 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         indent: usize,
         key: BlockKey,
         leading: Vec<YamlTrivia>,
-    ) -> Result<(YamlMappingPair, usize)> {
-        match key {
-            BlockKey::Explicit => self.parse_explicit_mapping_pair_at(indent, leading),
-            BlockKey::Implicit { colon } => self.parse_mapping_pair_at(indent, colon, leading),
-        }
-    }
-
-    fn parse_explicit_mapping_pair_at(
-        &mut self,
-        indent: usize,
-        leading: Vec<YamlTrivia>,
-    ) -> Result<(YamlMappingPair, usize)> {
+    ) -> Result<YamlMappingPair> {
         let key_line = self.source.lines[self.line];
-        let key_text = self.source.line_text(self.line);
-        let key_start = skip_ascii_whitespace(key_text, indent + 1);
-        let (key, key_node) = self.parse_explicit_key_node(indent, key_start)?;
-        let mut between_trivia = self.take_leading_trivia()?;
-        if self.line >= self.end {
-            self.unread_trivia(std::mem::take(&mut between_trivia));
-            let pair_end = key_node
-                .map(|id| self.ast.node(id).span.end())
-                .unwrap_or(key_line.full.end())
-                .max(key_line.full.end());
-            let value = self.push_empty_scalar(Span::empty(pair_end), pair_end)?;
-            return Ok((
-                YamlMappingPair {
-                    leading_trivia: leading.into(),
-                    key: SourceSpan::new(key),
-                    key_node,
-                    colon: SourceSpan::empty(pair_end),
-                    line: SourceSpan::new(key_line.full.into()),
-                    source: SourceSpan::new(Span::new(key_line.full.start(), pair_end)),
-                    explicit: true,
-                    trailing_comment: None,
-                    value: Some(value),
-                },
-                pair_end,
-            ));
-        }
-
-        let value_line = self.source.lines[self.line];
-        let value_text = self.source.line_text(self.line);
-        let Some(colon) = explicit_value_line(value_text, indent) else {
-            self.unread_trivia(std::mem::take(&mut between_trivia));
-            let pair_end = key_node
-                .map(|id| self.ast.node(id).span.end())
-                .unwrap_or(key_line.full.end())
-                .max(key_line.full.end());
-            let value = self.push_empty_scalar(Span::empty(pair_end), pair_end)?;
-            return Ok((
-                YamlMappingPair {
-                    leading_trivia: leading.into(),
-                    key: SourceSpan::new(key),
-                    key_node,
-                    colon: SourceSpan::empty(pair_end),
-                    line: SourceSpan::new(key_line.full.into()),
-                    source: SourceSpan::new(Span::new(key_line.full.start(), pair_end)),
-                    explicit: true,
-                    trailing_comment: None,
-                    value: Some(value),
-                },
-                pair_end,
-            ));
-        };
-        let colon_span = Span::new(
-            value_line.text.start() + colon,
-            value_line.text.start() + colon + 1,
-        );
-        let value_start = skip_ascii_whitespace(value_text, colon + 1);
-        let line_value = split_line_value_comment(value_text, value_start, value_line.text.start());
-        self.reject_populated_same_line_yaml_directive(line_value)?;
-
-        let mut pair_trailing_comment = None;
-        let end;
-        let value = if let Some(block) =
-            quoted_scalar_block_from_value(self.source, self.line, self.end, line_value)
-        {
-            let value = self.parse_quoted_scalar_block(block)?;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else if let Some(block) = flow_collection_block_from_value(
-            self.source,
-            self.line,
-            self.end,
-            value_start,
-            value_line.full.start(),
-        )
-        .and_then(FlowCollectionScan::complete)
-        {
-            let value = self.parse_flow_collection_block(block, Vec::new())?;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else if let Some(hint) =
-            flow_collapse_hint_from_value(self.source, self.line, self.end, value_start, true)
-        {
-            let value =
-                self.parse_flow_collapse_hint_collection(indent, Vec::new(), hint, false)?;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else if let Some(block) =
-            block_scalar_at_value(self.source, self.line, self.end, line_value, indent)
-        {
-            let value = self.parse_block_scalar(block)?;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else if compact_sequence_marker_at(value_text, value_start).is_some() {
-            let value = self.parse_compact_sequence(value_start)?;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else if let Some(colon) = mapping_colon_from(value_text, value_start) {
-            let value = self.parse_inline_mapping(indent, value_start, colon)?;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else {
-            let metadata = scalar_metadata(self.source, line_value.value);
-            let value_is_empty = self.source.slice(line_value.value).trim_ascii().is_empty();
-            let property_only_value = !value_is_empty
-                && (metadata.tag.is_some() || metadata.anchor.is_some())
-                && self.source.slice(metadata.content).trim_ascii().is_empty();
-            self.line += 1;
-            if value_is_empty || property_only_value {
-                pair_trailing_comment = line_value.trailing_comment;
-                let inline_directive =
-                    self.apply_same_line_yaml_directive(line_value.trailing_comment)?;
-                let nested_leading = self.take_leading_trivia()?;
-                let nested_is_target = inline_directive
-                    || leading
-                        .iter()
-                        .any(|trivia| trivia.kind == YamlTriviaKind::Directive);
-                let collapse_hint = nested_leading.is_empty().then(|| {
-                    flow_collapse_hint_from_standalone_opener(
-                        self.source,
-                        self.line,
-                        self.end,
-                        indent,
-                    )
-                });
-                let indentless_sequence = self.line < self.end
-                    && sequence_line(self.source.line_text(self.line), indent).is_some();
-                if let Some(Some(hint)) = collapse_hint {
-                    let nested = self.parse_flow_collapse_hint_collection(
-                        indent,
-                        nested_leading,
-                        hint,
-                        nested_is_target,
+        let text = self.source.line_text(self.line);
+        let (key, key_node, colon, kind) = match key {
+            BlockKey::Implicit { colon } => {
+                let start = key_line.text.start() + indent;
+                let key = Span::new(start, start + text[indent..colon].trim_ascii_end().len());
+                (
+                    key,
+                    self.push_mapping_key_node(key),
+                    colon,
+                    EntryKind::ImplicitValue,
+                )
+            }
+            BlockKey::Explicit => {
+                let start = skip_ascii_whitespace(text, indent + 1);
+                let (key, key_node) = self.parse_explicit_key_node(indent, start)?;
+                let between = self.take_leading_trivia()?;
+                let colon = (self.line < self.end)
+                    .then(|| explicit_value_line(self.source.line_text(self.line), indent))
+                    .flatten();
+                let Some(colon) = colon else {
+                    self.unread_trivia(between);
+                    let end = key_node
+                        .map(|id| self.ast.node(id).span.end())
+                        .unwrap_or_default()
+                        .max(key_line.full.end());
+                    let omitted = Span::empty(end);
+                    let value = self.push_scalar_line_with_comment(
+                        omitted,
+                        omitted,
+                        None,
+                        PlainScalarContinuation::None,
                     )?;
-                    if property_only_value {
-                        self.attach_node_properties(nested, metadata.tag, metadata.anchor)?;
-                    }
-                    end = self.ast.node(nested).span.end();
-                    Some(nested)
-                } else if self.next_line_has_tab_indentation() {
-                    let nested = self.parse_tab_indented_opaque(nested_leading)?;
-                    if property_only_value {
-                        self.attach_node_properties(nested, metadata.tag, metadata.anchor)?;
-                    }
-                    end = self.ast.node(nested).span.end();
-                    Some(nested)
-                } else if self.line < self.end
-                    && (indentation(self.source.line_text(self.line)) > indent
-                        || indentless_sequence)
-                {
-                    let nested_indent = if indentless_sequence {
-                        indent
-                    } else {
-                        indent + 1
-                    };
-                    let nested =
-                        self.parse_block(nested_indent, nested_leading, nested_is_target)?;
-                    if let Some(nested) = nested {
-                        if property_only_value {
-                            self.attach_node_properties(nested, metadata.tag, metadata.anchor)?;
-                        }
-                        end = self.ast.node(nested).span.end();
-                    } else {
-                        end = value_line.full.end();
-                    }
-                    nested
-                } else {
-                    self.unread_trivia(nested_leading);
-                    if property_only_value {
-                        let scalar = self.push_scalar_line_with_comment(
-                            value_line.full.into(),
-                            line_value.value,
-                            line_value.trailing_comment,
-                            PlainScalarContinuation::None,
-                        )?;
-                        end = self.ast.node(scalar).span.end();
-                        Some(scalar)
-                    } else {
-                        let scalar =
-                            self.push_empty_scalar(value_line.full.into(), value_line.text.end())?;
-                        end = value_line.full.end();
-                        Some(scalar)
-                    }
-                }
-            } else {
-                let scalar = self.push_scalar_line_with_comment(
-                    value_line.full.into(),
-                    line_value.value,
-                    line_value.trailing_comment,
-                    PlainScalarContinuation::Nested {
-                        parent_indent: indent,
-                    },
-                )?;
-                end = self.ast.node(scalar).span.end();
-                Some(scalar)
+                    return Ok(YamlMappingPair {
+                        leading_trivia: leading.into(),
+                        key: SourceSpan::new(key),
+                        key_node,
+                        colon: SourceSpan::empty(end),
+                        line: SourceSpan::new(key_line.full.into()),
+                        source: SourceSpan::new(Span::new(key_line.full.start(), end)),
+                        explicit: true,
+                        trailing_comment: None,
+                        value: Some(value),
+                    });
+                };
+                (key, key_node, colon, EntryKind::ExplicitValue)
             }
         };
-
-        self.preserve_entry_header(value, value_line.full.into(), pair_trailing_comment);
-        Ok((
-            YamlMappingPair {
-                leading_trivia: leading.into(),
-                key: SourceSpan::new(key),
-                key_node,
-                colon: SourceSpan::new(colon_span),
-                line: SourceSpan::new(value_line.full.into()),
-                source: SourceSpan::new(Span::new(key_line.full.start(), end)),
-                explicit: true,
-                trailing_comment: pair_trailing_comment.map(SourceSpan::new),
-                value,
-            },
-            end,
-        ))
+        let line = self.source.lines[self.line];
+        let marker = line.text.start() + colon;
+        let entry = self.parse_entry_value(kind, indent, colon, &leading)?;
+        Ok(YamlMappingPair {
+            leading_trivia: leading.into(),
+            key: SourceSpan::new(key),
+            key_node,
+            colon: SourceSpan::new(Span::new(marker, marker + 1)),
+            line: SourceSpan::new(line.full.into()),
+            source: SourceSpan::new(Span::new(key_line.full.start(), entry.end)),
+            explicit: kind == EntryKind::ExplicitValue,
+            trailing_comment: entry.trailing_comment,
+            value: Some(entry.node),
+        })
     }
 
     fn parse_explicit_key_node(
@@ -562,14 +446,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             return Ok((key, Some(key_node)));
         }
 
-        if compact_sequence_marker_at(text, key_start).is_some() {
-            let key_node = self.parse_compact_sequence(key_start)?;
-            let key = self.ast.node(key_node).span.span();
-            return Ok((key, Some(key_node)));
-        }
-
-        if let Some(colon) = mapping_colon_from(text, key_start) {
-            let key_node = self.parse_inline_mapping(indent, key_start, colon)?;
+        if let Some(key_node) = self.parse_compact_collection(indent, key_start)? {
             let key = self.ast.node(key_node).span.span();
             return Ok((key, Some(key_node)));
         }
@@ -594,177 +471,158 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         Ok((key, None))
     }
 
-    fn parse_mapping_pair_at(
+    // A dash and either explicit mapping indicator can introduce a compact
+    // collection. In "? ? token", the inner question mark starts a mapping
+    // with an omitted value, even though there is no colon on the line.
+    fn parse_compact_collection(
         &mut self,
-        key_start_column: usize,
-        colon: usize,
-        leading: Vec<YamlTrivia>,
-    ) -> Result<(YamlMappingPair, usize)> {
+        parent_indent: usize,
+        column: usize,
+    ) -> Result<Option<YamlNodeId>> {
+        let text = self.source.line_text(self.line);
+        if compact_sequence_marker_at(text, column).is_some() {
+            let start = self.source.lines[self.line].text.start() + column;
+            return self.parse_sequence(column, start, Vec::new()).map(Some);
+        }
+        let key = if explicit_indicator_at(text, column, b'?').is_some() {
+            BlockKey::Explicit
+        } else if let Some(colon) = mapping_colon_from(text, column) {
+            BlockKey::Implicit { colon }
+        } else {
+            return Ok(None);
+        };
+        self.parse_mapping(column, key, MappingStart::Inline { parent_indent })
+            .map(Some)
+    }
+
+    // All three block entry forms share the same value and header ownership.
+    // Only a mapping value can own an indentless list.
+    fn parse_entry_value(
+        &mut self,
+        kind: EntryKind,
+        indent: usize,
+        marker: usize,
+        leading: &[YamlTrivia],
+    ) -> Result<EntryValue> {
         let line = self.source.lines[self.line];
         let text = self.source.line_text(self.line);
-        let key_start = line.text.start() + key_start_column;
-        let key_end = line.text.start()
-            + key_start_column
-            + text[key_start_column..colon].trim_ascii_end().len();
-        let key = Span::new(key_start, key_end);
-        let key_node = self.push_mapping_key_node(key);
-        let colon_span = Span::new(line.text.start() + colon, line.text.start() + colon + 1);
-        let value_start = skip_ascii_whitespace(text, colon + 1);
-        let line_value = split_line_value_comment(text, value_start, line.text.start());
-        self.reject_populated_same_line_yaml_directive(line_value)?;
-
-        let mut pair_trailing_comment = None;
-        let end;
-        let value = if let Some(block) =
-            quoted_scalar_block_from_value(self.source, self.line, self.end, line_value)
+        let start = skip_ascii_whitespace(text, marker + 1);
+        let value = split_line_value_comment(text, start, line.text.start());
+        self.reject_populated_same_line_yaml_directive(value)?;
+        let mut trailing_comment = None;
+        let mut on_marker_line = true;
+        let node = if let Some(block) =
+            quoted_scalar_block_from_value(self.source, self.line, self.end, value)
         {
-            let value = self.parse_quoted_scalar_block(block)?;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else if let Some(block) = flow_collection_block_from_value(
-            self.source,
-            self.line,
-            self.end,
-            value_start,
-            line.full.start(),
-        )
-        .and_then(FlowCollectionScan::complete)
+            self.parse_quoted_scalar_block(block)?
+        } else if let Some(id) = self.parse_entry_flow(kind, start, indent)? {
+            id
+        } else if let Some(block) =
+            block_scalar_at_value(self.source, self.line, self.end, value, indent)
         {
-            let value = self.parse_flow_collection_block(block, Vec::new())?;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else if let Some(hint) =
-            flow_collapse_hint_from_value(self.source, self.line, self.end, value_start, true)
+            on_marker_line = false;
+            self.parse_block_scalar(block)?
+        } else if kind != EntryKind::ImplicitValue
+            && let Some(id) = self.parse_compact_collection(indent, start)?
         {
-            let value = self.parse_flow_collapse_hint_collection(
-                key_start_column,
-                Vec::new(),
-                hint,
-                false,
-            )?;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else if let Some(block) = block_scalar_at_value(
-            self.source,
-            self.line,
-            self.end,
-            line_value,
-            key_start_column,
-        ) {
-            let value = self.parse_block_scalar(block)?;
-            end = self.ast.node(value).span.end();
-            Some(value)
+            id
         } else {
-            let metadata = scalar_metadata(self.source, line_value.value);
-            let value_is_empty = self.source.slice(line_value.value).trim_ascii().is_empty();
-            let property_only_value = !value_is_empty
-                && (metadata.tag.is_some() || metadata.anchor.is_some())
-                && self.source.slice(metadata.content).trim_ascii().is_empty();
+            on_marker_line = false;
+            let metadata = scalar_metadata(self.source, value.value);
             self.line += 1;
-            if value_is_empty || property_only_value {
-                pair_trailing_comment = line_value.trailing_comment;
-                let inline_directive =
-                    self.apply_same_line_yaml_directive(line_value.trailing_comment)?;
-                let nested_leading = self.take_leading_trivia()?;
-                let nested_is_target = inline_directive
-                    || leading
-                        .iter()
-                        .any(|trivia| trivia.kind == YamlTriviaKind::Directive);
-                let collapse_hint = nested_leading.is_empty().then(|| {
-                    flow_collapse_hint_from_standalone_opener(
-                        self.source,
-                        self.line,
-                        self.end,
-                        key_start_column,
-                    )
-                });
-                let indentless_sequence = self.line < self.end
-                    && sequence_line(self.source.line_text(self.line), key_start_column).is_some();
-                if let Some(Some(hint)) = collapse_hint {
-                    let nested = self.parse_flow_collapse_hint_collection(
-                        key_start_column,
-                        nested_leading,
-                        hint,
-                        nested_is_target,
-                    )?;
-                    if property_only_value {
-                        self.attach_node_properties(nested, metadata.tag, metadata.anchor)?;
+            if metadata.content.is_empty() {
+                trailing_comment = value.trailing_comment;
+                let inline_directive = self.apply_same_line_yaml_directive(trailing_comment)?;
+                let target =
+                    inline_directive || leading.iter().any(|t| t.kind == YamlTriviaKind::Directive);
+                if let Some(id) = self.parse_entry_child(kind, indent, target)? {
+                    if metadata.anchor.is_some() || metadata.tag.is_some() {
+                        self.attach_node_properties(id, metadata.tag, metadata.anchor)?;
                     }
-                    end = self.ast.node(nested).span.end();
-                    Some(nested)
-                } else if self.next_line_has_tab_indentation() {
-                    let nested = self.parse_tab_indented_opaque(nested_leading)?;
-                    if property_only_value {
-                        self.attach_node_properties(nested, metadata.tag, metadata.anchor)?;
-                    }
-                    end = self.ast.node(nested).span.end();
-                    Some(nested)
-                } else if self.line < self.end
-                    && (indentation(self.source.line_text(self.line)) > key_start_column
-                        || indentless_sequence)
-                {
-                    let nested_indent = if indentless_sequence {
-                        key_start_column
-                    } else {
-                        key_start_column + 1
-                    };
-                    let nested =
-                        self.parse_block(nested_indent, nested_leading, nested_is_target)?;
-                    if let Some(nested) = nested {
-                        if property_only_value {
-                            self.attach_node_properties(nested, metadata.tag, metadata.anchor)?;
-                        }
-                        end = self.ast.node(nested).span.end();
-                    } else {
-                        end = line.full.end();
-                    }
-                    nested
+                    id
                 } else {
-                    self.unread_trivia(nested_leading);
-                    if property_only_value {
-                        let scalar = self.push_scalar_line_with_comment(
-                            line.full.into(),
-                            line_value.value,
-                            line_value.trailing_comment,
-                            PlainScalarContinuation::None,
-                        )?;
-                        end = self.ast.node(scalar).span.end();
-                        Some(scalar)
+                    // With no child, an ordinary comment belongs to the scalar
+                    // even if it is empty. A directive must stay on the marker.
+                    let comment = if inline_directive {
+                        None
                     } else {
-                        let scalar = self.push_empty_scalar(line.full.into(), line.text.end())?;
-                        end = line.full.end();
-                        Some(scalar)
-                    }
+                        trailing_comment.take()
+                    };
+                    self.push_scalar_line_with_comment(
+                        line.full.into(),
+                        value.value,
+                        comment,
+                        PlainScalarContinuation::None,
+                    )?
                 }
             } else {
                 let scalar = self.push_scalar_line_with_comment(
                     line.full.into(),
-                    line_value.value,
-                    line_value.trailing_comment,
+                    value.value,
+                    value.trailing_comment,
                     PlainScalarContinuation::Nested {
-                        parent_indent: key_start_column,
+                        parent_indent: indent,
                     },
                 )?;
-                end = self.ast.node(scalar).span.end();
-                Some(scalar)
+                // An unsupported alias must not turn into a quoted string.
+                if kind == EntryKind::SequenceItem
+                    && value.trailing_comment.is_some()
+                    && self.source.slice(metadata.content).starts_with('*')
+                    && matches!(self.ast.node(scalar).kind, YamlAstKind::Scalar(_))
+                {
+                    self.ast
+                        .node_mut(scalar)
+                        .require_parent_entry_preservation();
+                }
+                scalar
             }
         };
+        self.preserve_entry_header(node, line.full.into(), trailing_comment);
+        Ok(EntryValue {
+            node,
+            end: self.ast.node(node).span.end(),
+            trailing_comment: trailing_comment.map(SourceSpan::new),
+            on_marker_line,
+        })
+    }
 
-        self.preserve_entry_header(value, line.full.into(), pair_trailing_comment);
-        Ok((
-            YamlMappingPair {
-                leading_trivia: leading.into(),
-                key: SourceSpan::new(key),
-                key_node,
-                colon: SourceSpan::new(colon_span),
-                line: SourceSpan::new(line.full.into()),
-                source: SourceSpan::new(Span::new(line.full.start(), end)),
-                explicit: false,
-                trailing_comment: pair_trailing_comment.map(SourceSpan::new),
-                value,
-            },
-            end,
-        ))
+    fn parse_entry_child(
+        &mut self,
+        kind: EntryKind,
+        indent: usize,
+        container_is_target: bool,
+    ) -> Result<Option<YamlNodeId>> {
+        if kind != EntryKind::SequenceItem
+            && let Some(hint) =
+                flow_collapse_hint_from_standalone_opener(self.source, self.line, self.end, indent)
+        {
+            return self
+                .parse_flow_collapse_hint_collection(indent, Vec::new(), hint, container_is_target)
+                .map(Some);
+        }
+
+        // Taking trivia applies directives. Look past comments without
+        // consuming them until we know they lead to a child of this entry.
+        // A document marker ends the search, even before an indentless list.
+        let Some(text) = (self.line..self.end)
+            .map(|line| self.source.line_text(line))
+            .find(|text| {
+                let body = text.trim_start_matches(' ');
+                !body.is_empty() && !body.starts_with('#')
+            })
+        else {
+            return Ok(None);
+        };
+        let indentless = kind != EntryKind::SequenceItem && sequence_line(text, indent).is_some();
+        if !indentless && indentation(text) <= indent && tab_in_indentation(text).is_none() {
+            return Ok(None);
+        }
+        let leading = self.take_leading_trivia()?;
+        self.parse_block(
+            if indentless { indent } else { indent + 1 },
+            leading,
+            container_is_target,
+        )
     }
 
     fn attach_node_properties(
@@ -803,13 +661,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                     scalar.tag.map(|tag| self.source.slice(tag)),
                     scalar.style,
                 );
-                // Parent properties arrive after the child was initially
-                // planned; tags can make it an explicit Markdown target.
-                node.reset_parent_entry_preservation();
             }
             YamlAstKind::Empty | YamlAstKind::Alias(_) | YamlAstKind::Opaque(_) => {}
         }
-        // A parent-line anchor arrives after the child collection was planned.
         // Keep both lines when moving it would separate the anchor from its tag
         // or reformat a collection whose anchor contains punctuation.
         let flow_properties = match &node.kind {
@@ -842,13 +696,10 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
 
     fn preserve_entry_header(
         &mut self,
-        value: Option<YamlNodeId>,
+        value: YamlNodeId,
         parent_line: Span,
         parent_comment: Option<Span>,
     ) {
-        let Some(value) = value else {
-            return;
-        };
         let node = self.ast.node(value);
         let colon_name_below = node.span.start() >= parent_line.end
             && starts_with_colon_name(self.source.slice(node.span).trim_ascii_start());
@@ -914,16 +765,19 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         if let Some(id) = parse_flow_collection(
             self.source,
             &mut self.ast,
-            &mut self.flow_collection_nodes,
             state,
-            &self.doc.state(state).template_delimiters,
-            template_spans_possible,
-            key,
-            key,
-            metadata.content,
-            None,
+            if template_spans_possible {
+                &self.doc.state(state).template_delimiters
+            } else {
+                &[]
+            },
+            FlowCollectionBlock {
+                span: key,
+                value: key,
+                collection: metadata.content,
+                trailing_comment: None,
+            },
         ) {
-            self.plan_parsed_yaml_flow_nodes();
             return Some(id);
         }
 
@@ -962,66 +816,73 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         )))
     }
 
-    pub(super) fn parse_sequence(
+    fn parse_sequence(
         &mut self,
         indent: usize,
-        first_leading: Vec<YamlTrivia>,
+        start: usize,
+        node_leading: Vec<YamlTrivia>,
     ) -> Result<YamlNodeId> {
-        let state = self
+        let mut state = self
             .engine
             .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlSequence);
+        let mut section_state = state;
+        let mut section_start = 0;
+        let mut sections = Vec::new();
         let mut items = Vec::new();
-        let node_leading = first_leading.clone();
-        let mut leading = first_leading;
-        let start = self.source.lines[self.line].full.start();
-        let mut end = start;
+        let mut leading = node_leading.clone();
 
-        while self.line < self.end {
-            let text = self.source.line_text(self.line);
-            if tab_in_indentation(text).is_some() {
-                self.unread_trivia(leading);
-                break;
-            }
-            let actual_indent = indentation(text);
-            let Some(marker_local) = sequence_line(text, indent) else {
-                self.unread_trivia(leading);
-                break;
-            };
-            if actual_indent != indent {
-                self.unread_trivia(leading);
-                break;
-            }
-
-            let (item, item_end) =
-                self.parse_sequence_item_at(indent, marker_local, std::mem::take(&mut leading))?;
-            end = item_end;
-            items.push(item);
-
+        // The caller recognized the first dash. It may follow another
+        // marker on the same line. All subsequent dashes start a line.
+        let end = loop {
+            let line = self.source.lines[self.line];
+            let marker = line.text.start() + indent;
+            let entry =
+                self.parse_entry_value(EntryKind::SequenceItem, indent, indent, &leading)?;
+            items.push(YamlSequenceItem {
+                leading_trivia: leading.into(),
+                marker: SourceSpan::new(Span::new(marker, marker + 1)),
+                line: SourceSpan::new(line.full.into()),
+                value_on_marker_line: entry.on_marker_line,
+                trailing_comment: entry.trailing_comment,
+                value: Some(entry.node),
+            });
             leading = self.take_leading_trivia()?;
-            if trivia_has_document_marker(&leading)
-                || leading
-                    .iter()
-                    .any(|trivia| trivia.kind == YamlTriviaKind::Directive)
-            {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
+            if self.line >= self.end || trivia_has_document_marker(&leading) || self.doc.skip_file {
+                break entry.end;
             }
-            if self.line >= self.end {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
+            let text = self.source.line_text(self.line);
+            if tab_in_indentation(text).is_some() || sequence_line(text, indent).is_none() {
+                break entry.end;
             }
-            if tab_in_indentation(self.source.line_text(self.line)).is_some() {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
+            if leading.iter().any(|t| t.kind == YamlTriviaKind::Directive) {
+                // A sequence-level directive still targets the next group of
+                // rows. Keeping the dashes together rules out partial compaction.
+                self.record_sequence_section(
+                    &mut sections,
+                    section_start..items.len(),
+                    section_state,
+                );
+                section_start = items.len();
+                section_state = self
+                    .engine
+                    .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlSequence);
             }
-            let next_indent = indentation(self.source.line_text(self.line));
-            if next_indent < indent {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
+        };
+        self.unread_trivia(leading);
+        if section_start != 0 {
+            self.record_sequence_section(&mut sections, section_start..items.len(), section_state);
+            // A skip or table directive before the first row ends at the next
+            // directive. Its effect is now represented by that row range.
+            let initial = self.doc.state(state);
+            if initial.preserve || initial.table_compact.is_some() {
+                state = self.doc.states.intern(DirectiveState {
+                    preserve: false,
+                    table_compact: None,
+                    ..initial.clone()
+                });
             }
         }
-
-        let id = self.push_planned_yaml_node(YamlAstNode::semantic(
+        let id = self.ast.push_node(YamlAstNode::semantic(
             YamlAstKind::Sequence(YamlSequence {
                 indent,
                 items,
@@ -1033,376 +894,27 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             node_leading,
             state,
         ));
-        self.plan_yaml_sequence_emit(id);
-        Ok(id)
-    }
-
-    fn parse_compact_sequence(&mut self, indent: usize) -> Result<YamlNodeId> {
-        let state = self
-            .engine
-            .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlSequence);
-        let start = self.source.lines[self.line].text.start() + indent;
-        let mut end = start;
-        let mut items = Vec::new();
-        let mut leading = Vec::new();
-        let mut first = true;
-
-        while self.line < self.end {
-            let text = self.source.line_text(self.line);
-            let marker_local = if first {
-                let Some(marker) = compact_sequence_marker_at(text, indent) else {
-                    break;
-                };
-                marker
-            } else {
-                let actual_indent = indentation(text);
-                let Some(marker) = sequence_line(text, indent) else {
-                    self.unread_trivia(leading);
-                    break;
-                };
-                if actual_indent != indent {
-                    self.unread_trivia(leading);
-                    break;
-                }
-                marker
-            };
-            first = false;
-
-            let (item, item_end) =
-                self.parse_sequence_item_at(indent, marker_local, std::mem::take(&mut leading))?;
-            end = item_end;
-            items.push(item);
-
-            leading = self.take_leading_trivia()?;
-            if trivia_has_document_marker(&leading)
-                || leading
-                    .iter()
-                    .any(|trivia| trivia.kind == YamlTriviaKind::Directive)
-            {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
-            }
-            if self.line >= self.end {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
-            }
-            let next_indent = indentation(self.source.line_text(self.line));
-            if next_indent < indent {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
-            }
+        if !sections.is_empty() {
+            self.doc.yaml_sequence_sections.insert(id.index(), sections);
         }
-
-        let id = self.push_planned_yaml_node(YamlAstNode::semantic(
-            YamlAstKind::Sequence(YamlSequence {
-                indent,
-                items,
-                tag: None,
-                anchor: None,
-                flow_collapse_hint: None,
-            }),
-            Span::new(start, end),
-            Vec::new(),
-            state,
-        ));
-        self.plan_yaml_sequence_emit(id);
         Ok(id)
     }
 
-    /// Parse the shared value grammar for ordinary and compact sequence entries.
-    ///
-    /// Callers own marker recognition and sequence boundaries; keeping value
-    /// precedence and parent-header preservation here prevents the two entry
-    /// forms from drifting without scanning or buffering the value again.
-    fn parse_sequence_item_at(
-        &mut self,
-        indent: usize,
-        marker_local: usize,
-        leading: Vec<YamlTrivia>,
-    ) -> Result<(YamlSequenceItem, usize)> {
-        let line = self.source.lines[self.line];
-        let text = self.source.line_text(self.line);
-        let end;
-
-        let marker = Span::new(
-            line.text.start() + marker_local,
-            line.text.start() + marker_local + 1,
-        );
-        let value_start = skip_ascii_whitespace(text, marker_local + 1);
-        let line_value = split_line_value_comment(text, value_start, line.text.start());
-        self.reject_populated_same_line_yaml_directive(line_value)?;
-
-        self.has_braced_sequence_key |=
-            super::syntax::starts_with_braced_mapping_key(&text[value_start..]);
-        let mut item_trailing_comment = None;
-        let mut value_on_marker_line = false;
-        let value = if let Some(block) =
-            quoted_scalar_block_from_value(self.source, self.line, self.end, line_value)
-        {
-            let value = self.parse_quoted_scalar_block(block)?;
-            value_on_marker_line = true;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else if let Some(block) = flow_collection_block_from_value(
-            self.source,
-            self.line,
-            self.end,
-            value_start,
-            line.full.start(),
-        )
-        .and_then(FlowCollectionScan::complete)
-        {
-            let value = self.parse_flow_collection_block(block, Vec::new())?;
-            value_on_marker_line = true;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else if let Some(hint) =
-            flow_collapse_hint_from_value(self.source, self.line, self.end, value_start, true)
-        {
-            let value =
-                self.parse_flow_collapse_hint_collection(indent, Vec::new(), hint, false)?;
-            value_on_marker_line = true;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else if let Some(block) =
-            block_scalar_at_value(self.source, self.line, self.end, line_value, indent)
-        {
-            let value = self.parse_block_scalar(block)?;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else if let Some(value) =
-            self.parse_sequence_item_explicit_mapping(indent, value_start)?
-        {
-            value_on_marker_line = true;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else if compact_sequence_marker_at(text, value_start).is_some() {
-            let value = self.parse_compact_sequence(value_start)?;
-            value_on_marker_line = true;
-            end = self.ast.node(value).span.end();
-            Some(value)
-        } else if let Some(colon) =
-            super::syntax::sequence_item_mapping_colon(self.source.slice(line_value.value))
-        {
-            let value = self.parse_inline_mapping(indent, value_start, value_start + colon)?;
-            value_on_marker_line = true;
-            end = self.ast.node(value).span.end();
-            Some(value)
+    fn record_sequence_section(
+        &self,
+        sections: &mut Vec<YamlSequenceSection>,
+        rows: std::ops::Range<usize>,
+        state: StateId,
+    ) {
+        let state = self.doc.state(state);
+        let style = if state.preserve {
+            YamlSequenceStyle::Preserve
+        } else if let Some(compact) = state.table_compact {
+            YamlSequenceStyle::Table { compact }
         } else {
-            let metadata = scalar_metadata(self.source, line_value.value);
-            let value_is_empty = self.source.slice(line_value.value).trim_ascii().is_empty();
-            let property_only_value = !value_is_empty
-                && (metadata.tag.is_some() || metadata.anchor.is_some())
-                && self.source.slice(metadata.content).trim_ascii().is_empty();
-            self.line += 1;
-            if value_is_empty || property_only_value {
-                item_trailing_comment = line_value.trailing_comment;
-                let inline_directive =
-                    self.apply_same_line_yaml_directive(line_value.trailing_comment)?;
-                let nested_leading = self.take_leading_trivia()?;
-                let nested_is_target = inline_directive
-                    || leading
-                        .iter()
-                        .any(|trivia| trivia.kind == YamlTriviaKind::Directive);
-                if self.next_line_has_tab_indentation() {
-                    let nested = self.parse_tab_indented_opaque(nested_leading)?;
-                    if property_only_value {
-                        self.attach_node_properties(nested, metadata.tag, metadata.anchor)?;
-                    }
-                    end = self.ast.node(nested).span.end();
-                    Some(nested)
-                } else if self.line < self.end
-                    && indentation(self.source.line_text(self.line)) > indent
-                {
-                    let nested = self.parse_block(indent + 1, nested_leading, nested_is_target)?;
-                    if let Some(nested) = nested {
-                        if property_only_value {
-                            self.attach_node_properties(nested, metadata.tag, metadata.anchor)?;
-                        }
-                        end = self.ast.node(nested).span.end();
-                    } else {
-                        end = line.full.end();
-                    }
-                    nested
-                } else {
-                    self.unread_trivia(nested_leading);
-                    if property_only_value {
-                        let scalar = self.push_scalar_line_with_comment(
-                            line.full.into(),
-                            line_value.value,
-                            line_value.trailing_comment,
-                            PlainScalarContinuation::None,
-                        )?;
-                        end = self.ast.node(scalar).span.end();
-                        Some(scalar)
-                    } else {
-                        let scalar = self.push_empty_scalar(line.full.into(), line.text.end())?;
-                        end = line.full.end();
-                        Some(scalar)
-                    }
-                }
-            } else {
-                let scalar = self.push_scalar_line_with_comment(
-                    line.full.into(),
-                    line_value.value,
-                    line_value.trailing_comment,
-                    PlainScalarContinuation::Nested {
-                        parent_indent: indent,
-                    },
-                )?;
-                // An alias outside the supported name syntax must not turn
-                // into a quoted string. Nested dashes reach this path too.
-                if line_value.trailing_comment.is_some()
-                    && self.source.slice(metadata.content).starts_with('*')
-                    && matches!(self.ast.node(scalar).kind, YamlAstKind::Scalar(_))
-                {
-                    self.ast
-                        .node_mut(scalar)
-                        .require_parent_entry_preservation();
-                }
-                end = self.ast.node(scalar).span.end();
-                Some(scalar)
-            }
+            return;
         };
-
-        self.preserve_entry_header(value, line.full.into(), item_trailing_comment);
-        Ok((
-            YamlSequenceItem {
-                leading_trivia: leading.into(),
-                marker: SourceSpan::new(marker),
-                line: SourceSpan::new(line.full.into()),
-                value_on_marker_line,
-                trailing_comment: item_trailing_comment.map(SourceSpan::new),
-                value,
-            },
-            end,
-        ))
-    }
-
-    fn parse_inline_mapping(
-        &mut self,
-        sequence_indent: usize,
-        key_start_column: usize,
-        colon: usize,
-    ) -> Result<YamlNodeId> {
-        let line = self.source.lines[self.line];
-        let state = self
-            .engine
-            .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlMapping);
-        let start = line.text.start() + key_start_column;
-        let mut pairs = Vec::new();
-        let (first_pair, mut end) =
-            self.parse_mapping_pair_at(key_start_column, colon, Vec::new())?;
-        pairs.push(first_pair);
-
-        let mut leading = self.take_leading_trivia()?;
-        let mut continuation_indent = None;
-        while self.line < self.end {
-            if trivia_has_document_marker(&leading) {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
-            }
-            let text = self.source.line_text(self.line);
-            let actual_indent = indentation(text);
-            if actual_indent <= sequence_indent || sequence_line(text, sequence_indent).is_some() {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
-            }
-
-            let pair_indent = *continuation_indent.get_or_insert(actual_indent);
-            let Some(colon) = mapping_colon_at(text, pair_indent) else {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
-            };
-
-            let (pair, pair_end) =
-                self.parse_mapping_pair_at(pair_indent, colon, std::mem::take(&mut leading))?;
-            end = pair_end;
-            pairs.push(pair);
-            leading = self.take_leading_trivia()?;
-        }
-        if self.line >= self.end {
-            self.unread_trivia(leading);
-        }
-
-        let id = self.push_planned_yaml_node(YamlAstNode::semantic(
-            YamlAstKind::Mapping(YamlMapping {
-                indent: key_start_column,
-                pairs,
-                tag: None,
-                anchor: None,
-                flow_collapse_hint: None,
-            }),
-            Span::new(start, end),
-            Vec::new(),
-            state,
-        ));
-        self.plan_yaml_contextual_child_emits(id);
-        Ok(id)
-    }
-
-    fn parse_sequence_item_explicit_mapping(
-        &mut self,
-        sequence_indent: usize,
-        key_marker_column: usize,
-    ) -> Result<Option<YamlNodeId>> {
-        let line = self.source.lines[self.line];
-        let text = self.source.line_text(self.line);
-        if explicit_indicator_at(text, key_marker_column, b'?').is_none() {
-            return Ok(None);
-        }
-
-        let state = self
-            .engine
-            .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlMapping);
-        let start = line.full.start();
-        let mut pairs = Vec::new();
-        let (first_pair, mut end) =
-            self.parse_explicit_mapping_pair_at(key_marker_column, Vec::new())?;
-        pairs.push(first_pair);
-
-        let mut leading = self.take_leading_trivia()?;
-        let mut continuation_indent = None;
-        while self.line < self.end {
-            if trivia_has_document_marker(&leading) {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
-            }
-            let text = self.source.line_text(self.line);
-            let actual_indent = indentation(text);
-            if actual_indent <= sequence_indent || sequence_line(text, sequence_indent).is_some() {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
-            }
-
-            let pair_indent = *continuation_indent.get_or_insert(actual_indent);
-            let Some(key) = BlockKey::at(text, pair_indent) else {
-                self.unread_trivia(std::mem::take(&mut leading));
-                break;
-            };
-            let (pair, pair_end) = self.parse_block_pair(pair_indent, key, leading)?;
-            end = pair_end;
-            pairs.push(pair);
-            leading = self.take_leading_trivia()?;
-        }
-        if self.line >= self.end {
-            self.unread_trivia(leading);
-        }
-
-        let id = self.push_planned_yaml_node(YamlAstNode::semantic(
-            YamlAstKind::Mapping(YamlMapping {
-                indent: key_marker_column,
-                pairs,
-                tag: None,
-                anchor: None,
-                flow_collapse_hint: None,
-            }),
-            Span::new(start, end),
-            Vec::new(),
-            state,
-        ));
-        self.plan_yaml_contextual_child_emits(id);
-        Ok(Some(id))
+        sections.push(YamlSequenceSection { rows, style });
     }
 
     fn parse_plain_scalar_line(
@@ -1451,9 +963,11 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 self.parse_block(indent, nested_leading, container_is_target)?
                     .expect("prechecked flow collapse hint has a block collection target")
             }
-            FlowCollapseRest::InlineMapping { key_start, colon } => {
-                self.parse_inline_mapping(parent_indent, key_start, colon)?
-            }
+            FlowCollapseRest::InlineMapping { key_start, colon } => self.parse_mapping(
+                key_start,
+                BlockKey::Implicit { colon },
+                MappingStart::Inline { parent_indent },
+            )?,
         };
         self.mark_flow_collapse_hint(id, opener_line.full.start(), hint.opener);
         self.ast.node_mut(id).leading_trivia = leading.into();
@@ -1474,12 +988,37 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         }
     }
 
-    fn parse_opaque_flow(
+    fn parse_entry_flow(
         &mut self,
-        block: Span,
-        leading: Vec<YamlTrivia>,
+        kind: EntryKind,
+        start: usize,
+        indent: usize,
     ) -> Result<Option<YamlNodeId>> {
-        self.parse_opaque_flow_node(block, leading).map(Some)
+        match flow_entry_at(self.source, self.line, self.end, start) {
+            Some(FlowEntry::BracedKey) => {
+                self.has_braced_sequence_key |= kind == EntryKind::SequenceItem;
+                return Ok(None);
+            }
+            Some(FlowEntry::Collection(block)) => {
+                self.parse_flow_collection_block(block, Vec::new())
+            }
+            Some(FlowEntry::Collapse(hint)) => {
+                self.parse_flow_collapse_hint_collection(indent, Vec::new(), hint, false)
+            }
+            Some(FlowEntry::Unclosed) => self.parse_unclosed_flow(Vec::new()),
+            None => return Ok(None),
+        }
+        .map(Some)
+    }
+
+    fn parse_unclosed_flow(&mut self, leading: Vec<YamlTrivia>) -> Result<YamlNodeId> {
+        // A genuine unclosed collection has no known end. Keep its remaining
+        // source together, including lines that resemble block entries.
+        let span = Span::new(
+            self.source.lines[self.line].full.start(),
+            self.source.lines[self.end - 1].full.end(),
+        );
+        self.parse_opaque_flow_node(span, leading)
     }
 
     fn parse_tab_indented_opaque(&mut self, leading: Vec<YamlTrivia>) -> Result<YamlNodeId> {
@@ -1501,7 +1040,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             ));
         }
         self.line = self.source.line_at_byte(block.end.saturating_sub(1)) + 1;
-        Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
+        Ok(self.ast.push_node(YamlAstNode::semantic(
             YamlAstKind::Opaque(YamlOpaque {
                 reason: YamlOpaqueReason::UnsupportedLine,
             }),
@@ -1527,12 +1066,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             .engine
             .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlUnsupported);
         let state_value = self.doc.state(state);
-        let mut scan = scan_yaml_lines(self.source, block);
-        if let Some(first) = scan.lines.first_mut()
-            && self.source.slice(first.content).starts_with('\u{feff}')
-        {
-            first.indent = first.indent.saturating_sub('\u{feff}'.len_utf8());
-        }
+        let scan = scan_yaml_lines(self.source, block);
         if state_value.markdown_target
             || state_value.embedded_formatter.is_some()
             || state_value.table_compact.is_some()
@@ -1545,7 +1079,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             ));
         }
         self.line = end_line;
-        Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
+        Ok(self.ast.push_node(YamlAstNode::semantic(
             YamlAstKind::Opaque(YamlOpaque {
                 reason: YamlOpaqueReason::UnsupportedLine,
             }),
@@ -1553,10 +1087,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             leading,
             state,
         )))
-    }
-
-    fn next_line_has_tab_indentation(&self) -> bool {
-        self.line < self.end && tab_in_indentation(self.source.line_text(self.line)).is_some()
     }
 
     fn parse_opaque_flow_node(
@@ -1580,7 +1110,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             ));
         }
         self.line = self.source.line_at_byte(block.end.saturating_sub(1)) + 1;
-        Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
+        Ok(self.ast.push_node(YamlAstNode::semantic(
             YamlAstKind::Opaque(YamlOpaque {
                 reason: YamlOpaqueReason::UnsupportedFlow,
             }),
@@ -1599,7 +1129,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let metadata = scalar_metadata(self.source, block.value);
         let source = self.source.slice(metadata.content).trim_ascii();
         self.line = self.source.line_at_byte(block.full.end().saturating_sub(1)) + 1;
-        Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
+        Ok(self.ast.push_node(YamlAstNode::semantic(
             YamlAstKind::Scalar(YamlScalar {
                 style: scalar_style(source),
                 semantic: scalar_semantic_with_tag(
@@ -1635,7 +1165,12 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let state = self.engine.state_for_yaml_node(&mut self.doc, target);
         let checkpoint = self.ast.nodes.len();
         let template_spans_possible = self.template_spans_possible_for_state(state);
-        let Some(id) = self.parse_recognized_flow_collection(block, state, template_spans_possible)
+        let delimiters = if template_spans_possible {
+            self.doc.state(state).template_delimiters.as_slice()
+        } else {
+            &[]
+        };
+        let Some(id) = parse_flow_collection(self.source, &mut self.ast, state, delimiters, block)
         else {
             if let Some(engine) = engine_checkpoint {
                 self.engine = engine;
@@ -1647,7 +1182,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         };
         if let Err(err) = self.validate_flow_collection_directive_target(state, block.value) {
             self.ast.nodes.truncate(checkpoint);
-            self.flow_collection_nodes.clear();
             return Err(err);
         }
         // Properties on a line such as "--- &db:1" belong to the root,
@@ -1663,48 +1197,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.ast.node_mut(id).require_parent_entry_preservation();
         }
         self.ast.node_mut(id).leading_trivia = leading.into();
-        self.plan_parsed_yaml_flow_nodes();
         self.line = self.source.line_at_byte(block.span.end.saturating_sub(1)) + 1;
         Ok(id)
-    }
-
-    fn parse_recognized_flow_collection(
-        &mut self,
-        block: FlowCollectionBlock,
-        state: StateId,
-        template_spans_possible: bool,
-    ) -> Option<YamlNodeId> {
-        let delimiters = &self.doc.state(state).template_delimiters;
-        if let Some(recognized) = self
-            .recognized_flow
-            .take_if(|parsed| parsed.value == block.value)
-        {
-            // Recognition uses YAML syntax alone. Active template delimiters can
-            // change token boundaries, so those values still need the configured parser.
-            if !template_spans_possible
-                || !source_may_contain_template_span(
-                    self.source.slice(block.collection),
-                    delimiters,
-                )
-            {
-                let id =
-                    recognized.append_to(&mut self.ast, &mut self.flow_collection_nodes, state);
-                self.ast.node_mut(id).span = SourceSpan::new(block.span);
-                return Some(id);
-            }
-        }
-        parse_flow_collection(
-            self.source,
-            &mut self.ast,
-            &mut self.flow_collection_nodes,
-            state,
-            delimiters,
-            template_spans_possible,
-            block.span,
-            block.value,
-            block.collection,
-            block.trailing_comment,
-        )
     }
 
     fn parse_block_scalar(&mut self, block: BlockScalar) -> Result<YamlNodeId> {
@@ -1727,7 +1221,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             None
         };
         self.line = self.source.line_at_byte(block.full.end().saturating_sub(1)) + 1;
-        Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
+        Ok(self.ast.push_node(YamlAstNode::semantic(
             YamlAstKind::Scalar(YamlScalar {
                 style,
                 semantic: YamlScalarSemantic::String,
@@ -1784,30 +1278,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         )))
     }
 
-    fn push_empty_scalar(&mut self, span: Span, at: usize) -> Result<YamlNodeId> {
-        let state = self
-            .engine
-            .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlScalar);
-        self.validate_inline_scalar_directive_target(state, Span::empty(at))?;
-        Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
-            YamlAstKind::Scalar(YamlScalar {
-                style: YamlScalarStyle::Plain,
-                semantic: YamlScalarSemantic::Null,
-                value: SourceSpan::empty(at),
-                header: None,
-                block_header: None,
-                body: None,
-                nested: None,
-                tag: None,
-                anchor: None,
-                trailing_comment: None,
-            }),
-            span,
-            Vec::new(),
-            state,
-        )))
-    }
-
     fn push_scalar_line_with_comment(
         &mut self,
         mut span: Span,
@@ -1840,7 +1310,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let source = self.source.slice(metadata.content).trim_ascii();
         if alias_scalar(source) {
             self.validate_non_scalar_value_directive_target(state, metadata.content)?;
-            return Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
+            return Ok(self.ast.push_node(YamlAstNode::semantic(
                 YamlAstKind::Alias(YamlAlias {
                     value: SourceSpan::new(metadata.content),
                     trailing_comment: trailing_comment.map(SourceSpan::new),
@@ -1851,13 +1321,13 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             )));
         }
         let style = scalar_style(source);
-        // A quote or bracket can hide a real comment. A literal hash after
-        // non-ASCII whitespace can look like a comment in flow style. Keep
-        // both in block style without losing a literal hash's continuation.
+        // A literal hash after non-ASCII whitespace can look like a comment
+        // in flow style. Preserve it without losing any continuation lines.
         if style == YamlScalarStyle::Plain
-            && source
-                .match_indices('#')
-                .any(|(i, _)| super::syntax::comment_can_start(source, 0, i))
+            && (trailing_comment.is_some() && super::syntax::plain_comment_is_ambiguous(source)
+                || source
+                    .match_indices('#')
+                    .any(|(i, _)| super::syntax::comment_can_start(source, 0, i)))
         {
             if self.doc.state(state).markdown_target {
                 return Err(yaml_error_at(
@@ -1884,7 +1354,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.reject_same_line_yaml_directive(trailing_comment)?;
         }
         let source = self.source.slice(metadata.content).trim_ascii();
-        Ok(self.push_planned_yaml_node(YamlAstNode::semantic(
+        Ok(self.ast.push_node(YamlAstNode::semantic(
             YamlAstKind::Scalar(YamlScalar {
                 style,
                 semantic: scalar_semantic_with_tag(

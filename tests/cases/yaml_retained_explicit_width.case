@@ -1,0 +1,15 @@
+-- args
+format --stdin-file-path input.yaml --line-width 17 --verify
+-- stdin
+a: [a,b]
+? key
+# keep
+: [title: very long label]
+-- stdout
+a: [a, b]
+? key
+# keep
+: [title: very long label]
+-- stderr
+-- status
+0

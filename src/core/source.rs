@@ -251,6 +251,18 @@ impl SourceBuffer {
         self.slice(self.lines[index].full)
     }
 
+    /// Indices of the physical lines covered by a source span. A span
+    /// ending at the next line's first byte excludes that line.
+    pub(crate) fn line_indices(&self, range: Span) -> std::ops::Range<usize> {
+        let start = self
+            .lines
+            .partition_point(|line| line.full.end() <= range.start);
+        let end = self
+            .lines
+            .partition_point(|line| line.full.start() < range.end);
+        start..end
+    }
+
     pub fn line_at_byte(&self, byte: usize) -> usize {
         match self
             .lines

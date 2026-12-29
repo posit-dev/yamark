@@ -1,0 +1,24 @@
+-- args
+format --stdin-file-path input.yaml --line-width 16 --verify
+-- stdin
+--- {"--- foo": test}
+--- {... bar: [a,b]}
+--- {"\x2d-- foo": x, other: 1}
+---
+mapping: {"--- foo": test}
+-- stdout
+---
+"--- foo": test
+---
+"... bar":
+  - a
+  - b
+---
+"\x2d-- foo": x
+other: 1
+---
+mapping:
+  --- foo: test
+-- stderr
+-- status
+0

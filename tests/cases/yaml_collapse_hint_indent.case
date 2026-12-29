@@ -1,0 +1,33 @@
+-- args
+format --stdin-file-path input.yaml --line-width 16 --verify
+-- stdin
+root:
+    id: 1
+    tags: [
+      - alpha
+      - beta
+    ok: [x,y]
+rows:
+    - {name: a
+      kind: scalar
+    - [a,b]
+short:
+    tags: [
+      - a
+      - b
+-- stdout
+root:
+    id: 1
+    tags: [
+      - alpha
+      - beta
+    ok: [x, y]
+rows:
+    - {name: a
+      kind: scalar
+    - [a, b]
+short:
+  tags: [a, b]
+-- stderr
+-- status
+0

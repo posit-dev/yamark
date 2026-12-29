@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+rows:
+  # fmt: markdown
+  - a: b
+    c: d
+  - a: e
+    c: f
+-- stdout
+rows:
+  # fmt: markdown
+  - a: |
+      b
+    c: d
+  - {a: e, c: f}
+-- stderr
+-- status
+0

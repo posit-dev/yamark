@@ -53,7 +53,18 @@ fn cli_cases() {
             let cwd = fixture["cwd"].as_str().unwrap_or(".");
             command.current_dir(repo.path().join(cwd));
         }
-        command.args(split_args(&case.args));
+        let args = split_args(&case.args);
+        // Reuse the exact command and its working directory. Unchanged
+        // transcripts already exercise the second input on the first run.
+        let check_yaml_again = case.status == 0
+            && !case.stdout.is_empty()
+            && case.stdin != case.stdout
+            && args.first().is_some_and(|arg| arg == "format")
+            && args.windows(2).any(|pair| {
+                pair[0] == "--stdin-file-path"
+                    && (pair[1].ends_with(".yaml") || pair[1].ends_with(".yml"))
+            });
+        command.args(args);
         command.write_stdin(case.stdin);
         command.env("NO_COLOR", "1");
         let assert = command.assert().code(case.status);
@@ -70,6 +81,18 @@ fn cli_cases() {
             "stderr mismatch in {}",
             path.display()
         );
+        if check_yaml_again {
+            let repeated = command
+                .write_stdin(case.stdout.as_bytes())
+                .assert()
+                .success();
+            assert_eq!(
+                std::str::from_utf8(&repeated.get_output().stdout).unwrap(),
+                case.stdout,
+                "second pass changed {}",
+                path.display()
+            );
+        }
         if let Some(files) = case.git_worktree {
             let repo = repo.as_ref().expect("git-worktree needs git-fixture");
             for (name, expected) in files {

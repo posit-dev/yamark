@@ -1,0 +1,20 @@
+-- args
+format --stdin-file-path input.yaml --line-width 16 --verify
+-- stdin
+items: ["?q=x,y", xyz]
+next: [a,b]
+---
+{":q": [something, else], other: x}
+-- stdout
+items:
+  - ?q=x,y
+  - xyz
+next: [a, b]
+---
+:q:
+  - something
+  - else
+other: x
+-- stderr
+-- status
+0

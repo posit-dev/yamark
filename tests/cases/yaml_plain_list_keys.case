@@ -1,0 +1,15 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+- D'Angelo: [a,b]
+- api:v1: [a,b]
+- label: [a,b]
+- status # example: [a,b]
+-- stdout
+- D'Angelo: [a, b]
+- api:v1: [a, b]
+- label: [a, b]
+- status # example: [a,b]
+-- stderr
+-- status
+0

@@ -1,0 +1,12 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+﻿    - |
+      hi
+    # fmt: markdown
+    - hello
+-- stdout
+-- stderr
+input.yaml:1:1: error: formatting this BOM-prefixed YAML root is unsupported
+-- status
+1

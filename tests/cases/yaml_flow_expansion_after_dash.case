@@ -5,12 +5,20 @@ options: [title: legend,height: 400]
 ---
 - {k: [title: legend, height: 400]}
 - [a,b]
+---
+- {k: [title: legends, height: 400]}
+- [a,b]
 -- stdout
 options:
   - title: legend
   - height: 400
 ---
-- {k: [title: legend, height: 400]}
+- k:
+  - title: legend
+  - height: 400
+- [a, b]
+---
+- {k: [title: legends, height: 400]}
 - [a,b]
 -- stderr
 -- status

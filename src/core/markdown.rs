@@ -181,9 +181,9 @@ fn parse_markdown_blocks(
     let mut doc = Document::new(DocumentKind::Markdown, range);
     doc.options = options;
     let mut engine = DirectiveEngine::for_document(&mut doc, config.template_delimiters.clone());
-    let start_line = first_line_index(source, range);
-    let mut i = start_line;
-    let end_line = end_line_index(source, range);
+    let lines = source.line_indices(range);
+    let mut i = lines.start;
+    let end_line = lines.end;
     let document = matches!(scope, MarkdownScope::Document);
     // Quarto can read metadata after leading whitespace or a BOM, even
     // when the Markdown parser below does not recognize the delimiters.
@@ -296,7 +296,7 @@ fn parse_markdown_blocks(
             )
         })? {
             let directive =
-                infer_markdown_directive_scope(source, start_line, i, end_line, directive)
+                infer_markdown_directive_scope(source, lines.start, i, end_line, directive)
                     .map_err(|message| {
                         markdown_error_at(
                             source,
@@ -1420,18 +1420,6 @@ fn markdown_line_starts_target(source: &SourceBuffer, line: usize, end: usize) -
             || footnote_definition_at(text)
             || code_fence_at(text).is_some()
             || !raw_sensitive_at(text))
-}
-
-fn first_line_index(source: &SourceBuffer, range: Span) -> usize {
-    source
-        .lines
-        .partition_point(|line| line.full.end() <= range.start)
-}
-
-fn end_line_index(source: &SourceBuffer, range: Span) -> usize {
-    source
-        .lines
-        .partition_point(|line| line.full.start() < range.end)
 }
 
 fn markdown_on_directive_line(text: &str) -> bool {

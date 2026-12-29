@@ -1,0 +1,14 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+? target
+: {api:v1: dev}: prod
+other: [a,b]
+-- stdout
+? target
+:
+  {api:v1: dev}: prod
+other: [a, b]
+-- stderr
+-- status
+0

@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+pattern: '^\['
+other: [a,b]
+---
+- example: value[
+  ports: [80,443]
+- one{two
+-- stdout
+pattern: ^\[
+other: [a, b]
+---
+- example: value[
+  ports: [80, 443]
+- one{two
+-- stderr
+-- status
+0

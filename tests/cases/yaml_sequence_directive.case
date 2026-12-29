@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+items:
+  - first
+  # fmt: compact
+  - second
+neighbors:
+  - one
+  - two
+-- stdout
+items:
+  - first
+  # fmt: compact
+  - second
+neighbors: [one, two]
+-- stderr
+-- status
+0
