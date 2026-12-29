@@ -28,7 +28,6 @@ use crate::core::yaml_model::{
 };
 use crate::core::yaml_scan::{DocumentMarkerKind, scan_yaml_lines};
 use crate::diagnostic::Result;
-pub(crate) use block_scalar::{InlineMarkdownPlan, resolve_inline_markdown_plan};
 pub use emit::YamlEmissionStats;
 pub(crate) use emit::emit_planned_yaml_document_with_stats;
 use plan::YamlPlanRefresh;

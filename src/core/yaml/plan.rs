@@ -5,8 +5,7 @@
 
 use super::block_scalar::{
     block_scalar_body_reindent_is_safe, block_scalar_following_comment_indent,
-    inline_markdown_scalar_is_renderable, markdown_block_scalar_body_is_empty,
-    resolve_inline_markdown_plan, yaml_scalar_keeps_parent_header,
+    markdown_block_scalar_body_is_empty, yaml_scalar_keeps_parent_header,
 };
 use super::inline::{
     Inline, InlineOutput, compact_root_collection_allowed,
@@ -263,11 +262,7 @@ impl YamlPlanner<'_> {
             self.ast.node_mut(id).must_preserve_source = Some(keep);
         }
         let plan = self.initial_plan(id);
-        self.may_need_markdown_finalization |= matches!(
-            plan,
-            YamlEmitPlan::Rendered(YamlRenderedKind::InlineMarkdownScalar)
-                | YamlEmitPlan::NestedMarkdownBlockScalar { .. }
-        );
+        self.may_need_markdown_finalization |= plan.formats_markdown_body();
         // An external formatter can decline at write time. It keeps the
         // original block margin whether it formats the body or skips it.
         let requires_source_indent = matches!(
@@ -277,14 +272,6 @@ impl YamlPlanner<'_> {
         let node = self.ast.node_mut(id);
         node.emit = plan;
         node.requires_source_indent = requires_source_indent;
-        if matches!(
-            node.emit,
-            YamlEmitPlan::Rendered(YamlRenderedKind::InlineMarkdownScalar)
-        ) {
-            let state = self.doc.state(node.state);
-            let options = state.markdown_options(state.yaml_options(self.options));
-            resolve_inline_markdown_plan(self.source, node, options);
-        }
     }
 
     // A verbatim child pins the margin of its entire block collection.
@@ -615,7 +602,7 @@ impl YamlPlanner<'_> {
         options: FormatOptions,
     ) -> YamlEmitPlan {
         let state = self.doc.state(node.state);
-        let markdown = yaml_scalar_is_markdown_target(self.source, self.doc, scalar, node);
+        let markdown = yaml_scalar_is_markdown_target(self.source, state, scalar);
         if scalar.body.is_some() {
             if markdown && markdown_block_scalar_body_is_empty(self.source, scalar) {
                 // An embedded formatter still needs a literal block on the next pass.
@@ -637,7 +624,7 @@ impl YamlPlanner<'_> {
             }
         } else if markdown && scalar.value.is_empty() {
             return YamlEmitPlan::rendered_shape(YamlRenderedKind::EmptyMarkdownScalar);
-        } else if markdown && inline_markdown_scalar_is_renderable(self.source, scalar) {
+        } else if scalar.nested.is_some() {
             return YamlEmitPlan::rendered_shape(YamlRenderedKind::InlineMarkdownScalar);
         } else if scalar.value.is_empty() && !scalar.has_properties() {
             return YamlEmitPlan::None;

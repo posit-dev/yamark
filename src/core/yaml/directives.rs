@@ -257,9 +257,6 @@ pub(super) fn patch_nested_markdown_documents(
         let Some(nested) = scalar.nested else {
             continue;
         };
-        if scalar.body.is_none() {
-            continue;
-        }
         nested_markdown.push((nested as usize, node.state));
     }
     for (nested, state) in nested_markdown {

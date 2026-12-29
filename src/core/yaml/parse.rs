@@ -1,9 +1,9 @@
 //! Block mappings, sequences, scalar nodes, and source-preserving parse boundaries.
 
 use super::YamlParser;
-use super::block_scalar::{block_scalar_body_indent, reindent_block_lines};
+use super::block_scalar::markdown_scalar_source;
 use super::flow_parse::parse_flow_collection;
-use super::policy::{name_has_punctuation, yaml_tag_is_markdown};
+use super::policy::{name_has_punctuation, yaml_scalar_is_markdown_target};
 use super::scalar::{scalar_semantic_with_tag, scalar_semantic_with_tag_and_style};
 use super::syntax::{
     BlockScalar, FlowCollapseHint, FlowCollapseRest, FlowCollectionBlock, FlowCollectionScan,
@@ -21,12 +21,11 @@ use super::syntax::{
 };
 use crate::config::Config;
 use crate::core::directives::{DirectiveState, DirectiveTargetKind, StateId};
-use crate::core::source::{SourceBuffer, SourceSpan, Span};
+use crate::core::source::{SourceSpan, Span};
 use crate::core::yaml_model::{
-    YamlAlias, YamlAstKind, YamlAstNode, YamlBlockScalarHeader, YamlMapping, YamlMappingPair,
-    YamlNodeId, YamlOpaque, YamlOpaqueReason, YamlScalar, YamlScalarSemantic, YamlScalarStyle,
-    YamlSequence, YamlSequenceItem, YamlSequenceSection, YamlSequenceStyle, YamlTrivia,
-    YamlTriviaKind,
+    YamlAlias, YamlAstKind, YamlAstNode, YamlMapping, YamlMappingPair, YamlNodeId, YamlOpaque,
+    YamlOpaqueReason, YamlScalar, YamlScalarSemantic, YamlScalarStyle, YamlSequence,
+    YamlSequenceItem, YamlSequenceSection, YamlSequenceStyle, YamlTrivia, YamlTriviaKind,
 };
 use crate::core::yaml_scan::scan_yaml_lines;
 use crate::diagnostic::{Result, YamarkError};
@@ -676,20 +675,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         {
             node.require_parent_entry_preservation();
         }
-        if let YamlAstKind::Scalar(scalar) = &node.kind
-            && scalar.nested.is_none()
-            && scalar
-                .tag
-                .is_some_and(|tag| yaml_tag_is_markdown(self.source.slice(tag)))
-            && let Some(body) = scalar.body
-        {
-            let header = scalar.block_header.expect("block scalars have headers");
-            let state = node.state;
-            let nested = self.parse_markdown_block_scalar(body.span(), header, state)?;
-            let YamlAstKind::Scalar(scalar) = &mut self.ast.node_mut(node_id).kind else {
-                unreachable!("scalar properties do not change node kind");
-            };
-            scalar.nested = nested;
+        if matches!(node.kind, YamlAstKind::Scalar(_)) && tag.is_some() {
+            self.parse_markdown_scalar(node_id)?;
         }
         Ok(())
     }
@@ -727,11 +714,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         // from `scope=next` directives. Revisit this if a file-scoped target or
         // embedded-formatter directive is added.
         if scalar.value.start() < parent_line.end
-            || state.markdown_target
             || state.embedded_formatter.is_some()
-            || scalar
-                .tag
-                .is_some_and(|tag| yaml_tag_is_markdown(self.source.slice(tag)))
+            || yaml_scalar_is_markdown_target(self.source, state, scalar)
         {
             return;
         }
@@ -1129,8 +1113,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let metadata = scalar_metadata(self.source, block.value);
         let source = self.source.slice(metadata.content).trim_ascii();
         self.line = self.source.line_at_byte(block.full.end().saturating_sub(1)) + 1;
-        Ok(self.ast.push_node(YamlAstNode::semantic(
-            YamlAstKind::Scalar(YamlScalar {
+        self.push_scalar_value(
+            YamlScalar {
                 style: scalar_style(source),
                 semantic: scalar_semantic_with_tag(
                     source,
@@ -1144,11 +1128,10 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 tag: metadata.tag.map(SourceSpan::new),
                 anchor: metadata.anchor.map(SourceSpan::new),
                 trailing_comment: block.trailing_comment.map(SourceSpan::new),
-            }),
+            },
             block.full,
-            Vec::new(),
             state,
-        )))
+        )
     }
 
     fn parse_flow_collection_block(
@@ -1208,63 +1191,64 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlScalar);
         let state_value = self.doc.state(state);
         let metadata = scalar_metadata(self.source, block.value);
-        let tagged_markdown = metadata
-            .tag
-            .is_some_and(|tag| yaml_tag_is_markdown(self.source.slice(tag)));
         let style = block_scalar_style(self.source.slice(block.header));
         if state_value.embedded_formatter.is_some() && style != YamlScalarStyle::LiteralBlock {
             return Err(self.embedded_formatter_target_error(state, block.value));
         }
-        let nested = if state_value.markdown_target || tagged_markdown {
-            self.parse_markdown_block_scalar(block.body, block.header_info, state)?
-        } else {
-            None
-        };
         self.line = self.source.line_at_byte(block.full.end().saturating_sub(1)) + 1;
-        Ok(self.ast.push_node(YamlAstNode::semantic(
-            YamlAstKind::Scalar(YamlScalar {
+        self.push_scalar_value(
+            YamlScalar {
                 style,
                 semantic: YamlScalarSemantic::String,
                 value: SourceSpan::new(block.value),
                 header: Some(SourceSpan::new(block.header)),
                 block_header: Some(block.header_info),
                 body: Some(SourceSpan::new(block.body)),
-                nested,
+                nested: None,
                 tag: metadata.tag.map(SourceSpan::new),
                 anchor: metadata.anchor.map(SourceSpan::new),
                 trailing_comment: block.trailing_comment.map(SourceSpan::new),
-            }),
+            },
             block.full,
-            Vec::new(),
             state,
-        )))
+        )
     }
 
-    fn parse_markdown_block_scalar(
+    fn push_scalar_value(
         &mut self,
-        body: Span,
-        header: YamlBlockScalarHeader,
+        scalar: YamlScalar,
+        span: Span,
         state: StateId,
-    ) -> Result<Option<u32>> {
-        if self.doc.state(state).preserve {
-            return Ok(None);
-        }
-        // YAML indentation is structural, not Markdown code indentation. Keep
-        // the content layout in its own source before parsing nested Markdown.
-        let source_body = self.source.slice(body);
-        let Some(indent) = header
-            .indent
-            .map(|indent| header.base_indent + indent as usize)
-            .or_else(|| block_scalar_body_indent(source_body))
-        else {
-            // A block of only blank lines has no implicit margin to restore.
-            return Ok(None);
+    ) -> Result<YamlNodeId> {
+        let id = self.ast.push_node(YamlAstNode::semantic(
+            YamlAstKind::Scalar(scalar),
+            span,
+            Vec::new(),
+            state,
+        ));
+        self.parse_markdown_scalar(id)?;
+        Ok(id)
+    }
+
+    // An inline value can become a block. Both spellings must put front
+    // matter and fences in the same order in the verification tree.
+    fn parse_markdown_scalar(&mut self, id: YamlNodeId) -> Result<()> {
+        let node = self.ast.node_mut(id);
+        let YamlAstKind::Scalar(scalar) = &mut node.kind else {
+            unreachable!("scalar value")
         };
-        let (line, column) = self.source.line_column_at_byte(body.start);
-        let nested_source = SourceBuffer::new(reindent_block_lines(source_body, indent, 0))
-            .with_diagnostic_origin(line, column + indent);
+        let state = self.doc.state(node.state);
+        if scalar.nested.is_some()
+            || state.preserve
+            || !yaml_scalar_is_markdown_target(self.source, state, scalar)
+        {
+            return Ok(());
+        }
+        let Some(nested_source) = markdown_scalar_source(self.source, scalar) else {
+            return Ok(());
+        };
         let range = Span::new(0, nested_source.as_str().len());
-        let options = self.doc.state(state).markdown_options(self.options);
+        let options = state.markdown_options(self.options);
         let mut nested = if self.plan_emits {
             crate::core::markdown::parse_markdown(&nested_source, range, options, self.config)?
         } else {
@@ -1276,9 +1260,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             )?
         };
         nested.source = Some(nested_source);
-        Ok(Some(compact_nested_document_index(
-            self.doc.push_nested(nested),
-        )))
+        scalar.nested = Some(compact_nested_document_index(self.doc.push_nested(nested)));
+        Ok(())
     }
 
     fn push_scalar_line_with_comment(
@@ -1357,8 +1340,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.reject_same_line_yaml_directive(trailing_comment)?;
         }
         let source = self.source.slice(metadata.content).trim_ascii();
-        Ok(self.ast.push_node(YamlAstNode::semantic(
-            YamlAstKind::Scalar(YamlScalar {
+        self.push_scalar_value(
+            YamlScalar {
                 style,
                 semantic: scalar_semantic_with_tag(
                     source,
@@ -1372,11 +1355,10 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 tag: metadata.tag.map(SourceSpan::new),
                 anchor: metadata.anchor.map(SourceSpan::new),
                 trailing_comment: trailing_comment.map(SourceSpan::new),
-            }),
+            },
             span,
-            Vec::new(),
             state,
-        )))
+        )
     }
 
     fn take_plain_scalar_continuation(

@@ -40,7 +40,9 @@ Preserving a mapping value or sequence item includes its parent entry header, ev
 
 Compact sequence ancestors can share a physical header with a preserved child. Emission records the ancestor prefix's output boundary so copying that header replaces the already-emitted markers once; later siblings keep their own output. Explicitly formatted scalars retain parent comments and intervening trivia in place, with the same container indentation constraint as preserved values.
 
-Markdown block scalars are parsed when their Markdown target becomes known, including tags attached from a parent line. Their owned source removes YAML indentation before Markdown parsing and retains an origin for diagnostic coordinates. Explicit indentation indicators use the enclosing YAML parent's indentation, including when the header starts on a later line. Emission restores YAML indentation around the formatted Markdown; byte spans and line indexes remain local to the owned source.
+The parser builds a nested document when it recognizes a Markdown scalar, including a tag on the parent line. It decodes inline text and removes YAML indentation from block bodies. This keeps front matter and fenced YAML in the same order in the verification tree when an inline value becomes a block. Both forms use the enclosing document's formatter configuration.
+
+The nested source retains an origin for diagnostics. Byte spans and line indexes remain local to that source. Explicit indentation indicators use the enclosing YAML parent's indentation, including when the header starts on a later line. Emission restores YAML indentation around the formatted Markdown.
 
 Ordinary Markdown wrapping plans are created and resolved one node at a time after directive policy settles. Explicit Markdown targets still prepare during parsing to retain diagnostic and skip precedence. Validation keeps the parsed structure without allocating ordinary emission drafts. Scalar spelling alternatives share a temporary decoded value, and wrapped YAML lines borrow slices of that value rather than copying each line.
 

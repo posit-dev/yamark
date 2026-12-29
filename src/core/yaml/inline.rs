@@ -110,7 +110,7 @@ fn can_embed_in_flow(source: &SourceBuffer, document: &Document, node: &YamlAstN
     // its own scalar emitter, and its directive must still reach that scalar.
     flow_trailing_comment(&node.kind).is_none()
         && !matches!(&node.kind, YamlAstKind::Scalar(scalar)
-            if yaml_scalar_is_markdown_target(source, document, scalar, node))
+            if yaml_scalar_is_markdown_target(source, document.state(node.state), scalar))
 }
 
 pub(super) fn flow_key_separator(key: &YamlAstNode) -> &'static str {

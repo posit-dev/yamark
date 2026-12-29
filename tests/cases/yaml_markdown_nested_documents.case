@@ -1,0 +1,25 @@
+-- args
+format --stdin-file-path input.yaml --verify --config tests/fixtures/fence_info_formatters.toml
+-- stdin
+!!str body: !md "---\ntitle: Test\n---\n"
+sample: !md "```yaml\nitems: [a,b]\n```\n"
+# fmt: markdown
+api:v1: "```{r}\n#| fig-width: [3,4]\nx=1\n```\n"
+-- stdout
+!!str body: !md |
+  ---
+  title: Test
+  ---
+sample: !md |
+  ```yaml
+  items: [a, b]
+  ```
+# fmt: markdown
+api:v1: |
+  ```{r}
+  #| fig-width: [3, 4]
+  x = 1
+  ```
+-- stderr
+-- status
+0

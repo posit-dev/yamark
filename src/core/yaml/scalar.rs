@@ -1,9 +1,8 @@
 //! YAML scalar normalization, quoting, widths, and prose layout.
 
 use super::block_scalar::{
-    block_scalar_body_indent, block_scalar_output_body_indent, emit_inline_markdown_scalar,
-    emit_yaml_nested_markdown_block_scalar, explicit_block_scalar_body_indent,
-    format_external_block_scalar, line_ending_or_default,
+    block_scalar_body_indent, block_scalar_output_body_indent, emit_markdown_scalar,
+    explicit_block_scalar_body_indent, format_external_block_scalar, line_ending_or_default,
     normalize_nontrailing_block_scalar_blank_lines, reindent_block_lines,
     render_empty_markdown_scalar, render_yaml_block_scalar_value_header,
 };
@@ -124,23 +123,14 @@ pub(super) fn emit_yaml_scalar(
                 line_ending_or_default(source, node.span, options),
             ));
         }
-        YamlEmitPlan::Rendered(YamlRenderedKind::InlineMarkdownScalar) => {
-            emit_inline_markdown_scalar(writer, context, scalar, node, position.body_indent());
+        YamlEmitPlan::Rendered(YamlRenderedKind::InlineMarkdownScalar)
+        | YamlEmitPlan::NestedMarkdownBlockScalar { .. } => {
+            emit_markdown_scalar(writer, context, scalar, node, position.body_indent())?;
         }
         YamlEmitPlan::Rendered(YamlRenderedKind::Scalar) => {
             emit_yaml_scalar_plan_output_into(out, source, scalar, node, options, position);
         }
         YamlEmitPlan::Rendered(_) => unreachable!("collection plan used for a YAML scalar"),
-        YamlEmitPlan::NestedMarkdownBlockScalar { nested } => {
-            emit_yaml_nested_markdown_block_scalar(
-                out,
-                context,
-                scalar,
-                node,
-                *nested as usize,
-                position.body_indent().unwrap_or(options.indent_width),
-            )?;
-        }
         YamlEmitPlan::ExternalBlockScalar => {
             // Block entries run this action before writing the key or dash,
             // since a skipped formatter retains the complete parent entry.

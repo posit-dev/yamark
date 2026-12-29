@@ -13,7 +13,7 @@ use crate::core::document::{
     Document, DocumentKind, EmitPlan, FormatOptions, MarkdownNodeKind, Node, NodeKind,
 };
 use crate::core::source::{SourceBuffer, Span};
-use crate::core::yaml_model::{YamlAstKind, YamlDocumentAst, YamlEmitPlan, YamlRenderedKind};
+use crate::core::yaml_model::{YamlAstKind, YamlDocumentAst};
 use crate::diagnostic::Result;
 
 /// Only formatted nodes own a retained record; other nodes need one small index.
@@ -592,23 +592,22 @@ fn nested_emit_policies<'a>(
         .into_iter()
         .flat_map(|ast| &ast.nodes)
         .filter_map(move |node| {
-            // Finalize the child selected by the YAML executor.
-            let (YamlAstKind::Scalar(_), YamlEmitPlan::NestedMarkdownBlockScalar { nested }) =
-                (&node.kind, &node.emit)
-            else {
+            let YamlAstKind::Scalar(scalar) = &node.kind else {
                 return None;
             };
-            Some((
-                *nested as usize,
-                states.get(node.state).markdown_options(options),
-            ))
+            let nested = scalar.nested?;
+            node.emit.formats_markdown_body().then(|| {
+                (
+                    nested as usize,
+                    states.get(node.state).markdown_options(options),
+                )
+            })
         });
     nodes.chain(scalars)
 }
 
-// Inline Markdown scalars use a fragment without the caller's formatters.
-// They can become block scalars, so apply the same rule to the block's
-// Markdown tree. Nested YAML documents handle their own scalars.
+// Keep compact Quarto chunks verbatim inside YAML scalars, including
+// nested Markdown fences and divs. Nested YAML handles its own scalars.
 fn preserve_scalar_compact_fences(source: &SourceBuffer, children: &mut [Document]) {
     for child in children {
         if child.kind != DocumentKind::Markdown {
@@ -652,25 +651,8 @@ pub(crate) fn finalize_document(
     };
     finalize_markdown_plans(source, document, options);
     let yaml_may_need_markdown_finalization = document.yaml_may_need_markdown_finalization;
-    if let Some(ast) = document
-        .yaml
-        .as_mut()
-        .filter(|_| yaml_may_need_markdown_finalization)
-    {
+    if yaml_may_need_markdown_finalization {
         preserve_scalar_compact_fences(source, &mut document.nested);
-        for node in &mut ast.nodes {
-            if matches!(
-                node.emit,
-                YamlEmitPlan::Rendered(YamlRenderedKind::InlineMarkdownScalar)
-            ) {
-                let state = document.states.get(node.state);
-                crate::core::yaml::resolve_inline_markdown_plan(
-                    source,
-                    node,
-                    state.markdown_options(state.yaml_options(options)),
-                );
-            }
-        }
     }
     for (id, options) in nested_emit_policies(
         &document.nodes,

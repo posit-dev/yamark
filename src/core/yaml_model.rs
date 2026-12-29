@@ -91,7 +91,6 @@ pub struct YamlAstNode {
     // Final output column of a block collection or scalar body. Source
     // positions stay unchanged when an ancestor moves or policy changes.
     block_indent: u32,
-    pub(crate) inline_markdown: Option<Box<crate::core::yaml::InlineMarkdownPlan>>,
     inline_width: Cell<u32>,
     flow_inline_width: Cell<u32>,
     source_indent: Cell<u32>,
@@ -115,7 +114,6 @@ impl YamlAstNode {
             preserve_document: None,
             requires_source_indent: false,
             block_indent: 0,
-            inline_markdown: None,
             inline_width: Cell::new(YAML_WIDTH_CACHE_EMPTY),
             flow_inline_width: Cell::new(YAML_WIDTH_CACHE_EMPTY),
             source_indent: Cell::new(YAML_SOURCE_INDENT_CACHE_EMPTY),
@@ -226,6 +224,14 @@ pub enum YamlEmitPlan {
 impl YamlEmitPlan {
     pub fn rendered_shape(kind: YamlRenderedKind) -> Self {
         Self::Rendered(kind)
+    }
+
+    pub(crate) fn formats_markdown_body(&self) -> bool {
+        matches!(
+            self,
+            Self::NestedMarkdownBlockScalar { .. }
+                | Self::Rendered(YamlRenderedKind::InlineMarkdownScalar)
+        )
     }
 }
 

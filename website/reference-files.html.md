@@ -184,6 +184,8 @@ When a quote or bracket makes a trailing comment hard to identify in plain text,
 
 Yamark usually turns inline Markdown into a literal block. If the formatted text has only empty lines or starts with an indented line, Yamark uses quotes to preserve the indentation and keep any following comment outside the value. For example, `example: !md "    code"` keeps all four spaces.
 
+Inline and block Markdown use the same formatter settings. This includes Quarto chunk options and configured formatters for code fences. With `--verify`, Yamark checks YAML in front matter and fences inside both forms.
+
 Yamark preserves tagged or anchored block scalars that start on the document marker line, such as `--- !!str |` and `--- &note >-`. Even a `!md` tag leaves the body unchanged. Directives that request Markdown or another embedded formatter report an error for tagged or anchored scalars on this line, including inline values such as `--- &note hello`.
 
 If the scalar body starts without indentation, some YAML readers treat a later `---` as part of the value. Yamark preserves the text until an explicit `...` end marker or the end of the input. Use `...` before `---` to let Yamark format the next document.

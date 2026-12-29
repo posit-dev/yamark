@@ -2,7 +2,7 @@
 //! the parsed source and directive state, independently of output columns.
 
 use crate::config::Config;
-use crate::core::directives::{StateId, TemplateDelimiter};
+use crate::core::directives::{DirectiveState, StateId, TemplateDelimiter};
 use crate::core::document::Document;
 use crate::core::source::{SourceBuffer, SourceSpan};
 use crate::core::yaml_model::{
@@ -94,18 +94,13 @@ fn preserves_yaml_template_span(source: &str, delimiters: &[TemplateDelimiter]) 
 
 pub(super) fn yaml_scalar_is_markdown_target(
     source: &SourceBuffer,
-    document: &Document,
+    state: &DirectiveState,
     scalar: &YamlScalar,
-    node: &YamlAstNode,
 ) -> bool {
-    document.state(node.state).markdown_target
+    state.markdown_target
         || scalar
             .tag
-            .is_some_and(|tag| yaml_tag_is_markdown(source.slice(tag)))
-}
-
-pub(super) fn yaml_tag_is_markdown(tag: &str) -> bool {
-    matches!(tag, "!markdown" | "!md")
+            .is_some_and(|tag| matches!(source.slice(tag), "!markdown" | "!md"))
 }
 
 pub(super) fn flow_mapping_keeps_layout(
@@ -169,7 +164,7 @@ pub(super) fn source_policy_requires_preservation(
             YamlAstKind::Scalar(scalar)
                 if scalar.value.is_empty()
                     && scalar.has_properties()
-                    && !yaml_scalar_is_markdown_target(source, document, scalar, node)
+                    && !yaml_scalar_is_markdown_target(source, state, scalar)
         )
 }
 

@@ -1,4 +1,4 @@
-//! Block-scalar indentation, Markdown fragments, and external formatter output.
+//! Block-scalar indentation, nested Markdown, and external formatter output.
 
 use super::emit::{YamlEmitContext, YamlWriter, emit_inline_comment, emit_spaces};
 use super::scalar::{
@@ -69,54 +69,81 @@ pub(super) fn line_ending_or_default(
     }
 }
 
-/// Keep the decoded fragment, including the existing no-output result when
-/// decoding fails. The node and its source remain in the same owning tree.
-#[derive(Debug, Clone)]
-pub(crate) struct InlineMarkdownPlan {
-    fragment: Option<crate::core::wrap::Fragment>,
-}
-
-pub(crate) fn resolve_inline_markdown_plan(
+/// The Markdown parser owns logical text. Remove a block's YAML margin
+/// or decode an inline scalar before it sees either spelling.
+pub(super) fn markdown_scalar_source(
     source: &SourceBuffer,
-    node: &mut YamlAstNode,
-    options: FormatOptions,
-) {
-    let YamlAstKind::Scalar(scalar) = &node.kind else {
-        unreachable!("inline Markdown scalar plan")
-    };
-    if let Some(plan) = &mut node.inline_markdown {
-        if let Some(fragment) = &mut plan.fragment {
-            fragment.resolve_options(options);
-        }
-    } else {
-        let metadata = scalar_metadata(source, scalar.value);
-        let fragment = inline_markdown_scalar_content(source, scalar, metadata.content)
-            .map(|content| crate::core::wrap::Fragment::plan(content.into_owned(), options));
-        node.inline_markdown = Some(Box::new(InlineMarkdownPlan { fragment }));
+    scalar: &YamlScalar,
+) -> Option<SourceBuffer> {
+    if let Some(body) = scalar.body {
+        let text = source.slice(body);
+        // Blank lines alone cannot establish an implicit margin.
+        let indent =
+            explicit_block_scalar_body_indent(scalar).or_else(|| block_scalar_body_indent(text))?;
+        let (line, column) = source.line_column_at_byte(body.start());
+        return Some(
+            SourceBuffer::nested(reindent_block_lines(text, indent, 0))
+                .with_diagnostic_origin(line, column + indent),
+        );
     }
+    if scalar.value.is_empty() {
+        return None;
+    }
+    let content = scalar_metadata(source, scalar.value).content;
+    let raw = source.slice(content).trim_ascii();
+    let (line, column) = source.line_column_at_byte(content.start);
+    let text = match scalar.style {
+        YamlScalarStyle::SingleQuoted | YamlScalarStyle::DoubleQuoted => {
+            if let Some(inner) = simple_quoted_scalar_inner(raw) {
+                inner.to_owned()
+            } else {
+                decode_quoted_scalar(raw)?
+            }
+        }
+        YamlScalarStyle::Plain => raw.to_owned(),
+        YamlScalarStyle::LiteralBlock | YamlScalarStyle::FoldedBlock => unreachable!("block body"),
+    };
+    Some(SourceBuffer::nested(text).with_diagnostic_origin(line, column))
 }
 
-pub(super) fn emit_inline_markdown_scalar(
+pub(super) fn emit_markdown_scalar(
     writer: &mut YamlWriter,
     context: YamlEmitContext<'_>,
     scalar: &YamlScalar,
     node: &YamlAstNode,
     body_indent: Option<usize>,
-) {
+) -> Result<()> {
     let YamlEmitContext {
-        source, options, ..
+        source,
+        document,
+        options,
+        plugins,
+        ..
     } = context;
+    let nested = scalar.nested.expect("planned Markdown scalar") as usize;
+    let mut formatted = crate::core::emit::emit_planned_document(
+        source,
+        &document.nested[nested],
+        document.state(node.state).markdown_options(options),
+        plugins,
+        false,
+    )?;
     let out = &mut writer.text;
+    if let Some(header) = scalar.header {
+        out.push_str(&render_yaml_block_scalar_value_header(source, scalar));
+        if !formatted.is_empty() && !formatted.ends_with(['\n', '\r']) {
+            formatted.push_str(line_ending_for_span(source, header));
+        }
+        let indent = block_scalar_output_body_indent(
+            source,
+            scalar,
+            body_indent.unwrap_or(options.indent_width),
+            options,
+        );
+        emit_block_lines(out, &formatted, 0, indent);
+        return Ok(());
+    }
     let metadata = scalar_metadata(source, scalar.value);
-    let Some(fragment) = node
-        .inline_markdown
-        .as_ref()
-        .expect("retained inline Markdown scalar")
-        .fragment
-        .as_ref()
-    else {
-        return;
-    };
     let prefix = scalar_property_prefix(source, scalar, metadata);
     let newline = line_ending_or_default(source, node.span, options);
 
@@ -126,7 +153,6 @@ pub(super) fn emit_inline_markdown_scalar(
     }
     // Without a content line a following comment can set the block margin.
     // An indented first line would lose its own spaces to that margin.
-    let mut formatted = fragment.emit();
     let first = formatted.trim_start_matches(['\r', '\n']);
     let quoted = first.is_empty() || first.starts_with(' ');
     if quoted {
@@ -137,10 +163,10 @@ pub(super) fn emit_inline_markdown_scalar(
     emit_inline_comment(out, source, scalar.trailing_comment);
     out.push_str(newline);
     if quoted {
-        return;
+        return Ok(());
     }
 
-    if !formatted.ends_with('\n') && !formatted.ends_with('\r') {
+    if !formatted.ends_with(['\n', '\r']) {
         formatted.push_str(newline);
     }
     let indent = body_indent.unwrap_or_else(|| {
@@ -151,33 +177,7 @@ pub(super) fn emit_inline_markdown_scalar(
     let indent = indent.max(FollowingLines::after(source, scalar.value.end()).comment_margin);
     emit_block_lines(out, &formatted, 0, indent);
     writer.markdown_body_end = Some(node.span.end());
-}
-
-pub(super) fn inline_markdown_scalar_is_renderable(
-    source: &SourceBuffer,
-    scalar: &YamlScalar,
-) -> bool {
-    let metadata = scalar_metadata(source, scalar.value);
-    inline_markdown_scalar_content(source, scalar, metadata.content).is_some()
-}
-
-fn inline_markdown_scalar_content<'a>(
-    source: &'a SourceBuffer,
-    scalar: &YamlScalar,
-    content: Span,
-) -> Option<Cow<'a, str>> {
-    let raw = source.slice(content).trim_ascii();
-    match scalar.style {
-        YamlScalarStyle::SingleQuoted | YamlScalarStyle::DoubleQuoted => {
-            if let Some(inner) = simple_quoted_scalar_inner(raw) {
-                Some(Cow::Borrowed(inner))
-            } else {
-                decode_quoted_scalar(raw).map(Cow::Owned)
-            }
-        }
-        YamlScalarStyle::Plain => Some(Cow::Borrowed(raw)),
-        YamlScalarStyle::LiteralBlock | YamlScalarStyle::FoldedBlock => None,
-    }
+    Ok(())
 }
 
 pub(super) fn explicit_block_scalar_body_indent(scalar: &YamlScalar) -> Option<usize> {
@@ -347,44 +347,6 @@ pub(super) fn render_yaml_block_scalar_value_header(
     emit_inline_comment(&mut output, source, scalar.trailing_comment);
     output.push_str(line_ending_for_span(source, header));
     output
-}
-
-pub(super) fn emit_yaml_nested_markdown_block_scalar(
-    out: &mut String,
-    context: YamlEmitContext<'_>,
-    scalar: &YamlScalar,
-    node: &YamlAstNode,
-    nested: usize,
-    body_indent: usize,
-) -> Result<()> {
-    let YamlEmitContext {
-        source,
-        document,
-        options,
-        plugins,
-        ..
-    } = context;
-    let header_span = scalar.header.expect("block scalars have headers");
-    out.push_str(&render_yaml_block_scalar_value_header(source, scalar));
-    let state = document.state(node.state);
-    let mut nested_output = crate::core::emit::emit_planned_document(
-        source,
-        &document.nested[nested],
-        state.markdown_options(options),
-        plugins,
-        false,
-    )?;
-    if !nested_output.is_empty() && !nested_output.ends_with('\n') && !nested_output.ends_with('\r')
-    {
-        nested_output.push_str(line_ending_for_span(source, header_span));
-    }
-    emit_block_lines(
-        out,
-        &nested_output,
-        0,
-        block_scalar_output_body_indent(source, scalar, body_indent, options),
-    );
-    Ok(())
 }
 
 pub(super) fn format_external_block_scalar(
