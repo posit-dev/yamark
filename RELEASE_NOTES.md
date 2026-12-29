@@ -28,4 +28,4 @@ Empty YAML values marked as Markdown keep their comments when rendered as `""`. 
 
 When inline Markdown in YAML becomes a block, Yamark now formats Quarto chunk options and runs configured code formatters on the first pass. A YAML `fmt: skip` directive on a mapping or list also skips the Markdown inside it.
 
-Yamark keeps YAML strings quoted when a block would expose an escaped character such as `\uFEFF`.
+Yamark keeps YAML strings quoted when a block would expose an escaped character such as `\uFEFF`. Rewrapping folded text preserves spaces beyond the block's indentation on trailing blank lines.

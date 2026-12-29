@@ -296,7 +296,12 @@ pub(super) fn reindent_block_lines(body: &str, strip_indent: usize, emit_indent:
     out
 }
 
-fn emit_block_lines(out: &mut String, body: &str, strip_indent: usize, emit_indent: usize) {
+pub(super) fn emit_block_lines(
+    out: &mut String,
+    body: &str,
+    strip_indent: usize,
+    emit_indent: usize,
+) {
     let strip = " ".repeat(strip_indent);
     for line in text_lines(body) {
         // Blank lines need no margin. Spaces beyond the margin are content.

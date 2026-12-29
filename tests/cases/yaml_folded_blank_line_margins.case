@@ -1,0 +1,23 @@
+-- args
+format --stdin-file-path input.yaml --verify --line-width 40 --prose-width 15
+-- stdin
+jobs: ["title":"one two three four five six"]
+  
+description: >-
+    one two three four five six
+       
+next: [a,b]
+-- stdout
+jobs:
+  - "title": >-
+      one two three
+      four five six
+  
+description: >-
+  one two three
+  four five six
+     
+next: [a, b]
+-- stderr
+-- status
+0

@@ -1,9 +1,9 @@
 //! YAML scalar normalization, quoting, widths, and prose layout.
 
 use super::block_scalar::{
-    block_scalar_body_indent, block_scalar_output_body_indent, emit_markdown_scalar,
-    explicit_block_scalar_body_indent, format_external_block_scalar, line_ending_or_default,
-    normalize_nontrailing_block_scalar_blank_lines, reindent_block_lines,
+    block_scalar_body_indent, block_scalar_output_body_indent, emit_block_lines,
+    emit_markdown_scalar, explicit_block_scalar_body_indent, format_external_block_scalar,
+    line_ending_or_default, normalize_nontrailing_block_scalar_blank_lines, reindent_block_lines,
     render_empty_markdown_scalar, render_yaml_block_scalar_value_header,
 };
 use super::emit::{YamlEmitContext, YamlWriter, emit_inline_comment, emit_spaces};
@@ -726,17 +726,22 @@ fn render_rewrapped_folded_block_scalar(
     }
     let newline = line_ending_or_default(source, node.span, options);
     let lines = wrap_yaml_prose(&prose.text, options.prose_width.max(1));
-    let indent = " ".repeat(body_indent.unwrap_or(prose.indent));
+    let body_indent = body_indent.unwrap_or(prose.indent);
+    let indent = " ".repeat(body_indent);
     let mut out = String::new();
     for (index, line) in lines.iter().enumerate() {
-        out.push_str(&indent);
-        out.push_str(line);
-        if index + 1 < lines.len() || prose.final_newline {
+        if index > 0 {
             out.push_str(newline);
         }
+        out.push_str(&indent);
+        out.push_str(line);
     }
-    for _ in 0..prose.trailing_blank_lines {
-        out.push_str(newline);
+    // The last line ending and any following blank lines came from the
+    // source. Spaces beyond the block margin are part of the value.
+    if body_indent == prose.indent {
+        out.push_str(prose.trailing);
+    } else {
+        emit_block_lines(&mut out, prose.trailing, prose.indent, body_indent);
     }
     Some(out)
 }
@@ -752,49 +757,45 @@ fn simple_folded_block_header(header: &str) -> bool {
         .all(|ch| matches!(ch, '-' | ' ' | '\t'))
 }
 
-struct FoldedBlockProse {
+struct FoldedBlockProse<'a> {
     text: String,
     indent: usize,
-    final_newline: bool,
-    trailing_blank_lines: usize,
+    trailing: &'a str,
 }
 
-fn folded_block_body_prose(body: &str) -> Option<FoldedBlockProse> {
+fn folded_block_body_prose(body: &str) -> Option<FoldedBlockProse<'_>> {
     let mut indent = None::<usize>;
     let mut parts = Vec::new();
-    let mut pending_blank_lines = 0usize;
-    let mut final_newline = false;
-    for line in body.split_inclusive('\n') {
-        let (line_body, newline) = strip_newline(line);
-        final_newline = !newline.is_empty();
-        if line_body.trim_ascii().is_empty() {
-            if parts.is_empty() {
+    let mut trailing = "";
+    for line in text_lines(body) {
+        if line.body.trim_matches(' ').is_empty() {
+            // A blank line between paragraphs changes YAML folding.
+            if !body[line.body_start..]
+                .trim_matches([' ', '\r', '\n'])
+                .is_empty()
+            {
                 return None;
             }
-            pending_blank_lines += 1;
-            continue;
+            break;
         }
-        if pending_blank_lines > 0 {
-            return None;
-        }
-        let line_indent = line_body.bytes().take_while(|byte| *byte == b' ').count();
+        let line_indent = leading_spaces(line.body);
         let indent = *indent.get_or_insert(line_indent);
         if line_indent != indent {
             return None;
         }
-        let content = &line_body[indent..];
+        let content = &line.body[indent..];
         if content != content.trim_ascii() {
             return None;
         }
         parts.push(content);
+        trailing = &body[line.body_start + line.body.len()..];
     }
     let indent = indent?;
     let prose = parts.join(" ");
     (!prose.is_empty() && foldable_yaml_prose(&prose)).then_some(FoldedBlockProse {
         text: prose,
         indent,
-        final_newline,
-        trailing_blank_lines: pending_blank_lines,
+        trailing,
     })
 }
 

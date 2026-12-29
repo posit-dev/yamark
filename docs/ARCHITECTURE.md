@@ -52,6 +52,8 @@ Block scalar comments are content only at or beyond the explicit or inferred con
 
 When converting plain or quoted scalars to block style, `ScalarBlockLayout` checks the following blank lines and the first nonblank line. Keep the original style if the new body would absorb whitespace, a newline or an indented comment. Expansion removes the closing delimiters of a flow collection, so only its last child inherits this boundary. Each earlier child ends at the next entry.
 
+When rewrapping folded prose, keep the last line ending and following blank lines together. They may have been outside a collection before expansion. Copy them verbatim if the block margin stays the same. When it changes, shift the margin with the text so any extra spaces remain part of the value.
+
 New and existing Markdown blocks share one indentation rule. Empty lines keep only their line endings, including any blank lines immediately following an inline target converted to a block. Spaces beyond the block margin remain content. The new body starts beyond any following comment's indentation so the comment stays outside the value.
 
 An implicit block needs a line that sets its margin. Keep formatted inline Markdown quoted when every line is empty or the first nonempty line starts with a space. Otherwise a following comment can become the first content line, or YAML can consume Markdown indentation. An existing block of blank lines without an explicit margin keeps its source body.
