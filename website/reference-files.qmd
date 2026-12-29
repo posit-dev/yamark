@@ -184,7 +184,7 @@ When a quote or bracket makes a trailing comment hard to identify in plain text,
 
 Yamark usually turns inline Markdown into a literal block. If the formatted text has only empty lines or starts with an indented line, Yamark uses quotes to preserve the indentation and keep any following comment outside the value. For example, `example: !md "    code"` keeps all four spaces.
 
-Inline and block Markdown use the same formatter settings. This includes Quarto chunk options and configured formatters for code fences. With `--verify`, Yamark checks YAML in front matter and fences inside both forms.
+Yamark formats front matter, fenced YAML and Quarto chunk options in both inline and block Markdown. Both forms use the same configured formatters for code fences.
 
 Yamark keeps a string quoted when it contains a character that YAML forbids in a block. For example, `"first\n\uFEFFsecond"` keeps U+FEFF escaped. This also applies to Markdown values.
 
