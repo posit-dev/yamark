@@ -1,0 +1,22 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+- user: &db#1 Sam
+- team: [ *db#1,
+    Kim ]
+- tags: [a, # note
+    b]
+- links: [pkg::name,
+    "a # fmt: skip file"]
+- enabled: TRUE
+-- stdout
+- user: &db#1 Sam
+- team: [ *db#1,
+    Kim ]
+- tags: [a, # note
+    b]
+- links: [pkg::name, "a # fmt: skip file"]
+- enabled: true
+-- stderr
+-- status
+0

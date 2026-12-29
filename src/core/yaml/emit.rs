@@ -1,31 +1,25 @@
 //! Emission of YAML documents, block mappings, and block sequences.
 
 use super::block_scalar::{
-    ExternalBlockScalarAction, emit_yaml_alias,
-    emit_yaml_formatted_external_block_scalar_after_prefix, emit_yaml_nested_markdown_block_scalar,
-    emit_yaml_scalar_after_prefix, external_block_scalar_action, line_ending_or_default,
-    yaml_scalar_keeps_parent_header,
+    emit_yaml_alias, format_external_block_scalar, line_ending_or_default,
+    render_yaml_block_scalar_value_header, yaml_scalar_keeps_parent_header,
 };
-use super::flow_emit::{
-    emit_inline_comment, emit_spaces, emit_yaml_flow_collection,
-    emit_yaml_flow_collection_block_into, emit_yaml_node_properties, mapping_pair_child_indent,
-    scalar_has_properties, yaml_output_is_at_line_start,
-};
+use super::flow_emit::{emit_yaml_flow_collection, emit_yaml_flow_collection_block_into};
+use super::inline::{Inline, yaml_block_collection_has_flow_collapse_hint};
+use super::policy::CollectionProperties;
 use super::scalar::{
-    YamlScalarEmitPosition, emit_plain_scalar_below_parent, emit_yaml_rendered_scalar_plan,
-    emit_yaml_scalar, plain_item_stays_below_dash, plain_scalar_below,
+    ScalarPosition, emit_plain_scalar_below_parent, emit_yaml_scalar, plain_item_stays_below_dash,
+    plain_scalar_below,
 };
 use super::simple::strip_newline;
 use super::syntax::{explicit_indicator_at, indentation, line_ending_for_span};
-use super::table::{
-    compact_root_collection_allowed, compact_yaml_node_width, emit_compact_yaml_node,
-    emit_flow_table_sequence_into, yaml_block_collection_has_flow_collapse_hint,
-};
+use super::table::emit_flow_table_sequence_into;
+use super::{SequencePart, block_mapping_entry, sequence_parts};
 use crate::core::document::{Document, FormatOptions};
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
 use crate::core::yaml_model::{
     YamlAstKind, YamlAstNode, YamlDocumentAst, YamlEmitPlan, YamlMapping, YamlMappingPair,
-    YamlNodeId, YamlRenderedKind, YamlSequenceItem, YamlTrivia, YamlTriviaKind,
+    YamlNodeId, YamlRenderedKind, YamlSequence, YamlSequenceStyle, YamlTrivia, YamlTriviaKind,
 };
 use crate::diagnostic::Result;
 use crate::plugins::PluginRegistry;
@@ -36,24 +30,26 @@ pub struct YamlEmissionStats {
 }
 
 #[derive(Default)]
-struct DocumentEmission {
-    emitted_nodes: usize,
-    preserve_source: bool,
+pub(super) struct YamlWriter {
+    pub(super) text: String,
+    stats: YamlEmissionStats,
+    // After an inline Markdown value becomes a block, adjacent blank lines
+    // belong to its body even when the next entry owns their source spans.
+    pub(super) markdown_body_end: Option<usize>,
 }
 
-pub(super) trait IntoOptionalSpan {
-    fn into_optional_span(self) -> Option<Span>;
-}
-
-impl IntoOptionalSpan for Option<Span> {
-    fn into_optional_span(self) -> Option<Span> {
-        self
-    }
-}
-
-impl IntoOptionalSpan for Option<SourceSpan> {
-    fn into_optional_span(self) -> Option<Span> {
-        self.map(SourceSpan::span)
+impl YamlWriter {
+    pub(super) fn emit_trivia(&mut self, source: &SourceBuffer, trivia: &[YamlTrivia]) {
+        for item in trivia {
+            if item.kind == YamlTriviaKind::Blank
+                && self.markdown_body_end == Some(item.span.start())
+            {
+                self.text.push_str(line_ending_for_span(source, item.span));
+                self.markdown_body_end = Some(item.span.end());
+            } else {
+                self.text.push_str(source.slice(item.span));
+            }
+        }
     }
 }
 
@@ -69,8 +65,10 @@ pub(crate) fn emit_planned_yaml_document_with_stats(
             YamlEmissionStats::default(),
         ));
     };
-    let mut out = String::with_capacity(ast.range.len());
-    let mut stats = YamlEmissionStats::default();
+    let mut writer = YamlWriter {
+        text: String::with_capacity(ast.range.len()),
+        ..Default::default()
+    };
     let insert_document_markers = yaml_is_unmarked_flow_mapping_stream(source, ast);
     let context = YamlEmitContext {
         source,
@@ -80,9 +78,8 @@ pub(crate) fn emit_planned_yaml_document_with_stats(
         plugins,
         compact_prefix: None,
     };
-    // A directive can split a sequence across roots, and an empty value can
-    // join documents in one root. Only a marker between roots separates their
-    // layouts. Repeated end markers may be attributed to earlier roots.
+    // A document can span multiple roots. Only a marker between roots
+    // separates their layouts. Repeated end markers can belong to earlier roots.
     for roots in ast.roots.chunk_by(|_, right| {
         !insert_document_markers
             && !right.node.is_some_and(|id| {
@@ -93,35 +90,37 @@ pub(crate) fn emit_planned_yaml_document_with_stats(
             })
     }) {
         if insert_document_markers {
-            out.push_str("---");
-            out.push_str(options.default_line_ending);
+            writer.text.push_str("---");
+            writer.text.push_str(options.default_line_ending);
         }
-        let start = out.len();
-        let mut emission = DocumentEmission::default();
+        let start = writer.text.len();
+        let mut preserve_source = false;
+        let initial_stats = writer.stats;
+        let initial_markdown_body_end = writer.markdown_body_end;
         for node in roots.iter().filter_map(|root| root.node) {
-            emission.preserve_source |= ast.node(node).preserve_document;
-            emit_yaml_node(&mut out, context, node, None, true, &mut emission)?;
+            preserve_source |= ast.node(node).preserve_document.is_some();
+            emit_yaml_node(&mut writer, context, node)?;
         }
-        if emission.preserve_source {
+        if preserve_source {
             // Finish every sibling first so embedded formatter errors surface.
             // Retain the entire document to keep its indentation consistent.
-            out.truncate(start);
+            writer.text.truncate(start);
+            writer.stats = initial_stats;
+            writer.markdown_body_end = initial_markdown_body_end;
             for node in roots.iter().filter_map(|root| root.node) {
                 let root = ast.node(node);
-                emit_trivia(&mut out, source, &root.leading_trivia);
+                writer.emit_trivia(source, &root.leading_trivia);
                 // Empty document spans are already part of the surrounding trivia.
                 if !matches!(root.kind, YamlAstKind::Empty) {
-                    out.push_str(source.slice(root.span));
+                    writer.text.push_str(source.slice(root.span));
                 }
-                stats.emitted_nodes += 1;
+                writer.stats.emitted_nodes += 1;
             }
-        } else {
-            stats.emitted_nodes += emission.emitted_nodes;
         }
     }
-    emit_trivia(&mut out, source, &ast.trailing_trivia);
-    restore_yaml_bom(source, document, &mut out);
-    Ok((out, stats))
+    writer.emit_trivia(source, &ast.trailing_trivia);
+    restore_yaml_bom(source, document, &mut writer.text);
+    Ok((writer.text, writer.stats))
 }
 
 fn yaml_is_unmarked_flow_mapping_stream(source: &SourceBuffer, ast: &YamlDocumentAst) -> bool {
@@ -192,968 +191,429 @@ impl YamlEmitContext<'_> {
 }
 
 fn emit_yaml_node(
-    out: &mut String,
+    writer: &mut YamlWriter,
     context: YamlEmitContext<'_>,
     id: YamlNodeId,
-    forced_indent: Option<usize>,
-    is_root: bool,
-    stats: &mut DocumentEmission,
 ) -> Result<()> {
-    stats.emitted_nodes += 1;
+    writer.stats.emitted_nodes += 1;
     let YamlEmitContext {
         source,
         document,
         ast,
         options,
-        plugins,
         ..
     } = context;
     let node = ast.node(id);
-    let forced_indent = forced_indent.filter(|_| !node.requires_source_indent);
-    emit_trivia(out, source, &node.leading_trivia);
+    if matches!(
+        node.emit,
+        YamlEmitPlan::Rendered(YamlRenderedKind::BlockFlowCollection)
+    ) && let Some(marker) = node.inline_document_marker(source)
+    {
+        // A block mapping or sequence cannot start on the marker's line.
+        writer.emit_trivia(
+            source,
+            &node.leading_trivia[..node.leading_trivia.len() - 1],
+        );
+        writer.text.push_str(source.slice(marker).trim_ascii_end());
+        writer
+            .text
+            .push_str(line_ending_or_default(source, node.span, options));
+    } else {
+        writer.emit_trivia(source, &node.leading_trivia);
+    }
+    let out = &mut writer.text;
     if matches!(node.emit, YamlEmitPlan::PreserveSource) {
         context.emit_source(out, node.span);
         return Ok(());
     }
     let state = document.state(node.state);
     let options = state.yaml_options(options);
-    if let YamlEmitPlan::Rendered(
-        YamlRenderedKind::EmptyMarkdownScalar
-        | YamlRenderedKind::InlineMarkdownScalar
-        | YamlRenderedKind::Scalar,
-    ) = &node.emit
-        && let YamlAstKind::Scalar(scalar) = &node.kind
-    {
-        let root_line_start = is_root && yaml_output_is_at_line_start(out);
-        emit_yaml_rendered_scalar_plan(
-            out,
-            source,
-            scalar,
-            node,
-            state,
-            options,
-            YamlScalarEmitPosition {
-                body_indent: None,
-                root_line_start,
-            },
-        );
-        return Ok(());
-    }
     if matches!(
         node.emit,
         YamlEmitPlan::Rendered(YamlRenderedKind::CompactCollection)
-    ) && is_root
-        && compact_root_collection_allowed(ast, id)
-    {
-        emit_compact_yaml_node(out, source, document, ast, id)
+    ) {
+        Inline::Compact
+            .emit(out, source, document, ast, id)
             .expect("planned compact YAML collection should render during emission");
         out.push_str(line_ending_for_span(source, node.span));
-        return Ok(());
-    }
-    if let (YamlAstKind::Scalar(scalar), YamlEmitPlan::NestedMarkdownBlockScalar { nested }) =
-        (&node.kind, &node.emit)
-    {
-        emit_yaml_nested_markdown_block_scalar(
-            out,
-            source,
-            document,
-            scalar,
-            node,
-            options,
-            plugins,
-            *nested as usize,
-            is_root.then_some(options.indent_width),
-        )?;
         return Ok(());
     }
     let context = context.with_options(options);
 
     match &node.kind {
         YamlAstKind::Empty => {}
-        YamlAstKind::Opaque(opaque) => {
-            let _ = opaque.reason;
-            context.emit_source(out, node.span);
-        }
+        YamlAstKind::Opaque(_) => context.emit_source(out, node.span),
         YamlAstKind::Scalar(scalar) => {
-            emit_yaml_scalar(out, source, document, scalar, node, options, plugins)?;
+            emit_yaml_scalar(writer, context, scalar, node, ScalarPosition::Root)?;
         }
         YamlAstKind::Alias(alias) => {
             emit_yaml_alias(out, source, alias, node);
         }
         YamlAstKind::FlowSequence(_) | YamlAstKind::FlowMapping(_) => {
-            let indent = forced_indent.unwrap_or_else(|| {
-                let line = source.line_at_byte(node.span.start());
-                indentation(source.line_text(line))
-            });
-            emit_yaml_flow_collection(out, source, document, ast, id, node, indent, options);
+            emit_yaml_flow_collection(out, context, id);
         }
         YamlAstKind::Mapping(mapping) => {
-            let indent = forced_indent.unwrap_or(mapping.indent);
-            for (index, pair) in mapping.pairs.iter().enumerate() {
-                let emit_leading = !(index == 0 && pair.leading_trivia == node.leading_trivia);
-                emit_yaml_mapping_pair(
-                    out,
-                    source,
-                    document,
-                    ast,
-                    pair,
-                    emit_leading,
-                    YamlLinePrefix::Spaces(indent),
-                    indent + options.indent_width,
-                    indent + options.indent_width,
-                    options,
-                    plugins,
-                    context.compact_prefix,
-                    stats,
-                )?;
-            }
+            emit_yaml_mapping(writer, context, node, mapping, None)?;
         }
         YamlAstKind::Sequence(sequence) => {
-            let indent = forced_indent.unwrap_or(sequence.indent);
-            if let Some(compact_table) = document.state(node.state).table_compact {
-                if matches!(node.emit, YamlEmitPlan::Rendered(YamlRenderedKind::Table)) {
-                    emit_flow_table_sequence_into(
-                        out,
-                        source,
-                        document,
-                        ast,
-                        sequence,
-                        indent,
-                        compact_table,
-                        &node.leading_trivia,
-                    )
-                    .expect("planned YAML table should render during emission");
-                } else {
-                    if let Some(first) = sequence.items.first()
-                        && first.leading_trivia != node.leading_trivia
-                    {
-                        emit_trivia(out, source, &first.leading_trivia);
-                    }
-                    context.emit_source(out, node.span);
-                }
-                return Ok(());
-            }
-            for (index, item) in sequence.items.iter().enumerate() {
-                if !(index == 0 && item.leading_trivia == node.leading_trivia) {
-                    emit_trivia(out, source, &item.leading_trivia);
-                }
-                let Some(value) = item.value else {
-                    context.emit_source(out, item.line);
-                    continue;
-                };
-                let value_node = ast.node(value);
-                let context = if item.value_on_marker_line
-                    && matches!(value_node.kind, YamlAstKind::Sequence(_))
-                {
-                    YamlEmitContext {
-                        compact_prefix: Some(
-                            context
-                                .compact_prefix
-                                .filter(|prefix| prefix.line == item.line)
-                                .unwrap_or(CompactSequencePrefix {
-                                    line: item.line,
-                                    output_start: out.len(),
-                                }),
-                        ),
-                        ..context
-                    }
-                } else {
-                    context
-                };
-                let entry_span = Span::new(item.line.start(), value_node.span.end());
-                if matches!(value_node.kind, YamlAstKind::Opaque(_)) {
-                    context.emit_source(out, entry_span);
-                    continue;
-                }
-                if yaml_block_collection_has_flow_collapse_hint(value_node)
-                    && matches!(value_node.emit, YamlEmitPlan::PreserveSource)
-                {
-                    context.emit_source(out, entry_span);
-                    continue;
-                }
-                if matches!(
-                    value_node.kind,
-                    YamlAstKind::Scalar(_)
-                        | YamlAstKind::Alias(_)
-                        | YamlAstKind::FlowSequence(_)
-                        | YamlAstKind::FlowMapping(_)
-                ) && matches!(value_node.emit, YamlEmitPlan::PreserveSource)
-                {
-                    context.emit_source(out, entry_span);
-                    continue;
-                }
-                if document.state(value_node.state).preserve {
-                    if matches!(
-                        value_node.kind,
-                        YamlAstKind::Scalar(_)
-                            | YamlAstKind::Alias(_)
-                            | YamlAstKind::FlowSequence(_)
-                            | YamlAstKind::FlowMapping(_)
-                    ) {
-                        context.emit_source(out, entry_span);
-                    } else {
-                        emit_spaces(out, indent);
-                        out.push('-');
-                        emit_yaml_node_properties(out, source, value_node);
-                        emit_inline_comment(out, source, item.trailing_comment);
-                        out.push_str(line_ending_for_span(source, item.line));
-                        emit_yaml_node(
-                            out,
-                            context,
-                            value,
-                            Some(indent + options.indent_width),
-                            false,
-                            stats,
-                        )?;
-                    }
-                    continue;
-                }
-
-                if emit_yaml_scalar_with_parent_trivia(
-                    out,
-                    context,
-                    value_node,
-                    item.line,
-                    entry_span,
-                    item.trailing_comment,
-                    stats,
-                )? {
-                    continue;
-                }
-
-                if let (YamlAstKind::Scalar(scalar), YamlEmitPlan::ExternalBlockScalar) =
-                    (&value_node.kind, &value_node.emit)
-                    && let Some(name) = document
-                        .state(value_node.state)
-                        .embedded_formatter
-                        .as_deref()
-                    && let Some(action) = external_block_scalar_action(
-                        source, scalar, value_node, options, plugins, name,
-                    )?
-                {
-                    match action {
-                        ExternalBlockScalarAction::Preserve => {
-                            context.emit_source(out, entry_span);
-                        }
-                        ExternalBlockScalarAction::Formatted(formatted) => {
-                            emit_spaces(out, indent);
-                            out.push_str("- ");
-                            emit_yaml_formatted_external_block_scalar_after_prefix(
-                                out, source, scalar, value_node, &formatted, options,
-                            );
-                        }
-                    }
-                    continue;
-                }
-
-                let layout = sequence_item_layout(context, item, value, indent);
-                if matches!(layout, SequenceItemLayout::Compact) {
-                    emit_spaces(out, indent);
-                    out.push_str("- ");
-                    emit_compact_yaml_node(out, source, document, ast, value)
-                        .expect("planned compact YAML collection should render during emission");
-                    out.push_str(line_ending_for_span(source, value_node.span));
-                    continue;
-                }
-
-                if let YamlAstKind::Mapping(mapping) = &value_node.kind
-                    && item.value_on_marker_line
-                {
-                    let mapping_indent = if value_node.requires_source_indent {
-                        mapping.indent
-                    } else {
-                        indent + 2
-                    };
-                    emit_yaml_inline_sequence_mapping(
-                        out,
-                        source,
-                        document,
-                        ast,
-                        mapping,
-                        item,
-                        indent,
-                        mapping_indent,
-                        options,
-                        plugins,
-                        context.compact_prefix,
-                        stats,
-                    )?;
-                    continue;
-                }
-
-                emit_spaces(out, indent);
-                out.push('-');
-                match &value_node.kind {
-                    YamlAstKind::Mapping(_) | YamlAstKind::Sequence(_) => {
-                        emit_yaml_node_properties(out, source, value_node);
-                        emit_inline_comment(out, source, item.trailing_comment);
-                        out.push_str(line_ending_for_span(source, item.line));
-                        emit_yaml_node(
-                            out,
-                            context,
-                            value,
-                            Some(indent + options.indent_width),
-                            false,
-                            stats,
-                        )?;
-                    }
-                    YamlAstKind::Scalar(scalar) if scalar.header.is_some() => {
-                        out.push(' ');
-                        stats.emitted_nodes += 1;
-                        emit_yaml_scalar_after_prefix(
-                            out,
-                            context,
-                            scalar,
-                            value_node,
-                            Some(indent + options.indent_width),
-                        )?;
-                    }
-                    YamlAstKind::Scalar(scalar) if scalar.value.is_empty() => {
-                        if let YamlEmitPlan::Rendered(
-                            YamlRenderedKind::EmptyMarkdownScalar
-                            | YamlRenderedKind::InlineMarkdownScalar
-                            | YamlRenderedKind::Scalar,
-                        ) = &value_node.emit
-                        {
-                            out.push(' ');
-                            let value_state = document.state(value_node.state);
-                            emit_yaml_rendered_scalar_plan(
-                                out,
-                                source,
-                                scalar,
-                                value_node,
-                                value_state,
-                                options,
-                                YamlScalarEmitPosition {
-                                    body_indent: None,
-                                    root_line_start: false,
-                                },
-                            );
-                        } else {
-                            emit_inline_comment(out, source, item.trailing_comment);
-                            out.push_str(line_ending_for_span(source, item.line));
-                        }
-                    }
-                    YamlAstKind::Scalar(scalar)
-                        if plain_scalar_below(value_node, item.line)
-                            && plain_item_stays_below_dash(source, scalar, value_node) =>
-                    {
-                        stats.emitted_nodes += 1;
-                        emit_plain_scalar_below_parent(
-                            out,
-                            source,
-                            scalar,
-                            value_node,
-                            item.line,
-                            indent + options.indent_width,
-                        );
-                    }
-                    YamlAstKind::Scalar(scalar) => {
-                        out.push(' ');
-                        stats.emitted_nodes += 1;
-                        emit_yaml_scalar_after_prefix(
-                            out,
-                            context,
-                            scalar,
-                            value_node,
-                            Some(indent + options.indent_width),
-                        )?;
-                    }
-                    YamlAstKind::FlowSequence(_) | YamlAstKind::FlowMapping(_) => {
-                        if let SequenceItemLayout::Expand { column } = layout {
-                            let newline = line_ending_or_default(source, item.line, options);
-                            let prefix = if matches!(value_node.kind, YamlAstKind::FlowMapping(_)) {
-                                Some(" ")
-                            } else {
-                                out.push_str(newline);
-                                None
-                            };
-                            let block = emit_yaml_flow_collection_block_into(
-                                out, source, document, ast, value, column, newline, options, prefix,
-                            );
-                            stats.preserve_source |= block.is_none();
-                        } else {
-                            out.push(' ');
-                            emit_yaml_node(out, context, value, None, false, stats)?;
-                        }
-                    }
-                    _ => {
-                        out.push(' ');
-                        emit_yaml_node(out, context, value, None, false, stats)?;
-                    }
-                }
-            }
+            emit_yaml_sequence(writer, context, id, sequence)?;
         }
     }
     Ok(())
 }
 
-enum SequenceItemLayout {
-    Default,
-    Compact,
-    Expand { column: usize },
-}
-
-fn sequence_item_layout(
+fn emit_yaml_sequence(
+    writer: &mut YamlWriter,
     context: YamlEmitContext<'_>,
-    item: &YamlSequenceItem,
-    value: YamlNodeId,
-    indent: usize,
-) -> SequenceItemLayout {
+    id: YamlNodeId,
+    sequence: &YamlSequence,
+) -> Result<()> {
     let YamlEmitContext {
         source,
         document,
         ast,
-        options,
         ..
     } = context;
-    let node = ast.node(value);
-    let planned = match node.emit {
-        YamlEmitPlan::Rendered(YamlRenderedKind::CompactCollection)
-            if item.trailing_comment.is_none() =>
-        {
-            SequenceItemLayout::Compact
-        }
-        YamlEmitPlan::Rendered(YamlRenderedKind::BlockFlowCollection) => {
-            SequenceItemLayout::Expand {
-                column: indent + options.indent_width,
-            }
-        }
-        _ => SequenceItemLayout::Default,
-    };
-    if !item.value_on_marker_line
-        || item.trailing_comment.is_some()
-        || node.requires_source_indent
-        // A scope=next directive on the list does not apply to its rows.
-        || !document
-            .state(node.state)
-            .yaml_options(document.options)
-            .yaml_compact
-    {
-        return planned;
-    }
-
-    // Only flat rows can switch layouts without replanning children. Keep
-    // properties, explicit keys and flow-only punctuation on their own plans.
-    let scalar = |id| {
-        let child = ast.node(id);
-        let YamlAstKind::Scalar(s) = &child.kind else {
-            return false;
-        };
-        let raw = source.slice(s.value);
-        matches!(child.emit, YamlEmitPlan::Rendered(YamlRenderedKind::Scalar))
-            && !scalar_has_properties(s)
-            && s.header.is_none()
-            && super::scalar::flow_plain_scalar_safe(
-                super::scalar::simple_quoted_scalar_inner(raw).unwrap_or(raw),
-            )
-    };
-    let key = |id| scalar(id) && !source.slice(ast.node(id).span).contains(['?', ':']);
-    let column = indent + 2;
-    let flat = match &node.kind {
-        YamlAstKind::Mapping(mapping) => {
-            mapping.pairs.len() > 1
-                && mapping.flow_collapse_hint.is_none()
-                && mapping.pairs.iter().all(|pair| {
-                    !pair.explicit
-                        && pair.key_node.is_some_and(key)
-                        && pair.value.is_some_and(scalar)
-                })
-        }
-        YamlAstKind::FlowMapping(mapping) => {
-            mapping.pairs.len() > 1
-                && mapping
-                    .pairs
-                    .iter()
-                    .all(|pair| !pair.explicit && key(pair.key) && pair.value.is_some_and(scalar))
-                && super::flow_emit::yaml_flow_collection_block_renderable(
-                    source, document, ast, value, column, options,
-                )
-                .is_some()
-        }
-        _ => false,
-    };
-    if !flat {
-        return planned;
-    }
-    let Some(width) = compact_yaml_node_width(source, document, ast, value) else {
-        return planned;
-    };
-    if column + width <= options.line_width {
-        SequenceItemLayout::Compact
-    } else if matches!(node.kind, YamlAstKind::FlowMapping(_)) {
-        SequenceItemLayout::Expand { column }
-    } else {
-        SequenceItemLayout::Default
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn emit_yaml_inline_sequence_mapping(
-    out: &mut String,
-    source: &SourceBuffer,
-    document: &Document,
-    ast: &YamlDocumentAst,
-    mapping: &YamlMapping,
-    item: &YamlSequenceItem,
-    indent: usize,
-    mapping_indent: usize,
-    options: FormatOptions,
-    plugins: &PluginRegistry,
-    compact_prefix: Option<CompactSequencePrefix>,
-    stats: &mut DocumentEmission,
-) -> Result<()> {
-    let Some((first, rest)) = mapping.pairs.split_first() else {
-        emit_spaces(out, indent);
-        out.push('-');
-        emit_inline_comment(out, source, item.trailing_comment);
-        out.push_str(line_ending_for_span(source, item.line));
+    let node = ast.node(id);
+    let indent = node.block_indent();
+    if let Some(compact) = document.state(node.state).table_compact {
+        emit_flow_table_sequence_into(writer, context, node, &sequence.items, compact)
+            .expect("planned YAML table");
         return Ok(());
-    };
-
-    let first_prefix = format!(
-        "{}-{}",
-        " ".repeat(indent),
-        " ".repeat(mapping_indent - indent - 1)
-    );
-    let child_indent = mapping_indent + options.indent_width;
-    let continuation_prefix = " ".repeat(mapping_indent);
-    let pair_child_indent = |pair: &YamlMappingPair| {
-        if pair
-            .value
-            .is_some_and(|value| matches!(ast.node(value).kind, YamlAstKind::Sequence(_)))
-        {
-            mapping_indent
-        } else {
-            child_indent
-        }
-    };
-    if first.explicit {
-        emit_trivia(out, source, &first.leading_trivia);
-        emit_yaml_explicit_mapping_pair(
-            out,
-            source,
-            document,
-            ast,
-            first,
-            YamlLinePrefix::Text(&first_prefix),
-            YamlLinePrefix::Text(&continuation_prefix),
-            pair_child_indent(first),
-            child_indent,
-            options,
-            plugins,
-            compact_prefix,
-            stats,
-        )?;
-    } else {
-        emit_yaml_mapping_pair(
-            out,
-            source,
-            document,
-            ast,
-            first,
-            true,
-            YamlLinePrefix::Text(&first_prefix),
-            pair_child_indent(first),
-            child_indent,
-            options,
-            plugins,
-            compact_prefix,
-            stats,
-        )?;
     }
-    for pair in rest {
-        emit_yaml_mapping_pair(
-            out,
-            source,
-            document,
-            ast,
-            pair,
-            true,
-            YamlLinePrefix::Text(&continuation_prefix),
-            pair_child_indent(pair),
-            child_indent,
-            options,
-            plugins,
-            compact_prefix,
-            stats,
-        )?;
+    for part in sequence_parts(document, id, sequence.items.len()) {
+        let index = match part {
+            SequencePart::Row(index) => index,
+            SequencePart::Section(section) => {
+                let rows = &sequence.items[section.rows.clone()];
+                if let YamlSequenceStyle::Table { compact } = section.style
+                    && emit_flow_table_sequence_into(writer, context, node, rows, compact).is_some()
+                {
+                    continue;
+                }
+                let item = &rows[0];
+                if section.rows.start != 0 || item.leading_trivia != node.leading_trivia {
+                    writer.emit_trivia(source, &item.leading_trivia);
+                }
+                let last = &sequence.items[section.rows.end - 1];
+                let end = last
+                    .value
+                    .map_or(last.line.end(), |value| ast.node(value).span.end());
+                context.emit_source(&mut writer.text, Span::new(item.line.start(), end));
+                continue;
+            }
+        };
+        let item = &sequence.items[index];
+        if index != 0 || item.leading_trivia != node.leading_trivia {
+            writer.emit_trivia(source, &item.leading_trivia);
+        }
+        let Some(value) = item.value else {
+            context.emit_source(&mut writer.text, item.line);
+            continue;
+        };
+        let value_node = ast.node(value);
+        let context =
+            if item.value_on_marker_line && matches!(value_node.kind, YamlAstKind::Sequence(_)) {
+                YamlEmitContext {
+                    compact_prefix: Some(
+                        context
+                            .compact_prefix
+                            .filter(|prefix| prefix.line == item.line)
+                            .unwrap_or(CompactSequencePrefix {
+                                line: item.line,
+                                output_start: writer.text.len(),
+                            }),
+                    ),
+                    ..context
+                }
+            } else {
+                context
+            };
+        if item.value_on_marker_line
+            && let YamlAstKind::Mapping(mapping) = &value_node.kind
+            && matches!(value_node.emit, YamlEmitPlan::None)
+        {
+            emit_yaml_mapping(writer, context, value_node, mapping, Some(indent))?;
+            continue;
+        }
+        BlockEntry {
+            marker: Marker::Dash(indent),
+            line: item.line,
+            span: Span::new(item.line.start(), value_node.span.end()),
+            comment: item.trailing_comment,
+            value,
+        }
+        .emit(writer, context)?;
     }
     Ok(())
 }
 
-#[derive(Clone, Copy)]
-enum YamlLinePrefix<'a> {
-    Spaces(usize),
-    Text(&'a str),
+// An authored entry owns the complete source span, including any compact
+// ancestors on the same line. Decide whether to replay it before emitting
+// the marker or invoking a child formatter.
+struct BlockEntry<'a> {
+    marker: Marker<'a>,
+    line: SourceSpan,
+    span: Span,
+    comment: Option<SourceSpan>,
+    value: YamlNodeId,
 }
 
-fn emit_yaml_line_prefix(out: &mut String, prefix: YamlLinePrefix<'_>) {
-    match prefix {
-        YamlLinePrefix::Spaces(count) => emit_spaces(out, count),
-        YamlLinePrefix::Text(text) => out.push_str(text),
-    }
+enum Marker<'a> {
+    Dash(usize),
+    Key {
+        column: usize,
+        dash: Option<usize>,
+        pair: &'a YamlMappingPair,
+        explicit_line: Option<usize>,
+    },
 }
 
-fn emit_yaml_scalar_with_parent_trivia(
-    out: &mut String,
+fn emit_yaml_mapping(
+    writer: &mut YamlWriter,
     context: YamlEmitContext<'_>,
     node: &YamlAstNode,
-    parent_line: SourceSpan,
-    entry: Span,
-    parent_comment: Option<SourceSpan>,
-    stats: &mut DocumentEmission,
-) -> Result<bool> {
-    let YamlAstKind::Scalar(scalar) = &node.kind else {
-        return Ok(false);
-    };
-    if !yaml_scalar_keeps_parent_header(context.source, node, parent_line, parent_comment) {
-        return Ok(false);
+    mapping: &YamlMapping,
+    first_dash: Option<usize>,
+) -> Result<()> {
+    let mut dash = first_dash;
+    for (index, pair) in mapping.pairs.iter().enumerate() {
+        let dash = dash.take();
+        if index != 0 || pair.leading_trivia != node.leading_trivia {
+            writer.emit_trivia(context.source, &pair.leading_trivia);
+        }
+        let Some(entry) = block_mapping_entry(context.source, context.document, context.ast, pair)
+        else {
+            context.emit_source(&mut writer.text, pair.source);
+            continue;
+        };
+        BlockEntry {
+            marker: Marker::Key {
+                column: node.block_indent(),
+                dash,
+                pair,
+                explicit_line: entry.explicit_line,
+            },
+            line: pair.line,
+            span: pair.source.span(),
+            comment: pair.trailing_comment,
+            value: entry.value,
+        }
+        .emit(writer, context)?;
     }
-    let external_action = if let YamlEmitPlan::ExternalBlockScalar = node.emit {
-        let name = context
-            .document
-            .state(node.state)
-            .embedded_formatter
-            .as_deref()
-            .expect("external scalar formatter");
-        external_block_scalar_action(
-            context.source,
-            scalar,
-            node,
-            context.options,
-            context.plugins,
-            name,
-        )?
-    } else {
-        None
-    };
-    if matches!(external_action, Some(ExternalBlockScalarAction::Preserve)) {
-        context.emit_source(out, entry);
-        return Ok(true);
-    }
-
-    // Keep the parent header and intervening trivia in their original scope.
-    // Properties already written on that header must not appear on the child.
-    context.emit_source(out, Span::new(entry.start, scalar.value.start()));
-    let mut child = scalar.clone();
-    child.tag = child.tag.filter(|tag| tag.start() >= child.value.start());
-    child.anchor = child
-        .anchor
-        .filter(|anchor| anchor.start() >= child.value.start());
-    let line = context.source.line_at_byte(child.value.start());
-    let base_indent = child
-        .block_header
-        .filter(|header| header.indent.is_some())
-        .map(|header| header.base_indent)
-        .unwrap_or_else(|| indentation(context.source.line_text(line)));
-    let body_indent = base_indent + context.options.indent_width;
-    stats.emitted_nodes += 1;
-    if let Some(ExternalBlockScalarAction::Formatted(formatted)) = external_action {
-        emit_yaml_formatted_external_block_scalar_after_prefix(
-            out,
-            context.source,
-            &child,
-            node,
-            &formatted,
-            context.options,
-        );
-    } else {
-        emit_yaml_scalar_after_prefix(out, context, &child, node, Some(body_indent))?;
-    }
-    Ok(true)
+    Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn emit_yaml_mapping_pair(
-    out: &mut String,
-    source: &SourceBuffer,
-    document: &Document,
-    ast: &YamlDocumentAst,
-    pair: &YamlMappingPair,
-    emit_leading: bool,
-    prefix: YamlLinePrefix<'_>,
-    child_indent: usize,
-    scalar_body_indent: usize,
-    options: FormatOptions,
-    plugins: &PluginRegistry,
-    compact_prefix: Option<CompactSequencePrefix>,
-    stats: &mut DocumentEmission,
-) -> Result<()> {
-    let context = YamlEmitContext {
-        source,
-        document,
-        ast,
-        options,
-        plugins,
-        compact_prefix,
-    };
-    if emit_leading {
-        emit_trivia(out, source, &pair.leading_trivia);
+impl BlockEntry<'_> {
+    fn emit(&self, writer: &mut YamlWriter, mut context: YamlEmitContext<'_>) -> Result<()> {
+        let YamlEmitContext {
+            source,
+            ast,
+            options,
+            ..
+        } = context;
+        let out = &mut writer.text;
+        let node = ast.node(self.value);
+        if matches!(node.kind, YamlAstKind::Opaque(_))
+            || matches!(node.emit, YamlEmitPlan::PreserveSource)
+                && (!matches!(
+                    node.kind,
+                    YamlAstKind::Sequence(_) | YamlAstKind::Mapping(_)
+                ) || yaml_block_collection_has_flow_collapse_hint(node))
+        {
+            context.emit_source(out, self.span);
+            return Ok(());
+        }
+
+        if let YamlAstKind::Scalar(scalar) = &node.kind {
+            let formatted = if matches!(node.emit, YamlEmitPlan::ExternalBlockScalar) {
+                let Some(block) = format_external_block_scalar(context, scalar, node)? else {
+                    context.emit_source(out, self.span);
+                    return Ok(());
+                };
+                Some(block)
+            } else {
+                None
+            };
+            if yaml_scalar_keeps_parent_header(source, node, self.line, self.comment) {
+                // Properties on the retained parent line must not be repeated
+                // on the child. Only the body is still editable.
+                context.emit_source(out, Span::new(self.span.start, scalar.value.start()));
+                let mut child = scalar.clone();
+                child.tag = child.tag.filter(|tag| tag.start() >= child.value.start());
+                child.anchor = child
+                    .anchor
+                    .filter(|anchor| anchor.start() >= child.value.start());
+                let line = source.line_at_byte(child.value.start());
+                let base_indent = child
+                    .block_header
+                    .filter(|header| header.indent.is_some())
+                    .map(|header| header.base_indent)
+                    .unwrap_or_else(|| indentation(source.line_text(line)));
+                writer.stats.emitted_nodes += 1;
+                if let Some(formatted) = formatted {
+                    formatted.emit(out, &render_yaml_block_scalar_value_header(source, &child));
+                } else {
+                    emit_yaml_scalar(
+                        writer,
+                        context,
+                        &child,
+                        node,
+                        ScalarPosition::AfterMarker(base_indent + options.indent_width),
+                    )?;
+                }
+                return Ok(());
+            }
+            if let Some(formatted) = formatted {
+                self.write_marker(out, &mut context);
+                out.push(' ');
+                formatted.emit(out, &render_yaml_block_scalar_value_header(source, scalar));
+                return Ok(());
+            }
+        }
+
+        self.write_marker(out, &mut context);
+        self.write_value(writer, context)
     }
-    if pair.explicit {
-        emit_yaml_explicit_mapping_pair(
-            out,
+
+    fn write_marker(&self, out: &mut String, context: &mut YamlEmitContext<'_>) {
+        match self.marker {
+            Marker::Dash(indent) => {
+                emit_spaces(out, indent);
+                out.push('-');
+            }
+            Marker::Key {
+                column,
+                dash,
+                pair,
+                explicit_line,
+            } => {
+                if let Some(dash) = dash {
+                    emit_spaces(out, dash);
+                    out.push('-');
+                    emit_spaces(out, column - dash - 1);
+                } else {
+                    emit_spaces(out, column);
+                }
+                let source = context.source;
+                if let Some(line) = explicit_line {
+                    let (body, newline) = strip_newline(source.slice(source.lines[line].full));
+                    let body = explicit_mapping_key_body(source, pair, line).unwrap_or(body);
+                    out.push_str(body.trim_ascii_end());
+                    out.push_str(if newline.is_empty() {
+                        line_ending_or_default(source, pair.line, context.options)
+                    } else {
+                        newline
+                    });
+                    // Replaying the first item in ": - # comment" also replays the colon.
+                    context.compact_prefix = Some(CompactSequencePrefix {
+                        line: pair.line,
+                        output_start: out.len(),
+                    });
+                    emit_spaces(out, column);
+                } else {
+                    out.push_str(pair.block_key(source, context.ast));
+                }
+                out.push(':');
+            }
+        }
+    }
+
+    fn write_value(&self, writer: &mut YamlWriter, context: YamlEmitContext<'_>) -> Result<()> {
+        let YamlEmitContext {
             source,
             document,
             ast,
-            pair,
-            prefix,
-            prefix,
-            child_indent,
-            scalar_body_indent,
             options,
-            plugins,
-            compact_prefix,
-            stats,
-        )?;
-        return Ok(());
-    }
-    let Some(value) = pair.value else {
-        context.emit_source(out, pair.line);
-        return Ok(());
-    };
-    let value_node = ast.node(value);
-    if matches!(value_node.kind, YamlAstKind::Opaque(_)) {
-        context.emit_source(out, pair.source);
-        return Ok(());
-    }
-    if yaml_block_collection_has_flow_collapse_hint(value_node)
-        && matches!(value_node.emit, YamlEmitPlan::PreserveSource)
-    {
-        context.emit_source(out, pair.source);
-        return Ok(());
-    }
-    if matches!(
-        value_node.kind,
-        YamlAstKind::Scalar(_)
-            | YamlAstKind::Alias(_)
-            | YamlAstKind::FlowSequence(_)
-            | YamlAstKind::FlowMapping(_)
-    ) && matches!(value_node.emit, YamlEmitPlan::PreserveSource)
-    {
-        context.emit_source(out, pair.source);
-        return Ok(());
-    }
-    if emit_yaml_scalar_with_parent_trivia(
-        out,
-        context,
-        value_node,
-        pair.line,
-        pair.source.span(),
-        pair.trailing_comment,
-        stats,
-    )? {
-        return Ok(());
-    }
-    if let (YamlAstKind::Scalar(scalar), YamlEmitPlan::ExternalBlockScalar) =
-        (&value_node.kind, &value_node.emit)
-        && let Some(name) = document
-            .state(value_node.state)
-            .embedded_formatter
-            .as_deref()
-        && let Some(action) =
-            external_block_scalar_action(source, scalar, value_node, options, plugins, name)?
-    {
-        match action {
-            ExternalBlockScalarAction::Preserve => {
-                context.emit_source(out, pair.source);
+            ..
+        } = context;
+        let out = &mut writer.text;
+        let value = self.value;
+        let node = ast.node(value);
+        let dash = matches!(self.marker, Marker::Dash(_));
+        match &node.kind {
+            YamlAstKind::Mapping(_) | YamlAstKind::Sequence(_) => {
+                if matches!(
+                    node.emit,
+                    YamlEmitPlan::Rendered(YamlRenderedKind::CompactCollection)
+                ) {
+                    out.push(' ');
+                    Inline::Compact
+                        .emit(out, source, document, ast, value)
+                        .expect("planned compact YAML collection should render during emission");
+                    out.push_str(line_ending_for_span(
+                        source,
+                        if dash { node.span } else { self.line },
+                    ));
+                } else {
+                    emit_yaml_node_properties(out, source, node);
+                    emit_inline_comment(out, source, self.comment);
+                    out.push_str(line_ending_for_span(source, self.line));
+                    emit_yaml_node(writer, context, value)?;
+                }
             }
-            ExternalBlockScalarAction::Formatted(formatted) => {
-                emit_yaml_line_prefix(out, prefix);
-                out.push_str(pair.block_key(source, ast));
-                out.push(':');
+            YamlAstKind::FlowSequence(_) | YamlAstKind::FlowMapping(_)
+                if matches!(
+                    node.emit,
+                    YamlEmitPlan::Rendered(YamlRenderedKind::BlockFlowCollection)
+                ) =>
+            {
+                let newline = line_ending_or_default(source, self.line, options);
+                let prefix = if dash && matches!(node.kind, YamlAstKind::FlowMapping(_)) {
+                    Some(" ")
+                } else {
+                    out.push_str(newline);
+                    None
+                };
+                emit_yaml_flow_collection_block_into(out, context, value, newline, prefix);
+            }
+            YamlAstKind::Scalar(scalar) if scalar.header.is_none() && scalar.value.is_empty() => {
+                if matches!(node.emit, YamlEmitPlan::Rendered(_)) {
+                    if self.comment.is_some() {
+                        // A same-line directive cannot follow a populated value.
+                        emit_inline_comment(out, source, self.comment);
+                        out.push_str(line_ending_or_default(source, self.line, options));
+                        emit_spaces(out, node.block_indent());
+                    } else {
+                        out.push(' ');
+                    }
+                    emit_yaml_scalar(
+                        writer,
+                        context,
+                        scalar,
+                        node,
+                        ScalarPosition::AfterMarker(node.block_indent()),
+                    )?;
+                } else {
+                    emit_inline_comment(out, source, self.comment.or(scalar.trailing_comment));
+                    out.push_str(line_ending_for_span(source, self.line));
+                }
+            }
+            YamlAstKind::Scalar(scalar) => {
+                let indent = node.block_indent();
+                writer.stats.emitted_nodes += 1;
+                if plain_scalar_below(node, self.line)
+                    && (!dash || plain_item_stays_below_dash(source, scalar, node))
+                {
+                    emit_plain_scalar_below_parent(out, source, scalar, node, self.line, indent);
+                } else {
+                    out.push(' ');
+                    emit_yaml_scalar(
+                        writer,
+                        context,
+                        scalar,
+                        node,
+                        ScalarPosition::AfterMarker(indent),
+                    )?;
+                }
+            }
+            _ => {
                 out.push(' ');
-                emit_yaml_formatted_external_block_scalar_after_prefix(
-                    out, source, scalar, value_node, &formatted, options,
-                );
+                emit_yaml_node(writer, context, value)?;
             }
         }
-        return Ok(());
+        Ok(())
     }
-    if document.state(value_node.state).preserve {
-        if matches!(
-            value_node.kind,
-            YamlAstKind::Scalar(_)
-                | YamlAstKind::Alias(_)
-                | YamlAstKind::FlowSequence(_)
-                | YamlAstKind::FlowMapping(_)
-        ) {
-            context.emit_source(out, pair.source);
-        } else {
-            emit_yaml_line_prefix(out, prefix);
-            out.push_str(pair.block_key(source, ast));
-            out.push(':');
-            emit_yaml_node_properties(out, source, value_node);
-            emit_inline_comment(out, source, pair.trailing_comment);
-            out.push_str(line_ending_for_span(source, pair.line));
-            emit_yaml_node(
-                out,
-                context,
-                value,
-                Some(mapping_pair_child_indent(value_node, child_indent)),
-                false,
-                stats,
-            )?;
-        }
-        return Ok(());
-    }
-
-    emit_yaml_line_prefix(out, prefix);
-    out.push_str(pair.block_key(source, ast));
-    out.push(':');
-    emit_yaml_mapping_value_after_colon(
-        out,
-        context,
-        pair,
-        value,
-        child_indent,
-        scalar_body_indent,
-        stats,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn emit_yaml_explicit_mapping_pair(
-    out: &mut String,
-    source: &SourceBuffer,
-    document: &Document,
-    ast: &YamlDocumentAst,
-    pair: &YamlMappingPair,
-    key_prefix: YamlLinePrefix<'_>,
-    value_prefix: YamlLinePrefix<'_>,
-    child_indent: usize,
-    scalar_body_indent: usize,
-    options: FormatOptions,
-    plugins: &PluginRegistry,
-    compact_prefix: Option<CompactSequencePrefix>,
-    stats: &mut DocumentEmission,
-) -> Result<()> {
-    let context = YamlEmitContext {
-        source,
-        document,
-        ast,
-        options,
-        plugins,
-        compact_prefix,
-    };
-    let Some(value) = pair.value else {
-        context.emit_source(out, pair.source);
-        return Ok(());
-    };
-    if pair.colon.is_empty() {
-        context.emit_source(out, pair.source);
-        return Ok(());
-    }
-
-    let key_line_index = source.line_at_byte(pair.source.start());
-    let value_line_index = source.line_at_byte(pair.colon.start());
-    if value_line_index != key_line_index + 1
-        || pair
-            .key_node
-            .is_some_and(|key| ast.node(key).span.end() > source.lines[key_line_index].full.end())
-    {
-        context.emit_source(out, pair.source);
-        return Ok(());
-    }
-
-    let value_node = ast.node(value);
-    if matches!(value_node.kind, YamlAstKind::Opaque(_)) {
-        context.emit_source(out, pair.source);
-        return Ok(());
-    }
-    if yaml_block_collection_has_flow_collapse_hint(value_node)
-        && matches!(value_node.emit, YamlEmitPlan::PreserveSource)
-    {
-        context.emit_source(out, pair.source);
-        return Ok(());
-    }
-    if document.state(value_node.state).preserve
-        || (matches!(
-            value_node.kind,
-            YamlAstKind::Scalar(_)
-                | YamlAstKind::Alias(_)
-                | YamlAstKind::FlowSequence(_)
-                | YamlAstKind::FlowMapping(_)
-        ) && matches!(value_node.emit, YamlEmitPlan::PreserveSource))
-    {
-        context.emit_source(out, pair.source);
-        return Ok(());
-    }
-
-    if emit_yaml_scalar_with_parent_trivia(
-        out,
-        context,
-        value_node,
-        pair.line,
-        pair.source.span(),
-        pair.trailing_comment,
-        stats,
-    )? {
-        return Ok(());
-    }
-    let external_action = if let (YamlAstKind::Scalar(scalar), YamlEmitPlan::ExternalBlockScalar) =
-        (&value_node.kind, &value_node.emit)
-    {
-        if let Some(name) = document
-            .state(value_node.state)
-            .embedded_formatter
-            .as_deref()
-        {
-            external_block_scalar_action(source, scalar, value_node, options, plugins, name)?
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-    if matches!(external_action, Some(ExternalBlockScalarAction::Preserve)) {
-        context.emit_source(out, pair.source);
-        return Ok(());
-    }
-
-    let key_line = source.lines[key_line_index].full;
-    let (key_body, key_newline) = strip_newline(source.slice(key_line));
-    let key_body = explicit_mapping_key_body(source, pair, key_line_index).unwrap_or(key_body);
-    emit_yaml_line_prefix(out, key_prefix);
-    out.push_str(key_body.trim_ascii_end());
-    if key_newline.is_empty() {
-        out.push_str(line_ending_or_default(source, pair.line, options));
-    } else {
-        out.push_str(key_newline);
-    }
-
-    // In ": - # comment", replaying the first item already writes the
-    // colon. Replace the emitted prefix just as for nested dashes.
-    let context = YamlEmitContext {
-        compact_prefix: Some(CompactSequencePrefix {
-            line: pair.line,
-            output_start: out.len(),
-        }),
-        ..context
-    };
-    emit_yaml_line_prefix(out, value_prefix);
-    out.push(':');
-
-    if let Some(ExternalBlockScalarAction::Formatted(formatted)) = external_action {
-        if let YamlAstKind::Scalar(scalar) = &value_node.kind {
-            out.push(' ');
-            emit_yaml_formatted_external_block_scalar_after_prefix(
-                out, source, scalar, value_node, &formatted, options,
-            );
-        }
-        return Ok(());
-    }
-
-    emit_yaml_mapping_value_after_colon(
-        out,
-        context,
-        pair,
-        value,
-        child_indent,
-        scalar_body_indent,
-        stats,
-    )
 }
 
 fn explicit_mapping_key_body<'a>(
@@ -1174,143 +634,33 @@ fn explicit_mapping_key_body<'a>(
         .then_some(&text[marker..])
 }
 
-fn emit_yaml_mapping_value_after_colon(
-    out: &mut String,
-    context: YamlEmitContext<'_>,
-    pair: &YamlMappingPair,
-    value: YamlNodeId,
-    child_indent: usize,
-    scalar_body_indent: usize,
-    stats: &mut DocumentEmission,
-) -> Result<()> {
-    let YamlEmitContext {
-        source,
-        document,
-        ast,
-        options,
-        ..
-    } = context;
-    let value_node = ast.node(value);
-    match &value_node.kind {
-        YamlAstKind::Mapping(_) | YamlAstKind::Sequence(_) => {
-            if pair.trailing_comment.is_none()
-                && matches!(
-                    value_node.emit,
-                    YamlEmitPlan::Rendered(YamlRenderedKind::CompactCollection)
-                )
-            {
-                out.push(' ');
-                emit_compact_yaml_node(out, source, document, ast, value)
-                    .expect("planned compact YAML collection should render during emission");
-                out.push_str(line_ending_for_span(source, pair.line));
-            } else {
-                emit_yaml_node_properties(out, source, value_node);
-                emit_inline_comment(out, source, pair.trailing_comment);
-                out.push_str(line_ending_for_span(source, pair.line));
-                emit_yaml_node(
-                    out,
-                    context,
-                    value,
-                    Some(mapping_pair_child_indent(value_node, child_indent)),
-                    false,
-                    stats,
-                )?;
-            }
-        }
-        YamlAstKind::Scalar(scalar) if scalar.header.is_some() => {
-            out.push(' ');
-            stats.emitted_nodes += 1;
-            emit_yaml_scalar_after_prefix(
-                out,
-                context,
-                scalar,
-                value_node,
-                Some(mapping_pair_child_indent(value_node, scalar_body_indent)),
-            )?;
-        }
-        YamlAstKind::FlowSequence(_) | YamlAstKind::FlowMapping(_) => {
-            if matches!(
-                value_node.emit,
-                YamlEmitPlan::Rendered(YamlRenderedKind::BlockFlowCollection)
-            ) {
-                let newline = line_ending_or_default(source, pair.line, options);
-                out.push_str(newline);
-                let block = emit_yaml_flow_collection_block_into(
-                    out,
-                    source,
-                    document,
-                    ast,
-                    value,
-                    mapping_pair_child_indent(value_node, child_indent),
-                    newline,
-                    options,
-                    None,
-                );
-                stats.preserve_source |= block.is_none();
-            } else {
-                out.push(' ');
-                emit_yaml_node(out, context, value, None, false, stats)?;
-            }
-        }
-        YamlAstKind::Scalar(scalar) if scalar.value.is_empty() => {
-            if let YamlEmitPlan::Rendered(
-                YamlRenderedKind::EmptyMarkdownScalar
-                | YamlRenderedKind::InlineMarkdownScalar
-                | YamlRenderedKind::Scalar,
-            ) = &value_node.emit
-            {
-                out.push(' ');
-                let value_state = document.state(value_node.state);
-                emit_yaml_rendered_scalar_plan(
-                    out,
-                    source,
-                    scalar,
-                    value_node,
-                    value_state,
-                    options,
-                    YamlScalarEmitPosition {
-                        body_indent: None,
-                        root_line_start: false,
-                    },
-                );
-            } else {
-                emit_inline_comment(out, source, pair.trailing_comment);
-                out.push_str(line_ending_for_span(source, pair.line));
-            }
-        }
-        YamlAstKind::Scalar(scalar) if plain_scalar_below(value_node, pair.line) => {
-            stats.emitted_nodes += 1;
-            emit_plain_scalar_below_parent(
-                out,
-                source,
-                scalar,
-                value_node,
-                pair.line,
-                mapping_pair_child_indent(value_node, scalar_body_indent),
-            );
-        }
-        YamlAstKind::Scalar(scalar) => {
-            out.push(' ');
-            stats.emitted_nodes += 1;
-            emit_yaml_scalar_after_prefix(
-                out,
-                context,
-                scalar,
-                value_node,
-                Some(mapping_pair_child_indent(value_node, scalar_body_indent)),
-            )?;
-        }
-        _ => {
-            out.push(' ');
-            emit_yaml_node(out, context, value, None, false, stats)?;
-        }
+pub(super) fn emit_spaces(out: &mut String, count: usize) {
+    const SPACES: &str = "                                ";
+    let mut remaining = count;
+    while remaining >= SPACES.len() {
+        out.push_str(SPACES);
+        remaining -= SPACES.len();
     }
-    Ok(())
+    out.push_str(&SPACES[..remaining]);
 }
 
-pub(super) fn emit_trivia(out: &mut String, source: &SourceBuffer, trivia: &[YamlTrivia]) {
-    for item in trivia {
-        let _ = item.kind;
-        out.push_str(source.slice(item.span));
+fn emit_yaml_node_properties(out: &mut String, source: &SourceBuffer, node: &YamlAstNode) {
+    let CollectionProperties { tag, anchor } = CollectionProperties::for_node(source, node);
+    let mut properties = [tag, anchor];
+    properties.sort_unstable_by_key(|span| span.map(SourceSpan::start));
+    for property in properties.into_iter().flatten() {
+        out.push(' ');
+        out.push_str(source.slice(property));
+    }
+}
+
+pub(super) fn emit_inline_comment(
+    out: &mut String,
+    source: &SourceBuffer,
+    comment: Option<SourceSpan>,
+) {
+    if let Some(comment) = comment {
+        out.push(' ');
+        out.push_str(source.slice(comment).trim_ascii_end());
     }
 }

@@ -4,12 +4,26 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from yaml12 import read_yaml
 
 from _support import run_command
 
 
 LOCAL_YAML_CASES: list[tuple[str, str]] = [
+    (
+        "node-boundaries",
+        r"""name: &O'Brien John
+owner: *O'Brien
+labels: {a: Sam's hat, b: Kim's hat}
+list:
+  - D'Angelo: [a,b]
+  - api:v1: [a,b]
+  - status # example: [a,b]
+pattern: '^\['
+next: [a,b]
+""",
+    ),
     (
         "flow-spacing",
         "items: [{a: b,c: d}, {a: e,c: f}]\n",
@@ -191,27 +205,27 @@ items: [a,b]
 ]
 
 
+@pytest.mark.parametrize(
+    "options",
+    [(), ("--compact", "--indent-width", "4", "--line-width", "21")],
+    ids=["default", "compact"],
+)
 def test_cli_preserves_yaml12_values_for_local_yaml_regressions(
-    tmp_path: Path,
+    tmp_path: Path, options: tuple[str, ...]
 ) -> None:
     paths = []
-    for idx, (_, input_text) in enumerate(LOCAL_YAML_CASES):
-        path = tmp_path / f"{idx:03}-case.yaml"
-        path.write_text(input_text, encoding="utf-8")
+    for name, input_text in LOCAL_YAML_CASES:
+        path = tmp_path / f"{name}.yaml"
+        path.write_bytes(input_text.encode())
         paths.append(path)
 
+    command = ("yamark", "format", *options, *paths)
     before = [read_yaml(path, multi=True) for path in paths]
+    run_command(*command)
+    first = [path.read_bytes() for path in paths]
+    for path, value in zip(paths, before):
+        assert read_yaml(path, multi=True) == value, path.name
 
-    run_command("yamark", "format", *paths)
-
-    after = [read_yaml(path, multi=True) for path in paths]
-
-    for path, before_value, after_value in zip(paths, before, after):
-        assert before_value == after_value, (
-            f"YAML values are not identical for {path}"
-        )
-
-    run_command("yamark", "format", *paths)
-    reformatted = [path.read_text(encoding="utf-8") for path in paths]
-    run_command("yamark", "format", *paths)
-    assert reformatted == [path.read_text(encoding="utf-8") for path in paths]
+    run_command(*command)
+    for path, expected in zip(paths, first):
+        assert path.read_bytes() == expected, path.name

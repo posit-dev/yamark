@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use crate::core::directives::{DirectiveDelta, DirectiveState, DirectiveStateTable, StateId};
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
-use crate::core::yaml_model::YamlDocumentAst;
+use crate::core::yaml_model::{YamlDocumentAst, YamlSequenceSection};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKind {
@@ -267,6 +267,8 @@ pub struct Document {
     pub nested: Vec<Document>,
     pub states: DirectiveStateTable,
     pub yaml: Option<YamlDocumentAst>,
+    // Indexed by sequence node. Ordinary sequences allocate no section data.
+    pub(crate) yaml_sequence_sections: BTreeMap<usize, Vec<YamlSequenceSection>>,
     // Set by YAML emit planning; stale true values are safe after replanning.
     pub(crate) yaml_may_need_markdown_finalization: bool,
     // Indexed by `nodes`; public EmitPlan variants keep their existing shape.
@@ -286,6 +288,7 @@ impl Document {
             nested: Vec::new(),
             states: DirectiveStateTable::new(),
             yaml: None,
+            yaml_sequence_sections: BTreeMap::new(),
             yaml_may_need_markdown_finalization: false,
             markdown: crate::core::markdown::MarkdownPlans::default(),
             trace: DocumentTrace::default(),

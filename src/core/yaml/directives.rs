@@ -19,9 +19,6 @@ use crate::plugins::PluginRegistry;
 impl<'src, 'cfg> YamlParser<'src, 'cfg> {
     pub(super) fn take_leading_trivia(&mut self) -> Result<Vec<YamlTrivia>> {
         let mut trivia = std::mem::take(&mut self.held_trivia);
-        if self.doc.skip_file {
-            return Ok(trivia);
-        }
         while self.line < self.end {
             let line = self.source.lines[self.line];
             let text = self.source.line_text(self.line);
@@ -75,9 +72,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 span: SourceSpan::new(line.full.into()),
             });
             self.line += 1;
-            if self.doc.skip_file {
-                break;
-            }
         }
         Ok(trivia)
     }
@@ -188,6 +182,11 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         self.engine
             .apply_yaml_directive(&mut self.doc, directive)
             .map_err(|message| yaml_error_at(self.source, byte, message))?;
+        if self.doc.skip_file {
+            // Stop every open collection at the directive, whether it was
+            // read in leading trivia or on an entry's marker line.
+            self.end = self.source.line_at_byte(byte) + 1;
+        }
         if let Some(delta) = delta {
             self.file_scope_delta.merge_from(delta);
         }
@@ -257,9 +256,6 @@ pub(super) fn patch_nested_markdown_documents(
         let Some(nested) = scalar.nested else {
             continue;
         };
-        if scalar.body.is_none() {
-            continue;
-        }
         nested_markdown.push((nested as usize, node.state));
     }
     for (nested, state) in nested_markdown {

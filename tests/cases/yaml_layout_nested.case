@@ -1,0 +1,14 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+- name: job
+  values: [linux,
+    macos]
+-- stdout
+- name: job
+  values:
+  - linux
+  - macos
+-- stderr
+-- status
+0

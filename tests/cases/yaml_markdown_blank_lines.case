@@ -1,0 +1,32 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+body: !md hello
+    
+next: [a,b]
+# fmt: markdown
+!!str description: "A paragraph.\n\nAnother paragraph."
+     
+  # stays outside
+    
+api:v1: !md "one\n\ntwo"
+-- stdout
+body: !md |
+  hello
+
+next: [a, b]
+# fmt: markdown
+!!str description: |
+   A paragraph.
+
+   Another paragraph.
+
+  # stays outside
+    
+api:v1: !md |
+  one
+
+  two
+-- stderr
+-- status
+0

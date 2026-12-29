@@ -1,0 +1,25 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+- id: 1
+  ? ? token
+  : value
+- id: 2
+  ? token
+  : value
+---
+? outer
+: ? item
+next: [a,b]
+-- stdout
+- id: 1
+  ? ? token
+  : value
+- {id: 2, token: value}
+---
+? outer
+: ? item
+next: [a, b]
+-- stderr
+-- status
+0

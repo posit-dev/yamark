@@ -1,0 +1,13 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+﻿    - |
+      # fmt: markdown
+    - hello
+-- stdout
+﻿    - |
+      # fmt: markdown
+    - hello
+-- stderr
+-- status
+0

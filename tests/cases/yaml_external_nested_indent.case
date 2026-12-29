@@ -1,0 +1,21 @@
+-- args
+format --stdin-file-path input.yaml --config tests/fixtures/external_formatter_line_endings.toml --indent-width 4 --verify
+-- stdin
+jobs:
+  # fmt: python
+  script: |
+    if ready:
+        x=1
+    done()
+  ports: [a,b]
+-- stdout
+jobs:
+  # fmt: python
+  script: |
+    if ready:
+        x = 1
+    done()
+  ports: [a, b]
+-- stderr
+-- status
+0

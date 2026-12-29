@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.yaml --line-width 20 --verify
+-- stdin
+- {name: api, allowed-methods: []}
+- {name: api, allowed-methods: {}}
+---
+service: {name: api, allowed-methods: []}
+-- stdout
+- name: api
+  allowed-methods: []
+- name: api
+  allowed-methods: {}
+---
+service:
+  name: api
+  allowed-methods: []
+-- stderr
+-- status
+0

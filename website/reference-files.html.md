@@ -176,7 +176,17 @@ Yamark can also move options while preserving the body in
 | UTF-8 BOM and line endings | Preserves | Preserves a UTF-8 BOM and the dominant CRLF or CR line ending. Rejects UTF-16 BOM input. |
 | Tab indentation | Preserves or rejects | Preserves tab-indented YAML when no active target requires interpreting it. Rejects targeted formatting that would need to parse the unsupported indentation. |
 
+An apostrophe inside a plain scalar is part of the text. In `{a: Sam's hat, b: Kim's hat}` the comma still separates two fields. In `- api:v1: [a,b]` the first colon belongs to the key and the second separates it from the list.
+
+In `!!str build: [a,b]`, the list can expand below the tagged key. In `!!str : [a,b]`, the key is an empty string. Yamark keeps the space before the colon so it stays separate from the tag. In `build*: &db:1 [a,b]`, the anchor belongs to the list. Yamark keeps this entry intact and can still format neighboring fields.
+
 When a quote or bracket makes a trailing comment hard to identify in plain text, as in `summary: It's sunny # note`, Yamark preserves the entry even with a `!md` or `!markdown` tag. A `# fmt: markdown` directive reports an error for that entry. To format the value as Markdown, quote the value and leave the comment outside the quotes.
+
+Yamark usually turns inline Markdown into a literal block. If the formatted text has only empty lines or starts with an indented line, Yamark uses quotes to preserve the indentation and keep any following comment outside the value. For example, `example: !md "    code"` keeps all four spaces.
+
+Yamark formats front matter, fenced YAML and Quarto chunk options in both inline and block Markdown. Both forms use the same configured formatters for code fences.
+
+Yamark keeps a string quoted when it contains a character that YAML forbids in a block. For example, `"first\n\uFEFFsecond"` keeps U+FEFF escaped. This also applies to Markdown values.
 
 Yamark preserves tagged or anchored block scalars that start on the document marker line, such as `--- !!str |` and `--- &note >-`. Even a `!md` tag leaves the body unchanged. Directives that request Markdown or another embedded formatter report an error for tagged or anchored scalars on this line, including inline values such as `--- &note hello`.
 
@@ -186,12 +196,9 @@ In a list item such as `- {a: b}: c`, the mapping `{a: b}` is itself a key.
 Yamark leaves the containing YAML document unchanged, even with `--compact`.
 An ordinary list item such as `- {a: b, c: d}` still formats normally.
 
-If a planned flow collection expansion cannot be written at its final
-indentation, Yamark leaves that YAML document unchanged. It still reports
-errors from embedded formatters and formats other documents it can separate
-in the stream. If Yamark parses adjacent documents as one unit, it preserves
-both. This can happen when an empty value such as `empty:` precedes `---`
-and the next document starts with a list.
+Yamark measures collections at their final indentation. When a list item expands from `- {os: linux, r: devel}`, the `r` key lines up with `os` even with `--indent-width 4`. Empty collections stay `[]` or `{}` because an empty value would mean null. A directive between list items keeps the list in block style so the directive stays next to its target.
+
+If a planned flow collection expansion cannot be written at its final indentation, Yamark leaves that YAML document unchanged. It still reports errors from embedded formatters and formats other documents it can separate in the stream. An empty value such as `empty:` before `---` stays in its own document even when the next document starts with a list.
 
 Ordinary scalars remain plain or quoted when conversion to block style would absorb a following indented comment into the value, including across blank lines. Explicit Markdown targets still format; their block content uses deeper indentation when needed to keep the following comment outside the value.
 
@@ -269,6 +276,8 @@ shows the automatic source-file transformation.
 External formatters run only for explicit targets or recognized Markdown fence
 languages. Built-in aliases include `ruff`, `air`, `mdformat`, and the
 `prettier` family.
+
+For an explicitly targeted YAML literal block, Yamark removes the YAML indentation before running the formatter. It restores the original YAML indentation around the returned code, including any nested statements.
 
 | Target name or fence language | Built-in formatter |
 | --- | --- |

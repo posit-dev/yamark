@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+first: [a,b]
+previous: !md "<!-- fmt: bad -->"
+# fmt: skip file
+root:
+  message: !md "<!-- fmt: bad -->"
+other: value # fmt: bad
+-- stdout
+first: [a,b]
+previous: !md "<!-- fmt: bad -->"
+# fmt: skip file
+root:
+  message: !md "<!-- fmt: bad -->"
+other: value # fmt: bad
+-- stderr
+-- status
+0

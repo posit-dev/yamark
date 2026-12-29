@@ -6,7 +6,7 @@ format --stdin-file-path input.yaml --compact --verify
   ipsum: "lorem\"ipsum
     dolor"
 -- stdout
-- {lorem: "lorem'ipsum dolor", ipsum: 'lorem"ipsum dolor'}
+- {lorem: lorem'ipsum dolor, ipsum: 'lorem"ipsum dolor'}
 -- stderr
 -- status
 0

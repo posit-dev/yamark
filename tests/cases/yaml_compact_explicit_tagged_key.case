@@ -1,0 +1,12 @@
+-- args
+format --stdin-file-path input.yaml --compact --verify
+-- stdin
+? !!str a
+: !!int 47
+? c
+: !!str d
+-- stdout
+{!!str a: !!int 47, c: !!str d}
+-- stderr
+-- status
+0

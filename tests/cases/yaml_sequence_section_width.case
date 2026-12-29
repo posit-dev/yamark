@@ -1,0 +1,23 @@
+-- args
+format --stdin-file-path input.yaml --line-width 17 --verify
+-- stdin
+- [a,b]
+# fmt: skip
+- [title: very long label]
+# fmt: table
+- {a: [title: very long label],b: x}
+- {a: [a,b], b: y}
+# fmt: compact
+- [c,d]
+-- stdout
+- [a, b]
+# fmt: skip
+- [title: very long label]
+# fmt: table
+- {a: [title: very long label], b: x}
+- {a: [a, b],                   b: y}
+# fmt: compact
+- [c, d]
+-- stderr
+-- status
+0

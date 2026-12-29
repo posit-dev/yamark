@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+wrap:
+    text: |-
+      a
+     b
+    name: [a,b]
+next: [a,b]
+-- stdout
+wrap:
+    text: |-
+      a
+     b
+    name: [a, b]
+next: [a, b]
+-- stderr
+-- status
+0

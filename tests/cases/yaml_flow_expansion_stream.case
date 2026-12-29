@@ -21,7 +21,7 @@ short: [title: zoom,height: 400]
 -- stdout
 before: [a, b]
 ---
-kept: [x,y]
+kept: [x, y]
 empty:
 ---
 - [a,title: legend]

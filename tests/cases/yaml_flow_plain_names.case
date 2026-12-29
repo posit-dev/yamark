@@ -1,0 +1,20 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+labels: {a: Sam's hat,b: Kim's hat}
+teams: [{O'Brien: dev,O'Neil: ops},D'Angelo]
+notes: [It's fine,'tea, cake',"'tis",Sam's#1]
+sequence:
+  -
+    [it's quoted,here]
+ports: [80,443]
+-- stdout
+labels: {a: Sam's hat, b: Kim's hat}
+teams: [{O'Brien: dev, O'Neil: ops}, D'Angelo]
+notes: [It's fine, 'tea, cake', "'tis", Sam's#1]
+sequence:
+  - [it's quoted, here]
+ports: [80, 443]
+-- stderr
+-- status
+0

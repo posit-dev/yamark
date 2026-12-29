@@ -1,0 +1,17 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+build*: &db:1 [ one,two ]
+tests: &db:2 [ three,
+  four ]
+copies: [*db:1,*db:2]
+next: [a,b]
+-- stdout
+build*: &db:1 [ one,two ]
+tests: &db:2 [ three,
+  four ]
+copies: [*db:1,*db:2]
+next: [a, b]
+-- stderr
+-- status
+0

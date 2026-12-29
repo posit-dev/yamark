@@ -25,6 +25,7 @@ For behavior changes, add a failing [CLI transcript](../tests/cases/README.md) b
 | `cargo test --test TEST_TARGET FILTER`                                                  | A focused Rust integration suite.                          |
 | `scripts/check-markdown.sh`                                                             | Markdown transcripts, API/specification tests, and traces. |
 | `scripts/check-markdown.sh --semantic`                                                  | Add the sentence-wrap Pandoc semantic checks.              |
+| `scripts/check-yaml.sh`                                                                 | YAML transcripts, public APIs, and YAML 1.2 comparisons.   |
 | `uv run external-tests/run.py --suite cli --serial`                                     | External public CLI and semantic checks.                   |
 | `npm --prefix editors/vscode test`                                                      | Editor integration tests.                                  |
 | `cargo fmt`                                                                             | Format Rust source and tests.                              |
@@ -32,6 +33,8 @@ For behavior changes, add a failing [CLI transcript](../tests/cases/README.md) b
 | `scripts/check.sh`                                                                      | Complete local gate, also used by CI.                      |
 
 For a focused transcript run, use `YAMARK_CASE=yaml_multiline_ cargo test --test cli_cases -- --nocapture`. `YAMARK_CASE` selects a literal filename substring and fails when no case matches; see [CLI case files](../tests/cases/README.md). Leave it unset for the complete validation gate.
+
+For YAML changes, run `scripts/check-yaml.sh` between edits. It selects transcript filenames containing `yaml` even if a narrower `YAMARK_CASE` is set. It also runs the public scanner, tree, planning, policy, scalar width and CLI specifications. The focused external tests compare decoded values with a separate YAML 1.2 reader and compare output bytes on the first rerun. The script needs Rust, Python and uv. Use `scripts/check.sh` for the remaining external, allocation, R and editor checks.
 
 For Markdown parser work, use `scripts/check-markdown.sh` between edits. It runs all transcripts whose filenames contain `markdown`, the Markdown CLI specifications, container/source/plan/preservation/wrapping API suites, and the feature-specific traces. It deliberately overrides an inherited `YAMARK_CASE` so an earlier single-case command cannot narrow the group silently. For a smaller loop, select a case directly, for example `YAMARK_CASE=markdown_list_ cargo test --test cli_cases -- --nocapture`.
 

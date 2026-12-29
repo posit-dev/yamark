@@ -112,8 +112,6 @@ pub(super) enum Prefix {
 pub(crate) struct Fragment {
     source: std::sync::Arc<SourceBuffer>,
     body: Option<FragmentBody>,
-    options: FormatOptions,
-    template_delimiters: Vec<TemplateDelimiter>,
 }
 
 #[derive(Debug, Clone)]
@@ -241,22 +239,7 @@ impl Fragment {
                     PreparedTree::new(&source, document, options, DocumentEmitMode::Document);
                 FragmentBody::retain(&source, tree)
             });
-        Self {
-            source,
-            body,
-            options,
-            template_delimiters: delimiters.to_vec(),
-        }
-    }
-
-    pub(crate) fn resolve_options(&mut self, options: FormatOptions) {
-        if self.options != options {
-            *self = Self::from_buffer(self.source.clone(), options, &self.template_delimiters);
-        }
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.source.as_str().is_empty()
+        Self { source, body }
     }
 
     pub(crate) fn emit(&self) -> String {

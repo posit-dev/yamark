@@ -1,0 +1,10 @@
+-- args
+format --stdin-file-path input.yaml --line-width 16 --verify
+-- stdin
+--- ["x # fmt: skip", a] # fmt: skip
+	# comment
+-- stdout
+-- stderr
+input.yaml:1:26: error: fmt directive is not supported in this position
+-- status
+1

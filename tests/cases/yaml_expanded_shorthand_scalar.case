@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.yaml --indent-width 4 --line-width 20 --verify
+-- stdin
+jobs:
+ - name: [x: "a\nb", y: "x\n\n"]
+
+end: [a,b]
+-- stdout
+jobs:
+    - name:
+      - x: |-
+            a
+            b
+      - y: "x\n\n"
+
+end: [a, b]
+-- stderr
+-- status
+0

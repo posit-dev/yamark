@@ -1,0 +1,11 @@
+-- args
+format --stdin-file-path input.yaml --line-width 16 --verify
+-- stdin
+--- ["x # fmt: skip", a]
+	# comment
+-- stdout
+--- ["x # fmt: skip", a]
+	# comment
+-- stderr
+-- status
+0

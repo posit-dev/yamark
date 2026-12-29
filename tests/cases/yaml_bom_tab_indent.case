@@ -1,0 +1,11 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+﻿	key: [a,b]
+sibling: [a,b]
+-- stdout
+﻿	key: [a,b]
+sibling: [a,b]
+-- stderr
+-- status
+0

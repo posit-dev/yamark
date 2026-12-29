@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+jobs:
+- name: test
+  ? other
+  : 0
+  values: [a,b]
+- name: next
+-- stdout
+jobs:
+  - name: test
+    ? other
+    : 0
+    values: [a, b]
+  - name: next
+-- stderr
+-- status
+0

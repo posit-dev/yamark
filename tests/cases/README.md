@@ -36,6 +36,8 @@ In PowerShell, set `$env:YAMARK_CASE = 'yaml_multiline_'`, run `cargo test --tes
 
 ## Coverage
 
+For successful `format --stdin-file-path` transcripts with a `.yaml` or `.yml` path, the harness feeds changed, nonempty stdout back through the same command and checks for identical output. A single transcript covers both the expected rewrite and its stability. For preservation cases, include an editable sibling so skipping the whole file cannot satisfy the test.
+
 The `yaml_multiline_plain_prose` and `yaml_multiline_quoted_prose` transcripts cover wrapping existing scalar continuation lines and formatting sibling collections while preserving comments. `yaml_multiline_scalar_comments` keeps trailing comments outside scalar values, `yaml_multiline_tagged_plain` checks decoding before explicit string-tag normalization, and `yaml_multiline_root_trivia` retains comments and document markers on root block scalars. `external-tests/cli/test_yaml_multiline_prose.py` checks independent YAML 1.2 value equality and second-pass byte idempotence across scalar positions, line endings, quotes, escapes, blank lines, and repeated spaces.
 
 `yaml_plain_scalar_layout` contrasts plain scalars below their keys and hanging indents with ordinary prose that still wraps. `yaml_compact_multiline_plain` covers the same layout constraints during collection compaction.

@@ -1,0 +1,10 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+!!str body: !md Start
+  <!-- fmt:lorem -->
+-- stdout
+-- stderr
+input.yaml:2:8: error: invalid fmt directive: lorem
+-- status
+1

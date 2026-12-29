@@ -1,0 +1,20 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+labels: !custom
+  [Sam's hat,Kim]
+teams: &names
+  {a: Sam's hat,b: !custom Kim}
+copy: *names
+people: &people
+  [Sam's hat,Kim]
+-- stdout
+labels: !custom
+  [Sam's hat,Kim]
+teams: &names
+  {a: Sam's hat,b: !custom Kim}
+copy: *names
+people: &people [Sam's hat, Kim]
+-- stderr
+-- status
+0

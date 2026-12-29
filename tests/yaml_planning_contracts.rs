@@ -51,6 +51,26 @@ fn scalar(ast: &YamlDocumentAst, id: YamlNodeId) -> &YamlScalar {
 }
 
 #[test]
+fn directives_between_dashes_keep_one_sequence() {
+    for first in ["-\n  - first", "- - first"] {
+        let input = format!("{first}\n  # fmt: compact\n  - second\n- last\n");
+        let document = parse(&input, DocumentKind::Yaml, FormatOptions::default());
+        let ast = document.yaml.as_ref().unwrap();
+        assert_eq!(ast.roots.len(), 1);
+        let outer = sequence(ast, ast.roots[0].node.unwrap());
+        assert_eq!(outer.items.len(), 2);
+        let inner = sequence(ast, outer.items[0].value.unwrap());
+        assert_eq!(inner.items.len(), 2);
+        assert_eq!(
+            document
+                .source()
+                .slice(inner.items[1].leading_trivia[0].span),
+            "  # fmt: compact\n"
+        );
+    }
+}
+
+#[test]
 fn ordinary_and_compact_sequence_entries_keep_value_and_sibling_boundaries() {
     // Each first item exercises a different value recognizer. The second item
     // and the outer sibling prove that recognition stops at the right boundary.
@@ -122,8 +142,6 @@ fn ordinary_and_compact_sequence_entries_keep_value_and_sibling_boundaries() {
 
 #[test]
 fn ordinary_and_compact_sequences_recognize_a_later_flow_collapse_hint() {
-    // A hint in the first compact entry is currently rejected by root-flow
-    // preflight. A later entry reaches the shared sequence value recognizer.
     let expected = "-\n  - warmup\n  - [first, second]\n  - inner_tail\n- outer_tail\n";
     for prefix in ["-\n  - warmup\n", "- - warmup\n"] {
         let input =

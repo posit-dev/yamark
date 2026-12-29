@@ -1,0 +1,23 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+api:v1: !md "\n"
+  # stays outside
+# fmt: markdown
+!!str example: "    code\n\nA paragraph."
+spaces: !md "  "
+blank: !md |
+    
+next: [a,b]
+-- stdout
+api:v1: !md "\n"
+  # stays outside
+# fmt: markdown
+!!str example: "    code\n\nA paragraph."
+spaces: !md "  "
+blank: !md |
+    
+next: [a, b]
+-- stderr
+-- status
+0

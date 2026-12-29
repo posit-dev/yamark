@@ -1,0 +1,27 @@
+-- args
+format --stdin-file-path input.yaml --line-width 18 --verify
+-- stdin
+--- [a, b]
+--- [one,two,three]
+---   {os: linux, r: devel}
+--- [one,
+     two]
+---
+short: [a,b]
+-- stdout
+--- [a, b]
+---
+- one
+- two
+- three
+---
+os: linux
+r: devel
+---
+- one
+- two
+---
+short: [a, b]
+-- stderr
+-- status
+0

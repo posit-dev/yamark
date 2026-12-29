@@ -103,13 +103,9 @@ fn parse_source_language_with_mode(
     let mut engine = DirectiveEngine::new_with_template_delimiters(
         config.embedded_markdown_template_delimiters.clone(),
     );
-    let start = source
-        .lines
-        .partition_point(|line| line.full.end() <= range.start);
-    let mut i = start;
-    let end = source
-        .lines
-        .partition_point(|line| line.full.start() < range.end);
+    let lines = source.line_indices(range);
+    let mut i = lines.start;
+    let end = lines.end;
     let mut comment_target_allowed = true;
 
     while i < end {
@@ -167,16 +163,15 @@ fn parse_source_language_with_mode(
                 message,
             )
         })? {
-            let directive = infer_source_directive_scope(
-                source, start, i, end, language, directive,
-            )
-            .map_err(|message| {
-                source_error_at(
-                    source,
-                    line.text.start() + text.find('#').unwrap_or(0),
-                    message,
-                )
-            })?;
+            let directive =
+                infer_source_directive_scope(source, lines.start, i, end, language, directive)
+                    .map_err(|message| {
+                        source_error_at(
+                            source,
+                            line.text.start() + text.find('#').unwrap_or(0),
+                            message,
+                        )
+                    })?;
             let state = engine.state_for_node(&mut doc, false);
             doc.push_node(Node {
                 kind: NodeKind::Source(SourceNodeKind::Directive),

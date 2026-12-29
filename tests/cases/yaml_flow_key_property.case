@@ -1,0 +1,17 @@
+-- args
+format --stdin-file-path input.yaml --line-width 16 --verify
+-- stdin
+!!str build: [linux,windows,macos]
+!!str label:
+  "dev"
+next: [1,2]
+-- stdout
+!!str build:
+  - linux
+  - windows
+  - macos
+!!str label: dev
+next: [1, 2]
+-- stderr
+-- status
+0

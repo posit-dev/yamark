@@ -1,0 +1,14 @@
+-- args
+format --stdin-file-path input.yaml --line-width 19 --verify
+-- stdin
+job: # note
+ - {id: 1, os: [a]}
+other: [x,y]
+-- stdout
+job: # note
+  - id: 1
+    os: [a]
+other: [x, y]
+-- stderr
+-- status
+0

@@ -1,0 +1,16 @@
+-- args
+format --stdin-file-path input.yaml --compact --line-width 19 --verify
+-- stdin
+jobs: [os:        linux]
+longer: ["os":"linux"]
+longest: [os:     linux]
+explicit: [? k: x]
+-- stdout
+jobs: [os: linux]
+longer: [os: linux]
+longest:
+  - os: linux
+explicit: [? k: x]
+-- stderr
+-- status
+0

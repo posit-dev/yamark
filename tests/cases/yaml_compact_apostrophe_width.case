@@ -1,0 +1,15 @@
+-- args
+format --stdin-file-path input.yaml --compact --line-width 20 --verify
+-- stdin
+items:
+  - "Sam's"
+  - Kim
+names: ['Sam''s', Kim]
+other: ["Sam\u0027s", Kim]
+-- stdout
+items: [Sam's, Kim]
+names: [Sam's, Kim]
+other: [Sam's, Kim]
+-- stderr
+-- status
+0

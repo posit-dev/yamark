@@ -66,6 +66,12 @@ impl YamlNodeId {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum YamlDocumentRetention {
+    Syntax,
+    Layout,
+}
+
 #[derive(Debug, Clone)]
 pub struct YamlAstNode {
     pub kind: YamlAstKind,
@@ -77,12 +83,14 @@ pub struct YamlAstNode {
     // boundary. Layout-only replanning can keep this memo.
     pub must_preserve_source: Option<bool>,
     parent_entry_requires_source: bool,
-    // Only set on roots. A document can span several roots split by directives.
-    pub(crate) preserve_document: bool,
+    // Only set on roots. A document can span several roots.
+    pub(crate) preserve_document: Option<YamlDocumentRetention>,
     // Retained descendants anchor collection indentation, including ancestors
     // whose movement could otherwise cross a preserved child's source column.
     pub(crate) requires_source_indent: bool,
-    pub(crate) inline_markdown: Option<Box<crate::core::yaml::InlineMarkdownPlan>>,
+    // Final output column of a block collection or scalar body. Source
+    // positions stay unchanged when an ancestor moves or policy changes.
+    block_indent: u32,
     inline_width: Cell<u32>,
     flow_inline_width: Cell<u32>,
     source_indent: Cell<u32>,
@@ -103,31 +111,33 @@ impl YamlAstNode {
             emit: YamlEmitPlan::None,
             must_preserve_source: None,
             parent_entry_requires_source: false,
-            preserve_document: false,
+            preserve_document: None,
             requires_source_indent: false,
-            inline_markdown: None,
+            block_indent: 0,
             inline_width: Cell::new(YAML_WIDTH_CACHE_EMPTY),
             flow_inline_width: Cell::new(YAML_WIDTH_CACHE_EMPTY),
             source_indent: Cell::new(YAML_SOURCE_INDENT_CACHE_EMPTY),
         }
     }
 
+    pub(crate) fn must_preserve_source(&self) -> bool {
+        self.must_preserve_source
+            .expect("YAML source policy must be resolved before layout")
+    }
+
     pub(crate) fn requires_parent_entry_preservation(&self) -> bool {
         self.parent_entry_requires_source
     }
 
-    pub(crate) fn require_parent_entry_preservation(&mut self) {
-        self.parent_entry_requires_source = true;
-        self.must_preserve_source = Some(true);
-        self.emit = YamlEmitPlan::PreserveSource;
-        self.invalidate_layout_caches();
+    pub(crate) fn inline_document_marker(&self, source: &SourceBuffer) -> Option<SourceSpan> {
+        let last = self.leading_trivia.last()?;
+        (last.kind == YamlTriviaKind::DocumentMarker
+            && !source.slice(last.span).ends_with(['\n', '\r']))
+        .then_some(last.span)
     }
 
-    pub(crate) fn reset_parent_entry_preservation(&mut self) {
-        // Attached properties can change whether this scalar is an explicit
-        // target. Its enclosing parser reestablishes any required boundary.
-        self.parent_entry_requires_source = false;
-        self.invalidate_policy_caches();
+    pub(crate) fn require_parent_entry_preservation(&mut self) {
+        self.parent_entry_requires_source = true;
     }
 
     pub(crate) fn invalidate_layout_caches(&self) {
@@ -163,6 +173,14 @@ impl YamlAstNode {
 
     pub(crate) fn clear_flow_inline_width(&self) {
         self.flow_inline_width.set(YAML_WIDTH_CACHE_EMPTY);
+    }
+
+    pub(crate) fn block_indent(&self) -> usize {
+        self.block_indent as usize
+    }
+
+    pub(crate) fn set_block_indent(&mut self, column: usize) {
+        self.block_indent = u32::try_from(column).expect("YAML indentation fits u32");
     }
 
     pub fn source_indent(&self) -> Option<usize> {
@@ -207,6 +225,14 @@ impl YamlEmitPlan {
     pub fn rendered_shape(kind: YamlRenderedKind) -> Self {
         Self::Rendered(kind)
     }
+
+    pub(crate) fn formats_markdown_body(&self) -> bool {
+        matches!(
+            self,
+            Self::NestedMarkdownBlockScalar { .. }
+                | Self::Rendered(YamlRenderedKind::InlineMarkdownScalar)
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,6 +272,12 @@ pub struct YamlScalar {
     pub trailing_comment: Option<SourceSpan>,
 }
 
+impl YamlScalar {
+    pub(crate) fn has_properties(&self) -> bool {
+        self.tag.is_some() || self.anchor.is_some()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum YamlScalarStyle {
     Plain,
@@ -277,6 +309,20 @@ pub enum YamlScalarSemantic {
     Integer,
     Float,
     Unknown,
+}
+
+// Interior directives scope row formatting, without introducing a second
+// sequence in the semantic tree. Only special ranges need storage.
+#[derive(Debug, Clone)]
+pub(crate) struct YamlSequenceSection {
+    pub rows: std::ops::Range<usize>,
+    pub style: YamlSequenceStyle,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum YamlSequenceStyle {
+    Preserve,
+    Table { compact: bool },
 }
 
 #[derive(Debug, Clone)]
@@ -322,8 +368,7 @@ pub struct YamlMappingPair {
 
 impl YamlMappingPair {
     pub(crate) fn block_key<'a>(&self, source: &'a SourceBuffer, ast: &YamlDocumentAst) -> &'a str {
-        // Keep the separator gap for names. An adjacent colon extends an
-        // alias or the final anchor of an empty key.
+        // An adjacent colon can extend an alias or a property on an empty key.
         if !self.explicit && self.key_requires_source(ast) {
             &source.as_str()[self.key.start()..self.colon.start()]
         } else {
@@ -334,9 +379,12 @@ impl YamlMappingPair {
     pub(crate) fn key_requires_source(&self, ast: &YamlDocumentAst) -> bool {
         self.key_node.is_some_and(|key| {
             let key = ast.node(key);
+            // When the tag is the entire key, an adjacent colon extends
+            // its name. A tag followed by key text has no such ambiguity.
             key.requires_parent_entry_preservation()
                 || matches!(key.kind, YamlAstKind::Alias(_))
-                || matches!(&key.kind, YamlAstKind::Scalar(scalar) if scalar.anchor.is_some())
+                || matches!(&key.kind, YamlAstKind::Scalar(scalar)
+                    if scalar.anchor.is_some() || scalar.tag == Some(scalar.value))
         })
     }
 }

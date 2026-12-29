@@ -1,0 +1,23 @@
+-- args
+format --stdin-file-path input.yaml --line-width 12 --verify
+-- stdin
+a: [Sam's,	more]
+b: {foo:	bar,	baz: qux}
+c: [foo	bar,baz]
+d: [a,	b]
+e: [one,	more] # keep
+-- stdout
+a:
+  - Sam's
+  - more
+b:
+  foo: bar
+  baz: qux
+c:
+  - "foo\tbar"
+  - baz
+d: [a, b]
+e: [one, more] # keep
+-- stderr
+-- status
+0

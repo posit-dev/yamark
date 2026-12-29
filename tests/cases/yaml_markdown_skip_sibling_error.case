@@ -1,0 +1,12 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+# fmt: skip
+root:
+  message: !md "<!-- fmt: skipped -->"
+active: !md "<!-- fmt: invalid -->"
+-- stdout
+-- stderr
+input.yaml:4:19: error: invalid fmt directive: invalid
+-- status
+1
