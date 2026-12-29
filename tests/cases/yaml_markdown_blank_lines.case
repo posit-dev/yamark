@@ -5,23 +5,28 @@ body: !md hello
     
 next: [a,b]
 # fmt: markdown
-quoted: "hello"
+!!str description: "A paragraph.\n\nAnother paragraph."
      
   # stays outside
     
-last: 1
+api:v1: !md "one\n\ntwo"
 -- stdout
 body: !md |
   hello
 
 next: [a, b]
 # fmt: markdown
-quoted: |
-   hello
+!!str description: |
+   A paragraph.
+
+   Another paragraph.
 
   # stays outside
     
-last: 1
+api:v1: !md |
+  one
+
+  two
 -- stderr
 -- status
 0

@@ -1,6 +1,6 @@
 //! Block-scalar indentation, Markdown fragments, and external formatter output.
 
-use super::emit::{YamlEmitContext, YamlWriter, emit_inline_comment};
+use super::emit::{YamlEmitContext, YamlWriter, emit_inline_comment, emit_spaces};
 use super::scalar::{
     FollowingLines, decode_quoted_scalar, scalar_property_prefix, simple_quoted_scalar_inner,
 };
@@ -10,6 +10,7 @@ use super::syntax::{
     starts_with_colon_name, yaml_error_at,
 };
 use crate::core::document::FormatOptions;
+use crate::core::lines::text_lines;
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
 use crate::core::yaml_model::{
     YamlAlias, YamlAstKind, YamlAstNode, YamlBlockChomp, YamlScalar, YamlScalarStyle,
@@ -139,7 +140,7 @@ pub(super) fn emit_inline_markdown_scalar(
     });
     // Blank lines lose their indentation. Comments must stay outside the new body.
     let indent = indent.max(FollowingLines::after(source, scalar.value.end()).comment_margin);
-    emit_indented_block(out, &formatted, indent, newline);
+    emit_block_lines(out, &formatted, 0, indent);
     writer.markdown_body_end = Some(node.span.end());
 }
 
@@ -167,20 +168,6 @@ fn inline_markdown_scalar_content<'a>(
         }
         YamlScalarStyle::Plain => Some(Cow::Borrowed(raw)),
         YamlScalarStyle::LiteralBlock | YamlScalarStyle::FoldedBlock => None,
-    }
-}
-
-fn emit_indented_block(out: &mut String, body: &str, indent: usize, default_newline: &str) {
-    let indent = " ".repeat(indent);
-    for line in body.split_inclusive('\n') {
-        let (line_body, newline) = strip_newline(line);
-        out.push_str(&indent);
-        out.push_str(line_body);
-        out.push_str(if newline.is_empty() {
-            default_newline
-        } else {
-            newline
-        });
     }
 }
 
@@ -299,33 +286,26 @@ pub(super) fn normalize_nontrailing_block_scalar_blank_lines(
 }
 
 pub(super) fn reindent_block_lines(body: &str, strip_indent: usize, emit_indent: usize) -> String {
-    let prefix = " ".repeat(emit_indent);
-    let strip = " ".repeat(strip_indent);
-    let mut out = String::with_capacity(body.len() + prefix.len());
-    let body = SourceBuffer::new(body.to_owned());
-    for line in &body.lines {
-        let line_body = body.slice(line.text);
-        let newline = line.ending.as_str();
-        if line_body.is_empty() {
-            out.push_str(newline);
-            continue;
-        }
-        if line_body.bytes().all(|byte| byte == b' ') {
-            if let Some(content) = line_body.strip_prefix(&strip)
-                && !content.is_empty()
-            {
-                out.push_str(&prefix);
-                out.push_str(content);
-            }
-            out.push_str(newline);
-            continue;
-        }
-        let content = line_body.strip_prefix(&strip).unwrap_or(line_body);
-        out.push_str(&prefix);
-        out.push_str(content);
-        out.push_str(newline);
-    }
+    let mut out = String::with_capacity(body.len() + emit_indent);
+    emit_block_lines(&mut out, body, strip_indent, emit_indent);
     out
+}
+
+fn emit_block_lines(out: &mut String, body: &str, strip_indent: usize, emit_indent: usize) {
+    let strip = " ".repeat(strip_indent);
+    for line in text_lines(body) {
+        // Blank lines need no margin. Spaces beyond the margin are content.
+        let content = match line.body.strip_prefix(&strip) {
+            Some(content) => content,
+            None if line.body.trim_matches(' ').is_empty() => "",
+            None => line.body,
+        };
+        if !content.is_empty() {
+            emit_spaces(out, emit_indent);
+            out.push_str(content);
+        }
+        out.push_str(line.newline);
+    }
 }
 
 pub(super) fn emit_yaml_alias(
@@ -389,11 +369,12 @@ pub(super) fn emit_yaml_nested_markdown_block_scalar(
     {
         nested_output.push_str(line_ending_for_span(source, header_span));
     }
-    out.push_str(&reindent_block_lines(
+    emit_block_lines(
+        out,
         &nested_output,
         0,
         block_scalar_output_body_indent(source, scalar, body_indent, options),
-    ));
+    );
     Ok(())
 }
 
