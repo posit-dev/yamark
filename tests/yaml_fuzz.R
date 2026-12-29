@@ -291,7 +291,8 @@ regression_inputs <- list(
   later_document_fe_ff = paste0(
     "first:    one\n",
     "---\n",
-    "\ufeffsecond:    two\n",
+    # After the document marker, U+FEFF is key content and needs quotes.
+    "\"\ufeffsecond\":    two\n",
     "after: y\n"
   ),
   cr_only_block_scalar = paste0(
