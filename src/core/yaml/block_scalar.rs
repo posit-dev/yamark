@@ -2,8 +2,8 @@
 
 use super::emit::{YamlEmitContext, YamlWriter, emit_inline_comment, emit_spaces};
 use super::scalar::{
-    FollowingLines, decode_quoted_scalar, quote_yaml_double, scalar_property_prefix,
-    simple_quoted_scalar_inner,
+    FollowingLines, block_text_requires_escapes, decode_quoted_scalar, quote_yaml_double,
+    scalar_property_prefix, simple_quoted_scalar_inner,
 };
 use super::simple::{format_markdown_yaml_block_value, format_simple_yaml_line, strip_newline};
 use super::syntax::{
@@ -154,7 +154,8 @@ pub(super) fn emit_markdown_scalar(
     // Without a content line a following comment can set the block margin.
     // An indented first line would lose its own spaces to that margin.
     let first = formatted.trim_start_matches(['\r', '\n']);
-    let quoted = first.is_empty() || first.starts_with(' ');
+    let quoted =
+        first.is_empty() || first.starts_with(' ') || block_text_requires_escapes(&formatted);
     if quoted {
         out.push_str(&quote_yaml_double(&formatted));
     } else {

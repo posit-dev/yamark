@@ -547,13 +547,8 @@ impl ScalarBlockLayout<'_> {
         {
             return None;
         }
-        if decoded.contains('\r') {
-            return None;
-        }
-        if decoded
-            .chars()
-            .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t'))
-        {
+        // YAML normalizes line endings, so a decoded CR needs its escape.
+        if decoded.contains('\r') || block_text_requires_escapes(decoded) {
             return None;
         }
         let trailing_newlines = decoded
@@ -806,8 +801,7 @@ fn folded_block_body_prose(body: &str) -> Option<FoldedBlockProse> {
 fn foldable_yaml_prose(source: &str) -> bool {
     !source.is_empty()
         && source == source.trim_ascii()
-        && !source.contains(['\n', '\r', '\t'])
-        && !source.chars().any(char::is_control)
+        && !source.chars().any(yaml_scalar_character_requires_escape)
 }
 
 fn wrap_yaml_prose(source: &str, width: usize) -> Vec<&str> {
@@ -1778,6 +1772,13 @@ fn plain_scalar_unsafe_first_char(ch: char) -> bool {
 
 fn yaml_scalar_character_requires_escape(ch: char) -> bool {
     ch.is_control() || matches!(ch, '\u{feff}' | '\u{fffe}' | '\u{ffff}')
+}
+
+// A literal block can contain tabs and physical line breaks. It has no
+// escape syntax for the other characters that need double quotes.
+pub(super) fn block_text_requires_escapes(text: &str) -> bool {
+    text.chars()
+        .any(|ch| !matches!(ch, '\n' | '\r' | '\t') && yaml_scalar_character_requires_escape(ch))
 }
 
 fn plain_scalar_unsafe_start_byte(byte: u8) -> bool {

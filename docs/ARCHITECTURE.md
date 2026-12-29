@@ -54,6 +54,8 @@ New and existing Markdown blocks share one indentation rule. Empty lines keep on
 
 An implicit block needs a line that sets its margin. Keep formatted inline Markdown quoted when every line is empty or the first nonempty line starts with a space. Otherwise a following comment can become the first content line, or YAML can consume Markdown indentation. An existing block of blank lines without an explicit margin keeps its source body.
 
+Block scalars have no escape syntax. Check the decoded value, or the formatted Markdown, before choosing a block. Tabs and physical line breaks fit a literal block. Characters such as U+FEFF still need quotes.
+
 Plain scalars below a mapping key or with a hanging indent keep their line breaks. The emitter shifts all lines by the same amount. For a value below its key, the leftmost nonblank line sets the baseline. For an inline value, the emitter leaves enough space before the first word to keep every continuation indented past the enclosing key or dash. A retained root scalar stays in its original column so an indented `---` cannot become a document marker. A flow mapping that cannot render a retained break keeps its source indentation even in compact mode.
 
 Retained quoted continuations keep their source indentation when the parent moves left. YAML quoted line folding discards that physical indentation; retaining it accommodates continuations left of the opening quote and keeps indented document-marker text inside the scalar. Moving the parent right still shifts the continuation lines with it.

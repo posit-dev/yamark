@@ -1,0 +1,19 @@
+-- args
+format --stdin-file-path input.yaml --prose-width 12 --verify
+-- stdin
+!!str example: "first\n\uFEFFsecond"
+api:v1: "more words with \uFEFF in them"
+!!str body: !md "\uFEFFhello"
+brief: !md "two   words\eb"
+normal: "first\nsecond"
+-- stdout
+!!str example: "first\n\uFEFFsecond"
+api:v1: "more words with \uFEFF in them"
+!!str body: !md "\uFEFFhello"
+brief: !md "two words\eb"
+normal: |-
+  first
+  second
+-- stderr
+-- status
+0

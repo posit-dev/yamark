@@ -27,3 +27,5 @@ Yamark formats shorthand pairs inside brackets with the same spacing and quoting
 Empty YAML values marked as Markdown keep their comments when rendered as `""`. A directive after an empty entry applies to the following target. Markdown blocks leave blank lines empty on the first pass. An indented example such as `!md "    code"` keeps its quotes so the four spaces remain part of the text. Embedded code keeps the indentation returned by its formatter.
 
 When inline Markdown in YAML becomes a block, `--verify` now checks its front matter and fenced YAML without reporting a spurious value change. Quarto chunk options and configured fence formatters apply on the first pass.
+
+Yamark keeps YAML strings quoted when a block would expose an escaped character such as `\uFEFF`.
