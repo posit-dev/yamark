@@ -1,7 +1,6 @@
 //! Block-scalar indentation, Markdown fragments, and external formatter output.
 
-use super::emit::YamlEmitContext;
-use super::emit::emit_inline_comment;
+use super::emit::{YamlEmitContext, YamlWriter, emit_inline_comment};
 use super::scalar::{
     FollowingLines, decode_quoted_scalar, scalar_property_prefix, simple_quoted_scalar_inner,
 };
@@ -95,43 +94,40 @@ pub(crate) fn resolve_inline_markdown_plan(
     }
 }
 
-pub(super) fn render_inline_markdown_scalar(
-    source: &SourceBuffer,
+pub(super) fn emit_inline_markdown_scalar(
+    writer: &mut YamlWriter,
+    context: YamlEmitContext<'_>,
     scalar: &YamlScalar,
     node: &YamlAstNode,
-    _state: &crate::core::directives::DirectiveState,
-    options: FormatOptions,
     body_indent: Option<usize>,
-) -> Option<String> {
+) {
+    let YamlEmitContext {
+        source, options, ..
+    } = context;
+    let out = &mut writer.text;
     let metadata = scalar_metadata(source, scalar.value);
-    let fragment = node
+    let Some(fragment) = node
         .inline_markdown
         .as_ref()
         .expect("retained inline Markdown scalar")
         .fragment
-        .as_ref()?;
+        .as_ref()
+    else {
+        return;
+    };
     let prefix = scalar_property_prefix(source, scalar, metadata);
     let newline = line_ending_or_default(source, node.span, options);
-
-    let mut out = String::new();
-    if fragment.is_empty() {
-        if !prefix.is_empty() {
-            out.push_str(&prefix);
-            out.push(' ');
-        }
-        out.push_str("\"\"");
-        emit_inline_comment(&mut out, source, scalar.trailing_comment);
-        out.push_str(newline);
-        return Some(out);
-    }
 
     if !prefix.is_empty() {
         out.push_str(&prefix);
         out.push(' ');
     }
-    out.push('|');
-    emit_inline_comment(&mut out, source, scalar.trailing_comment);
+    out.push_str(if fragment.is_empty() { "\"\"" } else { "|" });
+    emit_inline_comment(out, source, scalar.trailing_comment);
     out.push_str(newline);
+    if fragment.is_empty() {
+        return;
+    }
 
     let mut formatted = fragment.emit();
     if !formatted.ends_with('\n') && !formatted.ends_with('\r') {
@@ -143,8 +139,7 @@ pub(super) fn render_inline_markdown_scalar(
     });
     // Keep following comments and blank-line whitespace out of the new body.
     let indent = indent.max(FollowingLines::after(source, scalar.value.end()).minimum_indent);
-    emit_indented_block(&mut out, &formatted, indent, newline);
-    Some(out)
+    emit_indented_block(out, &formatted, indent, newline);
 }
 
 pub(super) fn inline_markdown_scalar_is_renderable(

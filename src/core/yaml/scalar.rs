@@ -1,14 +1,13 @@
 //! YAML scalar normalization, quoting, widths, and prose layout.
 
 use super::block_scalar::{
-    block_scalar_body_indent, block_scalar_output_body_indent,
+    block_scalar_body_indent, block_scalar_output_body_indent, emit_inline_markdown_scalar,
     emit_yaml_nested_markdown_block_scalar, explicit_block_scalar_body_indent,
     format_external_block_scalar, line_ending_or_default,
     normalize_nontrailing_block_scalar_blank_lines, reindent_block_lines,
-    render_empty_markdown_scalar, render_inline_markdown_scalar,
-    render_yaml_block_scalar_value_header,
+    render_empty_markdown_scalar, render_yaml_block_scalar_value_header,
 };
-use super::emit::{YamlEmitContext, emit_inline_comment, emit_spaces};
+use super::emit::{YamlEmitContext, YamlWriter, emit_inline_comment, emit_spaces};
 use super::simple::strip_newline;
 use super::syntax::{
     ScalarMetadata, comment_indent, document_marker, find_trailing_comment, indentation,
@@ -106,18 +105,16 @@ impl ScalarPosition {
 }
 
 pub(super) fn emit_yaml_scalar(
-    out: &mut String,
+    writer: &mut YamlWriter,
     context: YamlEmitContext<'_>,
     scalar: &YamlScalar,
     node: &YamlAstNode,
     position: ScalarPosition,
 ) -> Result<()> {
     let YamlEmitContext {
-        source,
-        document,
-        options,
-        ..
+        source, options, ..
     } = context;
+    let out = &mut writer.text;
     match &node.emit {
         YamlEmitPlan::None | YamlEmitPlan::PreserveSource => out.push_str(source.slice(node.span)),
         YamlEmitPlan::Rendered(YamlRenderedKind::EmptyMarkdownScalar) => {
@@ -128,16 +125,7 @@ pub(super) fn emit_yaml_scalar(
             ));
         }
         YamlEmitPlan::Rendered(YamlRenderedKind::InlineMarkdownScalar) => {
-            if let Some(output) = render_inline_markdown_scalar(
-                source,
-                scalar,
-                node,
-                document.state(node.state),
-                options,
-                position.body_indent(),
-            ) {
-                out.push_str(&output);
-            }
+            emit_inline_markdown_scalar(writer, context, scalar, node, position.body_indent());
         }
         YamlEmitPlan::Rendered(YamlRenderedKind::Scalar) => {
             emit_yaml_scalar_plan_output_into(out, source, scalar, node, options, position);

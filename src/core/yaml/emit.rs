@@ -29,6 +29,20 @@ pub struct YamlEmissionStats {
     pub emitted_nodes: usize,
 }
 
+#[derive(Default)]
+pub(super) struct YamlWriter {
+    pub(super) text: String,
+    stats: YamlEmissionStats,
+}
+
+impl YamlWriter {
+    pub(super) fn emit_trivia(&mut self, source: &SourceBuffer, trivia: &[YamlTrivia]) {
+        for item in trivia {
+            self.text.push_str(source.slice(item.span));
+        }
+    }
+}
+
 pub(crate) fn emit_planned_yaml_document_with_stats(
     source: &SourceBuffer,
     document: &Document,
@@ -41,8 +55,10 @@ pub(crate) fn emit_planned_yaml_document_with_stats(
             YamlEmissionStats::default(),
         ));
     };
-    let mut out = String::with_capacity(ast.range.len());
-    let mut stats = YamlEmissionStats::default();
+    let mut writer = YamlWriter {
+        text: String::with_capacity(ast.range.len()),
+        ..Default::default()
+    };
     let insert_document_markers = yaml_is_unmarked_flow_mapping_stream(source, ast);
     let context = YamlEmitContext {
         source,
@@ -64,35 +80,35 @@ pub(crate) fn emit_planned_yaml_document_with_stats(
             })
     }) {
         if insert_document_markers {
-            out.push_str("---");
-            out.push_str(options.default_line_ending);
+            writer.text.push_str("---");
+            writer.text.push_str(options.default_line_ending);
         }
-        let start = out.len();
+        let start = writer.text.len();
         let mut preserve_source = false;
-        let initial_stats = stats;
+        let initial_stats = writer.stats;
         for node in roots.iter().filter_map(|root| root.node) {
             preserve_source |= ast.node(node).preserve_document.is_some();
-            emit_yaml_node(&mut out, context, node, &mut stats)?;
+            emit_yaml_node(&mut writer, context, node)?;
         }
         if preserve_source {
             // Finish every sibling first so embedded formatter errors surface.
             // Retain the entire document to keep its indentation consistent.
-            out.truncate(start);
-            stats = initial_stats;
+            writer.text.truncate(start);
+            writer.stats = initial_stats;
             for node in roots.iter().filter_map(|root| root.node) {
                 let root = ast.node(node);
-                emit_trivia(&mut out, source, &root.leading_trivia);
+                writer.emit_trivia(source, &root.leading_trivia);
                 // Empty document spans are already part of the surrounding trivia.
                 if !matches!(root.kind, YamlAstKind::Empty) {
-                    out.push_str(source.slice(root.span));
+                    writer.text.push_str(source.slice(root.span));
                 }
-                stats.emitted_nodes += 1;
+                writer.stats.emitted_nodes += 1;
             }
         }
     }
-    emit_trivia(&mut out, source, &ast.trailing_trivia);
-    restore_yaml_bom(source, document, &mut out);
-    Ok((out, stats))
+    writer.emit_trivia(source, &ast.trailing_trivia);
+    restore_yaml_bom(source, document, &mut writer.text);
+    Ok((writer.text, writer.stats))
 }
 
 fn yaml_is_unmarked_flow_mapping_stream(source: &SourceBuffer, ast: &YamlDocumentAst) -> bool {
@@ -163,12 +179,11 @@ impl YamlEmitContext<'_> {
 }
 
 fn emit_yaml_node(
-    out: &mut String,
+    writer: &mut YamlWriter,
     context: YamlEmitContext<'_>,
     id: YamlNodeId,
-    stats: &mut YamlEmissionStats,
 ) -> Result<()> {
-    stats.emitted_nodes += 1;
+    writer.stats.emitted_nodes += 1;
     let YamlEmitContext {
         source,
         document,
@@ -183,16 +198,18 @@ fn emit_yaml_node(
     ) && let Some(marker) = node.inline_document_marker(source)
     {
         // A block mapping or sequence cannot start on the marker's line.
-        emit_trivia(
-            out,
+        writer.emit_trivia(
             source,
             &node.leading_trivia[..node.leading_trivia.len() - 1],
         );
-        out.push_str(source.slice(marker).trim_ascii_end());
-        out.push_str(line_ending_or_default(source, node.span, options));
+        writer.text.push_str(source.slice(marker).trim_ascii_end());
+        writer
+            .text
+            .push_str(line_ending_or_default(source, node.span, options));
     } else {
-        emit_trivia(out, source, &node.leading_trivia);
+        writer.emit_trivia(source, &node.leading_trivia);
     }
+    let out = &mut writer.text;
     if matches!(node.emit, YamlEmitPlan::PreserveSource) {
         context.emit_source(out, node.span);
         return Ok(());
@@ -215,7 +232,7 @@ fn emit_yaml_node(
         YamlAstKind::Empty => {}
         YamlAstKind::Opaque(_) => context.emit_source(out, node.span),
         YamlAstKind::Scalar(scalar) => {
-            emit_yaml_scalar(out, context, scalar, node, ScalarPosition::Root)?;
+            emit_yaml_scalar(writer, context, scalar, node, ScalarPosition::Root)?;
         }
         YamlAstKind::Alias(alias) => {
             emit_yaml_alias(out, source, alias, node);
@@ -224,21 +241,20 @@ fn emit_yaml_node(
             emit_yaml_flow_collection(out, context, id);
         }
         YamlAstKind::Mapping(mapping) => {
-            emit_yaml_mapping(out, context, node, mapping, None, stats)?;
+            emit_yaml_mapping(writer, context, node, mapping, None)?;
         }
         YamlAstKind::Sequence(sequence) => {
-            emit_yaml_sequence(out, context, id, sequence, stats)?;
+            emit_yaml_sequence(writer, context, id, sequence)?;
         }
     }
     Ok(())
 }
 
 fn emit_yaml_sequence(
-    out: &mut String,
+    writer: &mut YamlWriter,
     context: YamlEmitContext<'_>,
     id: YamlNodeId,
     sequence: &YamlSequence,
-    stats: &mut YamlEmissionStats,
 ) -> Result<()> {
     let YamlEmitContext {
         source,
@@ -249,7 +265,7 @@ fn emit_yaml_sequence(
     let node = ast.node(id);
     let indent = node.block_indent();
     if let Some(compact) = document.state(node.state).table_compact {
-        emit_flow_table_sequence_into(out, context, node, &sequence.items, compact)
+        emit_flow_table_sequence_into(writer, context, node, &sequence.items, compact)
             .expect("planned YAML table");
         return Ok(());
     }
@@ -259,28 +275,28 @@ fn emit_yaml_sequence(
             SequencePart::Section(section) => {
                 let rows = &sequence.items[section.rows.clone()];
                 if let YamlSequenceStyle::Table { compact } = section.style
-                    && emit_flow_table_sequence_into(out, context, node, rows, compact).is_some()
+                    && emit_flow_table_sequence_into(writer, context, node, rows, compact).is_some()
                 {
                     continue;
                 }
                 let item = &rows[0];
                 if section.rows.start != 0 || item.leading_trivia != node.leading_trivia {
-                    emit_trivia(out, source, &item.leading_trivia);
+                    writer.emit_trivia(source, &item.leading_trivia);
                 }
                 let last = &sequence.items[section.rows.end - 1];
                 let end = last
                     .value
                     .map_or(last.line.end(), |value| ast.node(value).span.end());
-                context.emit_source(out, Span::new(item.line.start(), end));
+                context.emit_source(&mut writer.text, Span::new(item.line.start(), end));
                 continue;
             }
         };
         let item = &sequence.items[index];
         if index != 0 || item.leading_trivia != node.leading_trivia {
-            emit_trivia(out, source, &item.leading_trivia);
+            writer.emit_trivia(source, &item.leading_trivia);
         }
         let Some(value) = item.value else {
-            context.emit_source(out, item.line);
+            context.emit_source(&mut writer.text, item.line);
             continue;
         };
         let value_node = ast.node(value);
@@ -293,7 +309,7 @@ fn emit_yaml_sequence(
                             .filter(|prefix| prefix.line == item.line)
                             .unwrap_or(CompactSequencePrefix {
                                 line: item.line,
-                                output_start: out.len(),
+                                output_start: writer.text.len(),
                             }),
                     ),
                     ..context
@@ -305,7 +321,7 @@ fn emit_yaml_sequence(
             && let YamlAstKind::Mapping(mapping) = &value_node.kind
             && matches!(value_node.emit, YamlEmitPlan::None)
         {
-            emit_yaml_mapping(out, context, value_node, mapping, Some(indent), stats)?;
+            emit_yaml_mapping(writer, context, value_node, mapping, Some(indent))?;
             continue;
         }
         BlockEntry {
@@ -315,7 +331,7 @@ fn emit_yaml_sequence(
             comment: item.trailing_comment,
             value,
         }
-        .emit(out, context, stats)?;
+        .emit(writer, context)?;
     }
     Ok(())
 }
@@ -342,22 +358,21 @@ enum Marker<'a> {
 }
 
 fn emit_yaml_mapping(
-    out: &mut String,
+    writer: &mut YamlWriter,
     context: YamlEmitContext<'_>,
     node: &YamlAstNode,
     mapping: &YamlMapping,
     first_dash: Option<usize>,
-    stats: &mut YamlEmissionStats,
 ) -> Result<()> {
     let mut dash = first_dash;
     for (index, pair) in mapping.pairs.iter().enumerate() {
         let dash = dash.take();
         if index != 0 || pair.leading_trivia != node.leading_trivia {
-            emit_trivia(out, context.source, &pair.leading_trivia);
+            writer.emit_trivia(context.source, &pair.leading_trivia);
         }
         let Some(entry) = block_mapping_entry(context.source, context.document, context.ast, pair)
         else {
-            context.emit_source(out, pair.source);
+            context.emit_source(&mut writer.text, pair.source);
             continue;
         };
         BlockEntry {
@@ -372,24 +387,20 @@ fn emit_yaml_mapping(
             comment: pair.trailing_comment,
             value: entry.value,
         }
-        .emit(out, context, stats)?;
+        .emit(writer, context)?;
     }
     Ok(())
 }
 
 impl BlockEntry<'_> {
-    fn emit(
-        &self,
-        out: &mut String,
-        mut context: YamlEmitContext<'_>,
-        stats: &mut YamlEmissionStats,
-    ) -> Result<()> {
+    fn emit(&self, writer: &mut YamlWriter, mut context: YamlEmitContext<'_>) -> Result<()> {
         let YamlEmitContext {
             source,
             ast,
             options,
             ..
         } = context;
+        let out = &mut writer.text;
         let node = ast.node(self.value);
         if matches!(node.kind, YamlAstKind::Opaque(_))
             || matches!(node.emit, YamlEmitPlan::PreserveSource)
@@ -427,12 +438,12 @@ impl BlockEntry<'_> {
                     .filter(|header| header.indent.is_some())
                     .map(|header| header.base_indent)
                     .unwrap_or_else(|| indentation(source.line_text(line)));
-                stats.emitted_nodes += 1;
+                writer.stats.emitted_nodes += 1;
                 if let Some(formatted) = formatted {
                     formatted.emit(out, &render_yaml_block_scalar_value_header(source, &child));
                 } else {
                     emit_yaml_scalar(
-                        out,
+                        writer,
                         context,
                         &child,
                         node,
@@ -450,7 +461,7 @@ impl BlockEntry<'_> {
         }
 
         self.write_marker(out, &mut context);
-        self.write_value(out, context, stats)
+        self.write_value(writer, context)
     }
 
     fn write_marker(&self, out: &mut String, context: &mut YamlEmitContext<'_>) {
@@ -496,12 +507,7 @@ impl BlockEntry<'_> {
         }
     }
 
-    fn write_value(
-        &self,
-        out: &mut String,
-        context: YamlEmitContext<'_>,
-        stats: &mut YamlEmissionStats,
-    ) -> Result<()> {
+    fn write_value(&self, writer: &mut YamlWriter, context: YamlEmitContext<'_>) -> Result<()> {
         let YamlEmitContext {
             source,
             document,
@@ -509,6 +515,7 @@ impl BlockEntry<'_> {
             options,
             ..
         } = context;
+        let out = &mut writer.text;
         let value = self.value;
         let node = ast.node(value);
         let dash = matches!(self.marker, Marker::Dash(_));
@@ -530,7 +537,7 @@ impl BlockEntry<'_> {
                     emit_yaml_node_properties(out, source, node);
                     emit_inline_comment(out, source, self.comment);
                     out.push_str(line_ending_for_span(source, self.line));
-                    emit_yaml_node(out, context, value, stats)?;
+                    emit_yaml_node(writer, context, value)?;
                 }
             }
             YamlAstKind::FlowSequence(_) | YamlAstKind::FlowMapping(_)
@@ -559,7 +566,7 @@ impl BlockEntry<'_> {
                         out.push(' ');
                     }
                     emit_yaml_scalar(
-                        out,
+                        writer,
                         context,
                         scalar,
                         node,
@@ -572,7 +579,7 @@ impl BlockEntry<'_> {
             }
             YamlAstKind::Scalar(scalar) => {
                 let indent = node.block_indent();
-                stats.emitted_nodes += 1;
+                writer.stats.emitted_nodes += 1;
                 if plain_scalar_below(node, self.line)
                     && (!dash || plain_item_stays_below_dash(source, scalar, node))
                 {
@@ -580,7 +587,7 @@ impl BlockEntry<'_> {
                 } else {
                     out.push(' ');
                     emit_yaml_scalar(
-                        out,
+                        writer,
                         context,
                         scalar,
                         node,
@@ -590,7 +597,7 @@ impl BlockEntry<'_> {
             }
             _ => {
                 out.push(' ');
-                emit_yaml_node(out, context, value, stats)?;
+                emit_yaml_node(writer, context, value)?;
             }
         }
         Ok(())
@@ -613,12 +620,6 @@ fn explicit_mapping_key_body<'a>(
         .chars()
         .all(char::is_whitespace)
         .then_some(&text[marker..])
-}
-
-pub(super) fn emit_trivia(out: &mut String, source: &SourceBuffer, trivia: &[YamlTrivia]) {
-    for item in trivia {
-        out.push_str(source.slice(item.span));
-    }
 }
 
 pub(super) fn emit_spaces(out: &mut String, count: usize) {

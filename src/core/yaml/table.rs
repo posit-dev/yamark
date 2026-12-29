@@ -1,6 +1,6 @@
 //! Aligned flow-table measurement and emission.
 
-use super::emit::{YamlEmitContext, emit_spaces, emit_trivia};
+use super::emit::{YamlEmitContext, YamlWriter, emit_spaces};
 use super::inline::{Collapse, Inline, compact_mapping_pair};
 use super::policy::flow_mapping_keeps_layout;
 use super::syntax::line_ending_for_span;
@@ -24,7 +24,7 @@ pub(super) fn flow_table_sequence_renderable(
 }
 
 pub(super) fn emit_flow_table_sequence_into(
-    out: &mut String,
+    writer: &mut YamlWriter,
     context: YamlEmitContext<'_>,
     node: &YamlAstNode,
     items: &[YamlSequenceItem],
@@ -60,9 +60,15 @@ pub(super) fn emit_flow_table_sequence_into(
     for group in rows.chunk_by(|_, row| row.item.leading_trivia.is_empty()) {
         let leading = &group[0].item.leading_trivia;
         if *leading != node.leading_trivia {
-            emit_trivia(out, source, leading);
+            writer.emit_trivia(source, leading);
         }
-        emit_flow_table_rows(out, context, group, &fields, node.block_indent());
+        emit_flow_table_rows(
+            &mut writer.text,
+            context,
+            group,
+            &fields,
+            node.block_indent(),
+        );
     }
     Some(())
 }
