@@ -2,7 +2,8 @@
 
 use super::emit::{YamlEmitContext, YamlWriter, emit_inline_comment, emit_spaces};
 use super::scalar::{
-    FollowingLines, decode_quoted_scalar, scalar_property_prefix, simple_quoted_scalar_inner,
+    FollowingLines, decode_quoted_scalar, quote_yaml_double, scalar_property_prefix,
+    simple_quoted_scalar_inner,
 };
 use super::simple::{format_markdown_yaml_block_value, format_simple_yaml_line, strip_newline};
 use super::syntax::{
@@ -123,14 +124,22 @@ pub(super) fn emit_inline_markdown_scalar(
         out.push_str(&prefix);
         out.push(' ');
     }
-    out.push_str(if fragment.is_empty() { "\"\"" } else { "|" });
+    // Without a content line a following comment can set the block margin.
+    // An indented first line would lose its own spaces to that margin.
+    let mut formatted = fragment.emit();
+    let first = formatted.trim_start_matches(['\r', '\n']);
+    let quoted = first.is_empty() || first.starts_with(' ');
+    if quoted {
+        out.push_str(&quote_yaml_double(&formatted));
+    } else {
+        out.push('|');
+    }
     emit_inline_comment(out, source, scalar.trailing_comment);
     out.push_str(newline);
-    if fragment.is_empty() {
+    if quoted {
         return;
     }
 
-    let mut formatted = fragment.emit();
     if !formatted.ends_with('\n') && !formatted.ends_with('\r') {
         formatted.push_str(newline);
     }

@@ -1252,11 +1252,14 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         // YAML indentation is structural, not Markdown code indentation. Keep
         // the content layout in its own source before parsing nested Markdown.
         let source_body = self.source.slice(body);
-        let indent = header
+        let Some(indent) = header
             .indent
             .map(|indent| header.base_indent + indent as usize)
             .or_else(|| block_scalar_body_indent(source_body))
-            .unwrap_or(0);
+        else {
+            // A block of only blank lines has no implicit margin to restore.
+            return Ok(None);
+        };
         let (line, column) = self.source.line_column_at_byte(body.start);
         let nested_source = SourceBuffer::new(reindent_block_lines(source_body, indent, 0))
             .with_diagnostic_origin(line, column + indent);

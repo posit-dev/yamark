@@ -1847,10 +1847,10 @@ pub(super) fn quote_yaml_single_for_flow_width(value: &str) -> usize {
 
 fn quote_yaml_string(value: &str, preferred_style: YamlScalarStyle) -> String {
     if value.chars().any(yaml_scalar_character_requires_escape) {
-        return quote_yaml_double_for_flow(value);
+        return quote_yaml_double(value);
     }
     let single = format!("'{}'", value.replace('\'', "''"));
-    let double = quote_yaml_double_for_flow(value);
+    let double = quote_yaml_double(value);
     if double.len() < single.len() {
         double
     } else if single.len() < double.len() || preferred_style == YamlScalarStyle::SingleQuoted {
@@ -1877,7 +1877,7 @@ fn quote_yaml_string_width(value: &str, preferred_style: YamlScalarStyle) -> usi
     }
 }
 
-fn quote_yaml_double_for_flow(value: &str) -> String {
+pub(super) fn quote_yaml_double(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
     for ch in value.chars() {

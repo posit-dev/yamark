@@ -255,10 +255,6 @@ impl Fragment {
         }
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.source.as_str().is_empty()
-    }
-
     pub(crate) fn emit(&self) -> String {
         self.emit_protected().text
     }
