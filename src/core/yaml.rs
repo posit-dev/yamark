@@ -364,6 +364,8 @@ struct YamlParser<'src, 'cfg> {
     line: usize,
     end: usize,
     held_trivia: Vec<YamlTrivia>,
+    // A parent or a later file skip can still exclude these scalar values.
+    markdown_targets: Vec<YamlNodeId>,
     has_braced_sequence_key: bool,
     template_presence: YamlTemplatePresence,
     collect_trace: bool,
@@ -396,6 +398,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             line: lines.start,
             end: lines.end,
             held_trivia: Vec::new(),
+            markdown_targets: Vec::new(),
             has_braced_sequence_key: false,
             template_presence: YamlTemplatePresence::new(source, config),
             collect_trace: mode.collect_trace,
@@ -443,6 +446,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 message,
             ));
         }
+        self.parse_markdown_targets()?;
         // The replay applies the file-scoped delta over every node, including
         // one whose state was set by a later `scope=next` or `scope=from-here`
         // directive. In YAML, a file-scoped directive therefore overrides

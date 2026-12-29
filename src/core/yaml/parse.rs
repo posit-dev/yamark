@@ -297,6 +297,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let mut leading = first_leading;
         let mut pairs = Vec::new();
         let mut column = indent;
+        let first_target = self.markdown_targets.len();
         let end = loop {
             let pair = self.parse_block_pair(column, key, leading)?;
             let pair_end = pair.source.end();
@@ -323,6 +324,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             key = next;
         };
         self.unread_trivia(leading);
+        if self.doc.state(state).preserve {
+            self.markdown_targets.truncate(first_target);
+        }
 
         let id = self.ast.push_node(YamlAstNode::semantic(
             YamlAstKind::Mapping(YamlMapping {
@@ -536,7 +540,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                     inline_directive || leading.iter().any(|t| t.kind == YamlTriviaKind::Directive);
                 if let Some(id) = self.parse_entry_child(kind, indent, target)? {
                     if metadata.anchor.is_some() || metadata.tag.is_some() {
-                        self.attach_node_properties(id, metadata.tag, metadata.anchor)?;
+                        self.attach_node_properties(id, metadata.tag, metadata.anchor);
                     }
                     id
                 } else {
@@ -624,16 +628,10 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         )
     }
 
-    fn attach_node_properties(
-        &mut self,
-        node: YamlNodeId,
-        tag: Option<Span>,
-        anchor: Option<Span>,
-    ) -> Result<()> {
+    fn attach_node_properties(&mut self, id: YamlNodeId, tag: Option<Span>, anchor: Option<Span>) {
         let tag = tag.map(SourceSpan::new);
         let anchor = anchor.map(SourceSpan::new);
-        let node_id = node;
-        let node = self.ast.node_mut(node);
+        let node = self.ast.node_mut(id);
         match &mut node.kind {
             YamlAstKind::Mapping(mapping) => {
                 mapping.tag = tag;
@@ -675,10 +673,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         {
             node.require_parent_entry_preservation();
         }
-        if matches!(node.kind, YamlAstKind::Scalar(_)) && tag.is_some() {
-            self.parse_markdown_scalar(node_id)?;
+        if tag.is_some() {
+            self.record_markdown_target(id);
         }
-        Ok(())
     }
 
     fn preserve_entry_header(
@@ -820,8 +817,12 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let end = loop {
             let line = self.source.lines[self.line];
             let marker = line.text.start() + indent;
+            let first_target = self.markdown_targets.len();
             let entry =
                 self.parse_entry_value(EntryKind::SequenceItem, indent, indent, &leading)?;
+            if self.doc.state(section_state).preserve {
+                self.markdown_targets.truncate(first_target);
+            }
             items.push(YamlSequenceItem {
                 leading_trivia: leading.into(),
                 marker: SourceSpan::new(Span::new(marker, marker + 1)),
@@ -831,7 +832,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 value: Some(entry.node),
             });
             leading = self.take_leading_trivia()?;
-            if self.line >= self.end || trivia_has_document_marker(&leading) || self.doc.skip_file {
+            if self.line >= self.end || trivia_has_document_marker(&leading) {
                 break entry.end;
             }
             let text = self.source.line_text(self.line);
@@ -1113,7 +1114,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let metadata = scalar_metadata(self.source, block.value);
         let source = self.source.slice(metadata.content).trim_ascii();
         self.line = self.source.line_at_byte(block.full.end().saturating_sub(1)) + 1;
-        self.push_scalar_value(
+        Ok(self.push_scalar_value(
             YamlScalar {
                 style: scalar_style(source),
                 semantic: scalar_semantic_with_tag(
@@ -1131,7 +1132,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             },
             block.full,
             state,
-        )
+        ))
     }
 
     fn parse_flow_collection_block(
@@ -1196,7 +1197,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             return Err(self.embedded_formatter_target_error(state, block.value));
         }
         self.line = self.source.line_at_byte(block.full.end().saturating_sub(1)) + 1;
-        self.push_scalar_value(
+        Ok(self.push_scalar_value(
             YamlScalar {
                 style,
                 semantic: YamlScalarSemantic::String,
@@ -1211,56 +1212,62 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             },
             block.full,
             state,
-        )
+        ))
     }
 
-    fn push_scalar_value(
-        &mut self,
-        scalar: YamlScalar,
-        span: Span,
-        state: StateId,
-    ) -> Result<YamlNodeId> {
+    fn push_scalar_value(&mut self, scalar: YamlScalar, span: Span, state: StateId) -> YamlNodeId {
         let id = self.ast.push_node(YamlAstNode::semantic(
             YamlAstKind::Scalar(scalar),
             span,
             Vec::new(),
             state,
         ));
-        self.parse_markdown_scalar(id)?;
-        Ok(id)
+        self.record_markdown_target(id);
+        id
+    }
+
+    fn record_markdown_target(&mut self, id: YamlNodeId) {
+        let node = self.ast.node(id);
+        let YamlAstKind::Scalar(scalar) = &node.kind else {
+            return;
+        };
+        let state = self.doc.state(node.state);
+        // A parent tag can select a scalar already selected by a directive.
+        if !state.preserve
+            && yaml_scalar_is_markdown_target(self.source, state, scalar)
+            && self.markdown_targets.last() != Some(&id)
+        {
+            self.markdown_targets.push(id);
+        }
     }
 
     // An inline value can become a block. Both spellings must put front
     // matter and fences in the same order in the verification tree.
-    fn parse_markdown_scalar(&mut self, id: YamlNodeId) -> Result<()> {
-        let node = self.ast.node_mut(id);
-        let YamlAstKind::Scalar(scalar) = &mut node.kind else {
-            unreachable!("scalar value")
-        };
-        let state = self.doc.state(node.state);
-        if scalar.nested.is_some()
-            || state.preserve
-            || !yaml_scalar_is_markdown_target(self.source, state, scalar)
-        {
-            return Ok(());
+    pub(super) fn parse_markdown_targets(&mut self) -> Result<()> {
+        for &id in &self.markdown_targets {
+            let node = self.ast.node_mut(id);
+            let YamlAstKind::Scalar(scalar) = &mut node.kind else {
+                unreachable!("scalar value")
+            };
+            let state = self.doc.state(node.state);
+            let Some(nested_source) = markdown_scalar_source(self.source, scalar) else {
+                continue;
+            };
+            let range = Span::new(0, nested_source.as_str().len());
+            let options = state.markdown_options(self.options);
+            let mut nested = if self.plan_emits {
+                crate::core::markdown::parse_markdown(&nested_source, range, options, self.config)?
+            } else {
+                crate::core::markdown::parse_markdown_for_concrete_validation(
+                    &nested_source,
+                    range,
+                    options,
+                    self.config,
+                )?
+            };
+            nested.source = Some(nested_source);
+            scalar.nested = Some(compact_nested_document_index(self.doc.push_nested(nested)));
         }
-        let Some(nested_source) = markdown_scalar_source(self.source, scalar) else {
-            return Ok(());
-        };
-        let range = Span::new(0, nested_source.as_str().len());
-        let options = state.markdown_options(self.options);
-        let mut nested = if self.plan_emits {
-            crate::core::markdown::parse_markdown(&nested_source, range, options, self.config)?
-        } else {
-            crate::core::markdown::parse_markdown_for_concrete_validation(
-                &nested_source,
-                range,
-                options,
-                self.config,
-            )?
-        };
-        nested.source = Some(nested_source);
-        scalar.nested = Some(compact_nested_document_index(self.doc.push_nested(nested)));
         Ok(())
     }
 
@@ -1340,7 +1347,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.reject_same_line_yaml_directive(trailing_comment)?;
         }
         let source = self.source.slice(metadata.content).trim_ascii();
-        self.push_scalar_value(
+        Ok(self.push_scalar_value(
             YamlScalar {
                 style,
                 semantic: scalar_semantic_with_tag(
@@ -1358,7 +1365,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             },
             span,
             state,
-        )
+        ))
     }
 
     fn take_plain_scalar_continuation(

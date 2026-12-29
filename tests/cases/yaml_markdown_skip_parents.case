@@ -1,0 +1,34 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+# fmt: skip
+root:
+  message: !md "<!-- fmt: bad -->"
+  nested:
+    - !md |
+      <!-- fmt: bad -->
+tasks:
+  - [a,b]
+  # fmt: skip
+  - !md "<!-- fmt: bad -->"
+  # fmt: compact
+  - !md "hello   there"
+other: [a,b]
+-- stdout
+# fmt: skip
+root:
+  message: !md "<!-- fmt: bad -->"
+  nested:
+    - !md |
+      <!-- fmt: bad -->
+tasks:
+  - [a, b]
+  # fmt: skip
+  - !md "<!-- fmt: bad -->"
+  # fmt: compact
+  - !md |
+    hello there
+other: [a, b]
+-- stderr
+-- status
+0

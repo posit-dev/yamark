@@ -40,7 +40,7 @@ Preserving a mapping value or sequence item includes its parent entry header, ev
 
 Compact sequence ancestors can share a physical header with a preserved child. Emission records the ancestor prefix's output boundary so copying that header replaces the already-emitted markers once; later siblings keep their own output. Explicitly formatted scalars retain parent comments and intervening trivia in place, with the same container indentation constraint as preserved values.
 
-The parser builds a nested document when it recognizes a Markdown scalar, including a tag on the parent line. It decodes inline text and removes YAML indentation from block bodies. This keeps front matter and fenced YAML in the same order in the verification tree when an inline value becomes a block. Both forms use the enclosing document's formatter configuration.
+The parser builds a nested document for each active Markdown scalar, including one tagged on its parent line. It decodes inline text and removes YAML indentation from block bodies. This keeps front matter and fenced YAML in the same order in the verification tree when an inline value becomes a block. Both forms use the enclosing document's formatter configuration.
 
 The nested source retains an origin for diagnostics. Byte spans and line indexes remain local to that source. Dedented blocks retain physical line numbers. Escapes and folding can change the number of lines in a quoted value, so diagnostics in decoded text point to the opening quote. Nested fences inherit that location.
 
@@ -109,7 +109,9 @@ Check for a child before consuming the following comments. Reading them applies 
 
 `flow_entry_at` recognizes layout cues on the value line and on the next line. In `: {a: b}: c`, the colon after the closing brace makes `{a: b}` a key. A lone `[` followed by a block dash asks to collapse the list. Read the items as block nodes so a literal `]` in an item cannot close the list.
 
-`YamlTemplatePresence` shares facts about possible template openers between parsing and planning. The parser attaches properties from parent lines, parses explicit Markdown targets as soon as they become known, applies late file directives and records document markers. Validation stops here. Keep target diagnostics and original source coordinates in this phase.
+`YamlTemplatePresence` shares facts about possible template openers between parsing and planning. The parser records Markdown targets in source order as it attaches scalar properties. A skipped mapping or group of rows drops its own targets. A file skip ends YAML parsing at the directive and discards all targets. Waiting until skip scopes are known keeps diagnostics from skipped text out of the result.
+
+The parser applies late file directives to the YAML tree and its nested documents, then records document markers. Validation stops here. Keep target diagnostics and original source coordinates in this phase.
 
 ### Plan the complete tree
 
