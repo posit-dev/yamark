@@ -466,14 +466,17 @@ impl ScalarEnd {
     fn permits_block(self, source: &SourceBuffer, indent: usize, chomp: YamlBlockChomp) -> bool {
         let Self::Source(end) = self else { return true };
         let following = FollowingLines::after(source, end);
-        indent >= following.minimum_indent && !(chomp == YamlBlockChomp::Keep && following.blank)
+        indent >= following.comment_margin
+            && following
+                .widest_blank
+                .is_none_or(|width| indent >= width && chomp != YamlBlockChomp::Keep)
     }
 }
 
 #[derive(Default)]
 pub(super) struct FollowingLines {
-    pub(super) minimum_indent: usize,
-    blank: bool,
+    pub(super) comment_margin: usize,
+    widest_blank: Option<usize>,
 }
 
 impl FollowingLines {
@@ -484,12 +487,11 @@ impl FollowingLines {
             let text = source.slice(line.text);
             if text.trim_ascii().is_empty() {
                 // Spaces past the block margin are content, even with |- or >-.
-                following.blank = true;
-                following.minimum_indent = following.minimum_indent.max(text.len());
+                following.widest_blank = following.widest_blank.max(Some(text.len()));
                 continue;
             }
             if let Some(indent) = comment_indent(text) {
-                following.minimum_indent = following.minimum_indent.max(indent + 1);
+                following.comment_margin = indent + 1;
             }
             break;
         }

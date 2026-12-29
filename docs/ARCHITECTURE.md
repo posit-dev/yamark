@@ -48,7 +48,7 @@ Block scalar comments are content only at or beyond the explicit or inferred con
 
 When converting plain or quoted scalars to block style, `ScalarBlockLayout` checks the following blank lines and the first nonblank line. Keep the original style if the new body would absorb whitespace, a newline or an indented comment. Expansion removes the closing delimiters of a flow collection, so only its last child inherits this boundary. Each earlier child ends at the next entry.
 
-Explicit inline Markdown targets still format when followed by an indented comment. Their new block content uses indentation beyond the comment, keeping the comment outside the value. Empty targets remain quoted empty strings.
+When an inline Markdown target becomes a block, the writer keeps the line endings of immediately following blank lines and removes their indentation, just as it does for an existing Markdown block. The new body starts beyond any following comment's indentation so the comment stays outside the value. Empty targets remain quoted empty strings.
 
 Plain scalars below a mapping key or with a hanging indent keep their line breaks. The emitter shifts all lines by the same amount. For a value below its key, the leftmost nonblank line sets the baseline. For an inline value, the emitter leaves enough space before the first word to keep every continuation indented past the enclosing key or dash. A retained root scalar stays in its original column so an indented `---` cannot become a document marker. A flow mapping that cannot render a retained break keeps its source indentation even in compact mode.
 

@@ -33,12 +33,22 @@ pub struct YamlEmissionStats {
 pub(super) struct YamlWriter {
     pub(super) text: String,
     stats: YamlEmissionStats,
+    // After an inline Markdown value becomes a block, adjacent blank lines
+    // belong to its body even when the next entry owns their source spans.
+    pub(super) markdown_body_end: Option<usize>,
 }
 
 impl YamlWriter {
     pub(super) fn emit_trivia(&mut self, source: &SourceBuffer, trivia: &[YamlTrivia]) {
         for item in trivia {
-            self.text.push_str(source.slice(item.span));
+            if item.kind == YamlTriviaKind::Blank
+                && self.markdown_body_end == Some(item.span.start())
+            {
+                self.text.push_str(line_ending_for_span(source, item.span));
+                self.markdown_body_end = Some(item.span.end());
+            } else {
+                self.text.push_str(source.slice(item.span));
+            }
         }
     }
 }
@@ -86,6 +96,7 @@ pub(crate) fn emit_planned_yaml_document_with_stats(
         let start = writer.text.len();
         let mut preserve_source = false;
         let initial_stats = writer.stats;
+        let initial_markdown_body_end = writer.markdown_body_end;
         for node in roots.iter().filter_map(|root| root.node) {
             preserve_source |= ast.node(node).preserve_document.is_some();
             emit_yaml_node(&mut writer, context, node)?;
@@ -95,6 +106,7 @@ pub(crate) fn emit_planned_yaml_document_with_stats(
             // Retain the entire document to keep its indentation consistent.
             writer.text.truncate(start);
             writer.stats = initial_stats;
+            writer.markdown_body_end = initial_markdown_body_end;
             for node in roots.iter().filter_map(|root| root.node) {
                 let root = ast.node(node);
                 writer.emit_trivia(source, &root.leading_trivia);

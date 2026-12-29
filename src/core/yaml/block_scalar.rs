@@ -137,9 +137,10 @@ pub(super) fn emit_inline_markdown_scalar(
         let line_index = source.line_at_byte(node.span.start());
         indentation(source.line_text(line_index)) + options.indent_width
     });
-    // Keep following comments and blank-line whitespace out of the new body.
-    let indent = indent.max(FollowingLines::after(source, scalar.value.end()).minimum_indent);
+    // Blank lines lose their indentation. Comments must stay outside the new body.
+    let indent = indent.max(FollowingLines::after(source, scalar.value.end()).comment_margin);
     emit_indented_block(out, &formatted, indent, newline);
+    writer.markdown_body_end = Some(node.span.end());
 }
 
 pub(super) fn inline_markdown_scalar_is_renderable(

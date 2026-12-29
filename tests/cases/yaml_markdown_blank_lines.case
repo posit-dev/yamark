@@ -1,0 +1,27 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+body: !md hello
+    
+next: [a,b]
+# fmt: markdown
+quoted: "hello"
+     
+  # stays outside
+    
+last: 1
+-- stdout
+body: !md |
+  hello
+
+next: [a, b]
+# fmt: markdown
+quoted: |
+   hello
+
+  # stays outside
+    
+last: 1
+-- stderr
+-- status
+0
