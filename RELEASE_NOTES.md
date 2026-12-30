@@ -14,6 +14,8 @@ Yamark no longer mistakes a colon in a YAML list item's trailing comment for a m
 
 Yamark now keeps the original YAML document when a list item starts with a mapping used as a key, as in `- {a: b}: c`. Previously, formatting could turn `b}: c` into a string and lose the key. After an explicit value indicator, as in `: {a: b}: c`, Yamark can move the mapping to the next line and keep `{a: b}` as the key.
 
+Yamark keeps empty YAML block keys such as `? |-` and `? >-` aligned with their value indicators. Previously, extra indentation could append the key to the preceding value.
+
 Yamark now keeps YAML aliases such as `*O'Brien` and `*db#1` as references when formatting block values or compacting a list. Existing flow collections with punctuation in an anchor or alias name keep their original layout.
 
 Apostrophes in plain YAML text no longer hide the next field. For example, `{a: Sam's hat, b: Kim's hat}` keeps both fields. Names such as `"Sam's"` can lose their quotes inside brackets on the first pass. Keys such as `D'Angelo` and `api:v1` stay keys after a list dash.
