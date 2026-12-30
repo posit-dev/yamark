@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use super::YamlParser;
 use super::block_scalar::markdown_scalar_source;
 use super::flow_parse::parse_flow_collection;
+use super::inline::yaml_node_is_block_collection;
 use super::policy::{name_has_punctuation, yaml_scalar_is_markdown_target};
 use super::scalar::{scalar_semantic_with_tag, scalar_semantic_with_tag_and_style};
 use super::syntax::{
@@ -299,12 +300,10 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 (Vec::new(), true)
             }
         };
-        let state = if container_is_target {
-            self.engine
-                .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlMapping)
-        } else {
-            self.engine.state_for_node(&mut self.doc, false)
-        };
+        let state = self.engine.state_for_yaml_block(
+            &mut self.doc,
+            container_is_target.then_some(DirectiveTargetKind::YamlMapping),
+        );
         let node_leading = first_leading.clone();
         let mut leading = first_leading;
         let mut pairs = Vec::new();
@@ -521,6 +520,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         marker: usize,
         leading: &[YamlTrivia],
     ) -> Result<EntryValue> {
+        let marker_disabled = self.engine.formatting_disabled();
         let line = self.source.lines[self.line];
         let text = self.source.line_text(self.line);
         let start = skip_ascii_whitespace(text, marker + 1);
@@ -611,7 +611,11 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 scalar
             }
         };
-        self.preserve_entry_header(node, line.full.into(), trailing_comment);
+        if marker_disabled && yaml_node_is_block_collection(&self.ast, node) {
+            self.ast.node_mut(node).require_parent_header_preservation();
+        } else {
+            self.preserve_entry_header(node, line.full.into(), trailing_comment);
+        }
         Ok(EntryValue {
             node,
             end: self.ast.node(node).span.end(),
@@ -836,7 +840,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
     ) -> Result<YamlNodeId> {
         let mut state = self
             .engine
-            .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlSequence);
+            .state_for_yaml_block(&mut self.doc, Some(DirectiveTargetKind::YamlSequence));
         let mut section_state = state;
         let mut section_start = 0;
         let mut sections = Vec::new();
@@ -881,7 +885,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 section_start = items.len();
                 section_state = self
                     .engine
-                    .state_for_yaml_node(&mut self.doc, DirectiveTargetKind::YamlSequence);
+                    .state_for_yaml_block(&mut self.doc, Some(DirectiveTargetKind::YamlSequence));
             }
         };
         self.unread_trivia(leading);

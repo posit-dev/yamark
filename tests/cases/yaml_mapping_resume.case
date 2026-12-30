@@ -1,0 +1,27 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+# fmt: off
+first:   [a,b]
+# fmt: on
+second:  [c,d]
+group:
+    # fmt: off
+    manual:   [e,f]
+    # fmt: on
+    normal:   [g,h]
+last: [i,j]
+-- stdout
+# fmt: off
+first:   [a,b]
+# fmt: on
+second: [c, d]
+group:
+    # fmt: off
+    manual:   [e,f]
+    # fmt: on
+    normal: [g, h]
+last: [i, j]
+-- stderr
+-- status
+0

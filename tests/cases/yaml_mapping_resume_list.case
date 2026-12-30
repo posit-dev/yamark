@@ -1,0 +1,23 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+jobs:
+  # fmt: off
+  -   build:    # keep me
+        steps:   [a,b]
+        # fmt: on
+        retry: [c,d]
+      env: [e,f]
+  - next: [g,h]
+-- stdout
+jobs:
+  # fmt: off
+  -   build:    # keep me
+        steps:   [a,b]
+        # fmt: on
+        retry: [c, d]
+      env: [e, f]
+  - next: [g, h]
+-- stderr
+-- status
+0

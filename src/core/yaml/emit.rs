@@ -414,6 +414,20 @@ impl BlockEntry<'_> {
         } = context;
         let out = &mut writer.text;
         let node = ast.node(self.value);
+        if node.requires_parent_header_preservation() {
+            if matches!(node.emit, YamlEmitPlan::PreserveSource) {
+                context.emit_source(out, self.span);
+                return Ok(());
+            }
+            // A compact child's first entry replays the shared marker line.
+            let end = if node.span.start() < self.line.end() {
+                self.line.start()
+            } else {
+                self.line.end()
+            };
+            context.emit_source(out, Span::new(self.span.start, end));
+            return emit_yaml_node(writer, context, self.value);
+        }
         if matches!(node.kind, YamlAstKind::Opaque(_))
             || matches!(node.emit, YamlEmitPlan::PreserveSource)
                 && (!matches!(
