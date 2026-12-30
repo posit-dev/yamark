@@ -73,11 +73,19 @@ manual: [[ 1,2,3], [4,5,6]]
 
 Skipped Markdown keeps its original bytes, including trailing spaces and line endings, even inside fences and divs. While formatting is off, an own-line `<!-- fmt: on -->` resumes formatting even inside text that looks like a shortcode argument, fence, HTML, or math block.
 
-YAML rejects a targetless
-`skip`, a stray `on`, a nested `off`, and an `off` without a later `on`.
-If a YAML block mapping starts while formatting is off, Yamark currently
-preserves the entire mapping, even if `fmt: on` appears between keys.
+In a YAML block mapping, `# fmt: on` resumes formatting at the next key, even
+when `# fmt: off` appears before the first key. In this example, Yamark keeps
+`manual` as written and formats `automatic` as `automatic: [3, 4]`.
 
+```yaml
+# fmt: off
+manual:    [1,2]
+# fmt: on
+automatic: [3,4]
+```
+
+YAML rejects a targetless `skip`, a stray `on`, a nested `off`, and an `off`
+without a later `on`.
 Markdown and source regions allow `skip` at the end and let `off` preserve
 through the end of the region.
 

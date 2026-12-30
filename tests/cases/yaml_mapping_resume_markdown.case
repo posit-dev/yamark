@@ -1,0 +1,31 @@
+-- args
+format --stdin-file-path input.yaml --verify --wrap sentence
+-- stdin
+# fmt: off
+manual: !md "<!-- fmt: bad -->"
+# fmt: on
+intro: !md "One sentence. Another."
+# fmt: off
+# fmt: skip
+raw:
+  first: [x,y]
+  # fmt: on
+  second: [c,d]
+tail: [a,b]
+-- stdout
+# fmt: off
+manual: !md "<!-- fmt: bad -->"
+# fmt: on
+intro: !md |
+  One sentence.
+  Another.
+# fmt: off
+# fmt: skip
+raw:
+  first: [x,y]
+  # fmt: on
+  second: [c,d]
+tail: [a, b]
+-- stderr
+-- status
+0

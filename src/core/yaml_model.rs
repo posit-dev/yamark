@@ -72,6 +72,14 @@ pub(crate) enum YamlDocumentRetention {
     Layout,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ParentSource {
+    None,
+    // A key or dash read under fmt: off can introduce an editable block.
+    Header,
+    Entry,
+}
+
 #[derive(Debug, Clone)]
 pub struct YamlAstNode {
     pub kind: YamlAstKind,
@@ -82,7 +90,7 @@ pub struct YamlAstNode {
     // A derived preservation decision, not the parser's retained parent-entry
     // boundary. Layout-only replanning can keep this memo.
     pub must_preserve_source: Option<bool>,
-    parent_entry_requires_source: bool,
+    parent_source: ParentSource,
     // Only set on roots. A document can span several roots.
     pub(crate) preserve_document: Option<YamlDocumentRetention>,
     // Retained descendants anchor collection indentation, including ancestors
@@ -110,7 +118,7 @@ impl YamlAstNode {
             state,
             emit: YamlEmitPlan::None,
             must_preserve_source: None,
-            parent_entry_requires_source: false,
+            parent_source: ParentSource::None,
             preserve_document: None,
             requires_source_indent: false,
             block_indent: 0,
@@ -126,7 +134,11 @@ impl YamlAstNode {
     }
 
     pub(crate) fn requires_parent_entry_preservation(&self) -> bool {
-        self.parent_entry_requires_source
+        self.parent_source == ParentSource::Entry
+    }
+
+    pub(crate) fn requires_parent_header_preservation(&self) -> bool {
+        self.parent_source == ParentSource::Header
     }
 
     pub(crate) fn inline_document_marker(&self, source: &SourceBuffer) -> Option<SourceSpan> {
@@ -137,7 +149,11 @@ impl YamlAstNode {
     }
 
     pub(crate) fn require_parent_entry_preservation(&mut self) {
-        self.parent_entry_requires_source = true;
+        self.parent_source = ParentSource::Entry;
+    }
+
+    pub(crate) fn require_parent_header_preservation(&mut self) {
+        self.parent_source = ParentSource::Header;
     }
 
     pub(crate) fn invalidate_layout_caches(&self) {

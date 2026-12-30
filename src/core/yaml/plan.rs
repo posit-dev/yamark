@@ -281,6 +281,7 @@ impl YamlPlanner<'_> {
             value.is_none_or(|value| {
                 let node = self.ast.node(value);
                 node.requires_source_indent
+                    || node.requires_parent_header_preservation()
                     || yaml_scalar_keeps_parent_header(self.source, node, line, comment)
             })
         };

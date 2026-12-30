@@ -438,7 +438,11 @@ impl DirectiveEngine {
     }
 
     pub fn state_for_node(&mut self, document: &mut Document, target: bool) -> StateId {
-        self.state_for_target_kind(document, target.then_some(DirectiveTargetKind::General))
+        self.state_for_target_kind(
+            document,
+            target.then_some(DirectiveTargetKind::General),
+            self.disabled,
+        )
     }
 
     pub fn state_for_yaml_node(
@@ -446,15 +450,26 @@ impl DirectiveEngine {
         document: &mut Document,
         target: DirectiveTargetKind,
     ) -> StateId {
-        self.state_for_target_kind(document, Some(target))
+        self.state_for_target_kind(document, Some(target), self.disabled)
+    }
+
+    // A block can straddle fmt: on. Its entries observe fmt: off individually,
+    // while a pending fmt: skip can still preserve the entire target.
+    pub(crate) fn state_for_yaml_block(
+        &mut self,
+        document: &mut Document,
+        target: Option<DirectiveTargetKind>,
+    ) -> StateId {
+        self.state_for_target_kind(document, target, false)
     }
 
     fn state_for_target_kind(
         &mut self,
         document: &mut Document,
         target: Option<DirectiveTargetKind>,
+        preserve: bool,
     ) -> StateId {
-        if !self.disabled && self.pending_next.is_empty() {
+        if !preserve && self.pending_next.is_empty() {
             if let Some(id) = self.active_id {
                 return id;
             }
@@ -463,7 +478,7 @@ impl DirectiveEngine {
             return id;
         }
         let mut state = self.active.clone();
-        if self.disabled {
+        if preserve {
             state.preserve = true;
         }
         if let Some(target) = target {
