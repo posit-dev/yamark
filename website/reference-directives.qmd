@@ -75,6 +75,9 @@ Skipped Markdown keeps its original bytes, including trailing spaces and line en
 
 YAML rejects a targetless
 `skip`, a stray `on`, a nested `off`, and an `off` without a later `on`.
+If a YAML block mapping starts while formatting is off, Yamark currently
+preserves the entire mapping, even if `fmt: on` appears between keys.
+
 Markdown and source regions allow `skip` at the end and let `off` preserve
 through the end of the region.
 

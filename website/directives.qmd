@@ -179,8 +179,7 @@ Markdown uses an HTML comment:
 
 A whole-file skip is useful for generated files or files whose layout is
 intentionally outside Yamark's scope. Yamark leaves the entire file unchanged,
-even if `fmt: on` appears later. To resume formatting partway through a file,
-use `fmt: off` and `fmt: on` as shown above.
+even if `fmt: on` appears later.
 
 Markdown skip controls retain trailing spaces and line endings in the selected
 content, including supported nested Markdown.
