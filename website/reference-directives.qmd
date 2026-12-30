@@ -37,11 +37,15 @@ sibling fences. A `scope=file` directive inside one hashpipe YAML block does not
 span later blocks. `fmt: skip file` in Markdown front matter is the exception:
 it preserves the outer Markdown document.
 
-In Markdown and YAML, the last applicable directive wins for each option and
-each abbreviation. For example, `# fmt: wrap=none scope=next` can override an
-earlier `# fmt: wrap=sentence scope=file` for a single `!md` value. A directive
-inside that value can also override the earlier YAML rule without affecting
-sibling values.
+In Markdown and YAML, the last applicable setting wins for each formatting
+option and each abbreviation. For example, `# fmt: wrap=none scope=next` can
+override an earlier `# fmt: wrap=sentence scope=file` for a single `!md` value.
+A directive inside that value can also override the earlier YAML rule without
+affecting sibling values.
+
+`fmt: skip file` (also written `fmt: skip scope=file`) is final for the current
+document or nested region. No later directive can undo it. `fmt: on` only ends
+a region started by `fmt: off`.
 
 ## Preserve content
 

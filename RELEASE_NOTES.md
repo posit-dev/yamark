@@ -1,6 +1,6 @@
 <!-- Draft notes for the next release here as user-facing changes land. See RELEASE.md. -->
 
-YAML directives now follow source order. After `# fmt: wrap=sentence scope=file`, use `# fmt: wrap=none scope=next` to leave one Markdown value unwrapped. Later compaction settings and abbreviation corrections also override earlier file-wide rules.
+In YAML, a later formatting option can now override a file-wide setting. After `# fmt: wrap=sentence scope=file`, use `# fmt: wrap=none scope=next` to leave one Markdown value unwrapped. The same ordering applies to compaction and abbreviation corrections. No later directive can undo `# fmt: skip file`.
 
 With `--wrap sentence` or `--wrap sentence:<n>`, Yamark now keeps the column proportions in a pipe table's separator row while removing extra padding from header and body cells.
 
