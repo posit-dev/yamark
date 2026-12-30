@@ -1,0 +1,38 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+# fmt: compact=false scope=next
+before:
+  - red
+# fmt: compact=false scope=next
+# fmt: compact scope=file
+pending:
+  - plum
+# fmt: compact=false scope=next
+one:
+  - blue
+two:
+  - gray
+# fmt: compact=false scope=from-here
+three:
+  - green
+four:
+  - pink
+-- stdout
+# fmt: compact=false scope=next
+before: [red]
+# fmt: compact=false scope=next
+# fmt: compact scope=file
+pending: [plum]
+# fmt: compact=false scope=next
+one:
+  - blue
+two: [gray]
+# fmt: compact=false scope=from-here
+three:
+  - green
+four:
+  - pink
+-- stderr
+-- status
+0

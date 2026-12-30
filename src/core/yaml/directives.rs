@@ -8,13 +8,20 @@ use super::syntax::{
 };
 use crate::config::Config;
 use crate::core::directives::{
-    Directive, DirectiveDelta, file_scope_delta, parse_yaml_hash_directive,
+    Directive, DirectiveDelta, directive_delta_affects_markdown, file_scope_delta,
+    parse_yaml_hash_directive,
 };
 use crate::core::document::{Document, FormatOptions};
 use crate::core::source::{SourceBuffer, SourceSpan, Span};
-use crate::core::yaml_model::{YamlAstKind, YamlDocumentAst, YamlTrivia, YamlTriviaKind};
+use crate::core::yaml_model::{YamlAstKind, YamlAstNode, YamlNodeId, YamlTrivia, YamlTriviaKind};
 use crate::diagnostic::Result;
 use crate::plugins::PluginRegistry;
+
+pub(super) struct FileDirective {
+    byte: usize,
+    delta: DirectiveDelta,
+    earlier_nodes: Vec<YamlNodeId>,
+}
 
 impl<'src, 'cfg> YamlParser<'src, 'cfg> {
     pub(super) fn take_leading_trivia(&mut self) -> Result<Vec<YamlTrivia>> {
@@ -188,25 +195,48 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.end = self.source.line_at_byte(byte) + 1;
         }
         if let Some(delta) = delta {
-            self.file_scope_delta.merge_from(delta);
+            self.file_directives.push(FileDirective {
+                byte,
+                delta,
+                earlier_nodes: Vec::new(),
+            });
         }
         Ok(())
     }
 
-    pub(super) fn patch_existing_ast_states(&mut self, delta: &DirectiveDelta) {
-        patch_existing_ast_states(&mut self.doc, &mut self.ast, delta);
-    }
-
-    pub(super) fn patch_nested_markdown_documents(&mut self, delta: &DirectiveDelta) -> Result<()> {
-        patch_nested_markdown_documents(
-            self.source,
-            &mut self.doc,
-            &self.ast,
-            delta,
-            self.options,
-            self.config,
-            self.plan_emits,
-        )
+    pub(super) fn apply_late_file_directives(&mut self) -> Result<()> {
+        if self.file_directives.is_empty() {
+            return Ok(());
+        }
+        // Each node already inherits the directives before it. Collections are
+        // inserted after their children, so use the opening byte, not arena order.
+        for (index, node) in self.ast.nodes.iter().enumerate() {
+            let next = self
+                .file_directives
+                .partition_point(|rule| rule.byte <= node.span.start());
+            if let Some(rule) = self.file_directives.get_mut(next) {
+                rule.earlier_nodes.push(YamlNodeId::new(index));
+            }
+        }
+        // Combine later rules in source order, patching each node and its
+        // nested Markdown just once, even when many directives affect it.
+        let mut later = DirectiveDelta::default();
+        for mut rule in self.file_directives.drain(..).rev() {
+            rule.delta.merge_from(later);
+            later = rule.delta;
+            for id in rule.earlier_nodes {
+                patch_node(
+                    self.source,
+                    &mut self.doc,
+                    self.ast.node_mut(id),
+                    &later,
+                    self.options,
+                    self.config,
+                    self.plan_emits,
+                )?;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn unread_trivia(&mut self, trivia: Vec<YamlTrivia>) {
@@ -223,61 +253,46 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
     }
 }
 
-pub(super) fn patch_existing_ast_states(
-    doc: &mut Document,
-    ast: &mut YamlDocumentAst,
-    delta: &DirectiveDelta,
-) {
-    let mut patched = Vec::with_capacity(ast.nodes.len());
-    for node in &ast.nodes {
-        let mut state = doc.states.get(node.state).clone();
-        delta.apply_to(&mut state);
-        patched.push(doc.states.intern(state));
-    }
-    for (node, state) in ast.nodes.iter_mut().zip(patched) {
-        node.state = state;
-    }
-}
-
-pub(super) fn patch_nested_markdown_documents(
+pub(super) fn patch_node(
     source: &SourceBuffer,
     doc: &mut Document,
-    ast: &YamlDocumentAst,
+    node: &mut YamlAstNode,
     delta: &DirectiveDelta,
     options: FormatOptions,
     config: &Config,
     plan_emits: bool,
 ) -> Result<()> {
-    let mut nested_markdown = Vec::new();
-    for node in &ast.nodes {
-        let YamlAstKind::Scalar(scalar) = &node.kind else {
-            continue;
-        };
-        let Some(nested) = scalar.nested else {
-            continue;
-        };
-        nested_markdown.push((nested as usize, node.state));
+    let mut state = doc.state(node.state).clone();
+    delta.apply_to(&mut state);
+    node.state = doc.states.intern(state);
+    let YamlAstKind::Scalar(scalar) = &node.kind else {
+        return Ok(());
+    };
+    let Some(nested) = scalar
+        .nested
+        .filter(|_| directive_delta_affects_markdown(delta))
+    else {
+        return Ok(());
+    };
+    let state = doc.states.get(node.state);
+    let nested_config = config_for_directive_state(config, state);
+    let nested_options = state.markdown_options(options);
+    let nested = &mut doc.nested[nested as usize];
+    if plan_emits {
+        crate::core::markdown::apply_file_scope_delta_to_markdown_document(
+            source,
+            nested,
+            delta,
+            nested_options,
+            &nested_config,
+        )
+    } else {
+        crate::core::markdown::apply_file_scope_delta_to_markdown_document_for_concrete_validation(
+            source,
+            nested,
+            delta,
+            nested_options,
+            &nested_config,
+        )
     }
-    for (nested, state) in nested_markdown {
-        let state = doc.state(state).clone();
-        let nested_config = config_for_directive_state(config, &state);
-        if plan_emits {
-            crate::core::markdown::apply_file_scope_delta_to_markdown_document(
-                source,
-                &mut doc.nested[nested],
-                delta,
-                state.markdown_options(options),
-                &nested_config,
-            )?;
-        } else {
-            crate::core::markdown::apply_file_scope_delta_to_markdown_document_for_concrete_validation(
-                    source,
-                    &mut doc.nested[nested],
-                    delta,
-                    state.markdown_options(options),
-                    &nested_config,
-                )?;
-        }
-    }
-    Ok(())
 }

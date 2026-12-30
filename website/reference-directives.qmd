@@ -37,7 +37,15 @@ sibling fences. A `scope=file` directive inside one hashpipe YAML block does not
 span later blocks. `fmt: skip file` in Markdown front matter is the exception:
 it preserves the outer Markdown document.
 
-When two directives set the same option or correct the same abbreviation, the later one takes precedence in Markdown. In YAML, a `scope=file` directive takes precedence over `scope=next` and `scope=from-here` directives wherever it appears, and over a `scope=file` directive inside a nested Markdown scalar.
+In Markdown and YAML, the last applicable setting wins for each formatting
+option and each abbreviation. For example, `# fmt: wrap=none scope=next` can
+override an earlier `# fmt: wrap=sentence scope=file` for a single `!md` value.
+A directive inside that value can also override the earlier YAML rule without
+affecting sibling values.
+
+`fmt: skip file` (also written `fmt: skip scope=file`) is final for the current
+document or nested region. No later directive can undo it. `fmt: on` only ends
+a region started by `fmt: off`.
 
 ## Preserve content
 
@@ -67,6 +75,9 @@ Skipped Markdown keeps its original bytes, including trailing spaces and line en
 
 YAML rejects a targetless
 `skip`, a stray `on`, a nested `off`, and an `off` without a later `on`.
+If a YAML block mapping starts while formatting is off, Yamark currently
+preserves the entire mapping, even if `fmt: on` appears between keys.
+
 Markdown and source regions allow `skip` at the end and let `off` preserve
 through the end of the region.
 
