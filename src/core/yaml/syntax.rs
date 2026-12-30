@@ -176,12 +176,30 @@ fn unsupported_yaml_line_syntax(
     if mapping_value_has_unsupported_property_token(text, indent) {
         return true;
     }
-    let Some(start) = sequence_entry_value_start(text, indent) else {
+    let sequence_value = sequence_entry_value_start(text, indent);
+    if let Some(colon) = explicit_indicator_at(text, indent, b':') {
+        // In `: ? |-` and `: - ? |-` the leading colon hides the block
+        // header from the line scanner. Moving the child below the colon
+        // would turn a key parsed as plain text into a block scalar.
+        let key = sequence_value.unwrap_or_else(|| skip_ascii_whitespace(text, colon + 1));
+        if explicit_indicator_at(text, key, b'?').is_some()
+            && text[node_properties_content_start(text, key + 1)..].starts_with(['|', '>'])
+        {
+            return true;
+        }
+    }
+    let Some(start) = sequence_value else {
         return false;
     };
     let item = &text[start..];
     if explicit_indicator_at(item, 0, b'?').is_some() {
-        return !item[1..].trim_ascii_start().starts_with(['[', '{']);
+        // In both `: - ? key` and `- ? key`, the value indicator aligns
+        // with `?`. Keep the file intact for a compact mapping used as
+        // the key, as in `- ? earth: blue`.
+        let key = item[1..].trim_ascii_start();
+        return !key.starts_with(['[', '{'])
+            && (mapping_colon_from(key, 0).is_some()
+                || explicit_key_has_unsupported_multiline_key(source, line, end, start));
     }
     // Retain the existing boundary for a quoted continuation after a
     // question-prefixed key on a dash, as for tagged keys above.
@@ -246,8 +264,11 @@ pub(super) fn starts_with_colon_name(value: &str) -> bool {
     matches!(bytes.first(), Some(b'&' | b'*')) && value[..property_end(bytes, 0)].contains(':')
 }
 
-pub(super) fn sequence_entry_value_start(text: &str, indent: usize) -> Option<usize> {
-    let marker = sequence_line(text, indent)?;
+fn sequence_entry_value_start(text: &str, indent: usize) -> Option<usize> {
+    // The first dash may share the explicit value indicator's line.
+    let start = explicit_value_line(text, indent)
+        .map_or(indent, |colon| skip_ascii_whitespace(text, colon + 1));
+    let marker = compact_sequence_marker_at(text, start)?;
     let mut value_start = skip_ascii_whitespace(text, marker + 1);
     while let Some(marker) = compact_sequence_marker_at(text, value_start) {
         value_start = skip_ascii_whitespace(text, marker + 1);

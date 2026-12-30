@@ -1,0 +1,15 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+? palette
+: - ? earth: blue
+    : moon: white
+other: [a,b]
+-- stdout
+? palette
+: - ? earth: blue
+    : moon: white
+other: [a,b]
+-- stderr
+-- status
+0

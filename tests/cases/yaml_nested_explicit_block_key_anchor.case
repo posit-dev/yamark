@@ -1,0 +1,15 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+? platform
+: ? &empty >- # keep
+  : [x,y]
+copy: *empty
+-- stdout
+? platform
+: ? &empty >- # keep
+  : [x,y]
+copy: *empty
+-- stderr
+-- status
+0
