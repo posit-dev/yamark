@@ -1,5 +1,7 @@
 //! Block mappings, sequences, scalar nodes, and source-preserving parse boundaries.
 
+use std::borrow::Cow;
+
 use super::YamlParser;
 use super::block_scalar::markdown_scalar_source;
 use super::flow_parse::parse_flow_collection;
@@ -41,10 +43,16 @@ fn last_document_marker(trivia: &[YamlTrivia]) -> Option<Span> {
         .map(|trivia| trivia.span.span())
 }
 
-pub(super) fn config_for_directive_state(config: &Config, state: &DirectiveState) -> Config {
+pub(super) fn config_for_directive_state<'a>(
+    config: &'a Config,
+    state: &DirectiveState,
+) -> Cow<'a, Config> {
+    if state.template_delimiters == config.template_delimiters {
+        return Cow::Borrowed(config);
+    }
     let mut config = config.clone();
     config.template_delimiters = state.template_delimiters.clone();
-    config
+    Cow::Owned(config)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1255,14 +1263,15 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             };
             let range = Span::new(0, nested_source.as_str().len());
             let options = state.markdown_options(self.options);
+            let config = config_for_directive_state(self.config, state);
             let mut nested = if self.plan_emits {
-                crate::core::markdown::parse_markdown(&nested_source, range, options, self.config)?
+                crate::core::markdown::parse_markdown(&nested_source, range, options, &config)?
             } else {
                 crate::core::markdown::parse_markdown_for_concrete_validation(
                     &nested_source,
                     range,
                     options,
-                    self.config,
+                    &config,
                 )?
             };
             nested.source = Some(nested_source);

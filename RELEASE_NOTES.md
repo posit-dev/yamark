@@ -1,5 +1,7 @@
 <!-- Draft notes for the next release here as user-facing changes land. See RELEASE.md. -->
 
+YAML directives now follow source order. After `# fmt: wrap=sentence scope=file`, use `# fmt: wrap=none scope=next` to leave one Markdown value unwrapped. Later compaction settings and abbreviation corrections also override earlier file-wide rules.
+
 With `--wrap sentence` or `--wrap sentence:<n>`, Yamark now keeps the column proportions in a pipe table's separator row while removing extra padding from header and body cells.
 
 Yamark now uses the final indentation to decide whether a YAML collection fits on one line, including with `--compact`. When a build matrix row expands, its keys line up with the first key after the dash at any indent width. Empty lists and mappings stay `[]` and `{}`.

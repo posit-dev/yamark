@@ -1,0 +1,29 @@
+-- args
+format --stdin-file-path input.yaml --verify --wrap sentence
+-- stdin
+# fmt: abbreviations.add "Tab." scope=file
+# fmt: abbreviations.remove "Tab." scope=next
+intro: !md |
+  See Tab. 1 and Thm. 2.
+body: !md |
+  See Tab. 1 and Thm. 2.
+# fmt: abbreviations.remove "Tab." scope=from-here
+tail: !md |
+  See Tab. 1 and Thm. 2.
+# fmt: abbreviations.add "Thm." scope=file
+-- stdout
+# fmt: abbreviations.add "Tab." scope=file
+# fmt: abbreviations.remove "Tab." scope=next
+intro: !md |
+  See Tab.
+  1 and Thm. 2.
+body: !md |
+  See Tab. 1 and Thm. 2.
+# fmt: abbreviations.remove "Tab." scope=from-here
+tail: !md |
+  See Tab.
+  1 and Thm. 2.
+# fmt: abbreviations.add "Thm." scope=file
+-- stderr
+-- status
+0

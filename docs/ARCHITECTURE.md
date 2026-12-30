@@ -113,7 +113,9 @@ Check for a child before consuming the following comments. Reading them applies 
 
 `YamlTemplatePresence` shares facts about possible template openers between parsing and planning. The parser records Markdown targets in source order as it attaches scalar properties. A skipped mapping or group of rows drops its own targets. A file skip ends YAML parsing at the directive and discards all targets. Waiting until skip scopes are known keeps diagnostics from skipped text out of the result.
 
-The parser applies late file directives to the YAML tree and its nested documents, then records document markers. Validation stops here. Keep target diagnostics and original source coordinates in this phase.
+Each YAML node inherits the directives active at its opening byte. A collection enters the arena after its children, so source positions determine which file directives came later. Group nodes by their first later file directive and combine those directives from the end of the file. This applies the latest setting for each option and abbreviation to each earlier node and its nested Markdown in one update. Later exceptions keep their own settings.
+
+The parser then records document markers. Validation stops here. Keep target diagnostics and original source coordinates in this phase.
 
 ### Plan the complete tree
 

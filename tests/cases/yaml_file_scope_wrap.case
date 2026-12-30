@@ -1,0 +1,49 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+before: !md |
+  <!-- fmt: wrap=none scope=file -->
+  First sentence. Second sentence.
+# fmt: template.delimiters "<<" ">>" scope=file
+# fmt: wrap=none scope=next
+# fmt: wrap=sentence scope=file
+inline: !md "Use \x3c\x3c keep   this >> now. Read on."
+# fmt: wrap=none scope=next
+intro: !md |
+  First sentence. Second sentence.
+nested: !md |
+  <!-- fmt: wrap=none scope=file -->
+  First sentence. Second sentence.
+body: !md |
+  First sentence. Second sentence.
+# fmt: wrap=none scope=from-here
+tail: !md |
+  Keep __this__. And this.
+# fmt: canonical scope=file
+-- stdout
+before: !md |
+  <!-- fmt: wrap=none scope=file -->
+  First sentence.
+  Second sentence.
+# fmt: template.delimiters "<<" ">>" scope=file
+# fmt: wrap=none scope=next
+# fmt: wrap=sentence scope=file
+inline: !md |
+  Use << keep   this >> now.
+  Read on.
+# fmt: wrap=none scope=next
+intro: !md |
+  First sentence. Second sentence.
+nested: !md |
+  <!-- fmt: wrap=none scope=file -->
+  First sentence. Second sentence.
+body: !md |
+  First sentence.
+  Second sentence.
+# fmt: wrap=none scope=from-here
+tail: !md |
+  Keep **this**. And this.
+# fmt: canonical scope=file
+-- stderr
+-- status
+0

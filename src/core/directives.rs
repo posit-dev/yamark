@@ -606,12 +606,22 @@ impl DirectiveEngine {
     ) {
         match scope {
             Scope::Next => self.push_pending(next_target, delta, pending_error),
-            Scope::FromHere => {
-                delta.apply_to(&mut self.active);
-                self.active_id = None;
-            }
-            Scope::File => {
-                document.patch_all_states(delta.clone());
+            Scope::FromHere | Scope::File => {
+                if scope == Scope::File {
+                    document.patch_all_states(delta.clone());
+                }
+                // Rules for the same YAML target are consumed together in
+                // order. Only the last one needs the newer settings.
+                if matches!(
+                    next_target,
+                    DirectiveTargetKind::YamlScalar | DirectiveTargetKind::YamlCollection
+                ) && let Some(pending) = self
+                    .pending_next
+                    .iter_mut()
+                    .rfind(|p| p.target == next_target)
+                {
+                    pending.delta.merge_from(delta.clone());
+                }
                 delta.apply_to(&mut self.active);
                 self.active_id = None;
             }

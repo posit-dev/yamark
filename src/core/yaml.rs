@@ -15,9 +15,7 @@ mod syntax;
 mod table;
 
 use crate::config::Config;
-use crate::core::directives::{
-    DirectiveDelta, DirectiveEngine, StateId, directive_delta_affects_markdown,
-};
+use crate::core::directives::{DirectiveDelta, DirectiveEngine, StateId};
 use crate::core::document::{
     Document, DocumentKind, EmitPlan, FormatOptions, Node, NodeKind, YamlNodeKind,
 };
@@ -320,20 +318,17 @@ fn replan_yaml_document_with_delta(
         return (doc, Ok(()));
     };
     let template_presence = YamlTemplatePresence::new(plan_source, config);
-    directives::patch_existing_ast_states(&mut doc, &mut ast, delta);
-    let result = if directive_delta_affects_markdown(delta) {
-        directives::patch_nested_markdown_documents(
+    let result = ast.nodes.iter_mut().try_for_each(|node| {
+        directives::patch_node(
             plan_source,
             &mut doc,
-            &ast,
+            node,
             delta,
             options,
             config,
             plan_emits,
         )
-    } else {
-        Ok(())
-    };
+    });
     if result.is_ok() && plan_emits {
         plan::plan_yaml_emits(
             plan_source,
@@ -359,7 +354,7 @@ struct YamlParser<'src, 'cfg> {
     doc: Document,
     ast: YamlDocumentAst,
     engine: DirectiveEngine,
-    file_scope_delta: DirectiveDelta,
+    file_directives: Vec<directives::FileDirective>,
     start: usize,
     line: usize,
     end: usize,
@@ -393,7 +388,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             engine: DirectiveEngine::new_with_template_delimiters(
                 config.template_delimiters.clone(),
             ),
-            file_scope_delta: DirectiveDelta::default(),
+            file_directives: Vec::new(),
             start: lines.start,
             line: lines.start,
             end: lines.end,
@@ -447,17 +442,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             ));
         }
         self.parse_markdown_targets()?;
-        // The replay applies the file-scoped delta over every node, including
-        // one whose state was set by a later `scope=next` or `scope=from-here`
-        // directive. In YAML, a file-scoped directive therefore overrides
-        // narrower directives for the same option. See `docs/TODO.md`.
-        if self.file_scope_delta != DirectiveDelta::default() {
-            let delta = self.file_scope_delta.clone();
-            self.patch_existing_ast_states(&delta);
-            if directive_delta_affects_markdown(&delta) {
-                self.patch_nested_markdown_documents(&delta)?;
-            }
-        }
+        self.apply_late_file_directives()?;
         self.populate_document_root_markers();
         if self.plan_emits {
             plan::plan_yaml_emits(
