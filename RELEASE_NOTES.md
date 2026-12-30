@@ -24,6 +24,8 @@ Yamark keeps a YAML list together across formatting directives and moves explici
 
 Yamark formats shorthand pairs inside brackets with the same spacing and quoting as pairs inside braces. For example, `["os":"linux"]` becomes `[os: linux]`. Extra spaces inside a pair no longer cause a list to expand on one pass and compact on the next.
 
+Yamark now recognizes explicit YAML keys after a list dash. Moving a list such as `: - ? target` below the colon no longer causes `--verify` to report a changed value. Yamark keeps the file unchanged when the key is itself a block mapping (`- ? earth: blue`) or a block scalar on the same line as an explicit value indicator (`: - ? |-`).
+
 Empty YAML values marked as Markdown keep their comments when rendered as `""`. A directive after an empty entry applies to the following target. Markdown blocks leave blank lines empty on the first pass. An indented example such as `!md "    code"` keeps its quotes so the four spaces remain part of the text. Embedded code keeps the indentation returned by its formatter.
 
 When inline Markdown in YAML becomes a block, Yamark now formats Quarto chunk options and runs configured code formatters on the first pass. A YAML `fmt: skip` directive on a mapping or list also skips the Markdown inside it.

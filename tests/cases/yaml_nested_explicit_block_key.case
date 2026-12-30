@@ -1,0 +1,13 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+? platform
+: - ? |-
+    : [x,y]
+-- stdout
+? platform
+: - ? |-
+    : [x,y]
+-- stderr
+-- status
+0
