@@ -1,10 +1,10 @@
 //! YAML directive scope, trivia, and propagation into nested Markdown.
 
 use super::YamlParser;
-use super::parse::config_for_directive_state;
+use super::parse::{HeaderDirective, config_for_directive_state};
 use super::syntax::{
-    LineValue, document_marker, document_marker_line_info, scalar_metadata,
-    standard_yaml_directive, tab_in_indentation, yaml_error_at,
+    document_marker, document_marker_line_info, standard_yaml_directive, tab_in_indentation,
+    yaml_error_at,
 };
 use crate::config::Config;
 use crate::core::directives::{
@@ -132,34 +132,40 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         before_blank && after_blank
     }
 
-    pub(super) fn apply_same_line_yaml_directive(&mut self, comment: Option<Span>) -> Result<bool> {
+    pub(super) fn apply_same_line_yaml_directive(
+        &mut self,
+        prefix: &str,
+        comment: Option<Span>,
+    ) -> Result<Option<HeaderDirective>> {
         let Some((comment, directive)) = self.parse_same_line_yaml_directive(comment)? else {
-            return Ok(false);
+            return Ok(None);
+        };
+        let header = match directive {
+            Directive::Table { compact } => HeaderDirective::Table {
+                byte: comment.start,
+                compact,
+            },
+            // Only a table may target the empty child in `- rows: # fmt: ...`.
+            _ if !prefix.trim_ascii().is_empty() => return Err(self.misplaced_directive(comment)),
+            _ => HeaderDirective::Other,
         };
         self.apply_yaml_directive(directive, comment.start)?;
-        Ok(true)
+        Ok(Some(header))
     }
 
     pub(super) fn reject_same_line_yaml_directive(&self, comment: Option<Span>) -> Result<()> {
         let Some((comment, _)) = self.parse_same_line_yaml_directive(comment)? else {
             return Ok(());
         };
-        Err(yaml_error_at(
+        Err(self.misplaced_directive(comment))
+    }
+
+    fn misplaced_directive(&self, comment: Span) -> crate::diagnostic::YamarkError {
+        yaml_error_at(
             self.source,
             comment.start,
             "fmt directive is not supported in this position",
-        ))
-    }
-
-    pub(super) fn reject_populated_same_line_yaml_directive(
-        &self,
-        line_value: LineValue,
-    ) -> Result<()> {
-        let metadata = scalar_metadata(self.source, line_value.value);
-        if !self.source.slice(metadata.content).trim_ascii().is_empty() {
-            self.reject_same_line_yaml_directive(line_value.trailing_comment)?;
-        }
-        Ok(())
+        )
     }
 
     fn parse_same_line_yaml_directive(

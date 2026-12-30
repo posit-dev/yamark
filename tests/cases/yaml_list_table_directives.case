@@ -1,0 +1,35 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+- pkg::rows: # fmt: table
+    - {name: a, type: int}
+    - {name: city, type: string}
+- - rows: # fmt: compact table
+      - k: x
+        v: 1
+      - k: long
+        v: 2
+- other: [a,b]
+---
+? topic
+: rows: # fmt: table
+  - {k: a, v: 1}
+  - {k: long, v: 2}
+-- stdout
+- pkg::rows: # fmt: table
+  - {name: a,    type: int}
+  - {name: city, type: string}
+-
+  - rows: # fmt: compact table
+    - {k: x,    v: 1}
+    - {k: long, v: 2}
+- other: [a, b]
+---
+? topic
+:
+  rows: # fmt: table
+    - {k: a,    v: 1}
+    - {k: long, v: 2}
+-- stderr
+-- status
+0

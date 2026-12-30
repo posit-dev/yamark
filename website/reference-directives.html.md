@@ -160,6 +160,8 @@ non-breaking space.
 `fmt: table` accepts only its default next-target scope. Compact directives
 accept `next`, `from-here`, and `file`.
 
+On its own line, a table directive waits for the next sequence. On a parent line such as `- rows: # fmt: table`, it applies only to that entry's sequence. Yamark reports a missing target if the entry has no sequence.
+
 `compact`, `compact=true`, `compact=yes`, `compact=1`, and `compact true`
 enable compaction. `compact=false`, `compact=no`, `compact=0`, and
 `compact false` disable it. The separated form accepts only `true` or `false`.
