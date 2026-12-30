@@ -68,6 +68,14 @@ flow: ["\u0031", "\u0074rue", "\u0020space", 'it''s quoted']
 """,
     ),
     (
+        "empty-block-key",
+        """items:
+  other: a
+  ? |-
+  : b
+""",
+    ),
+    (
         "quoted-numeric-strings",
         """version: '1.10'
 scientific: "1e2"

@@ -1,0 +1,29 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+literal:
+  other: a
+  ? |-
+  : b
+folded:
+    ? >- # empty key
+    : [one,two]
+rows:
+  - ? &empty |-
+    : [x,y]
+copy: *empty
+-- stdout
+literal:
+  other: a
+  ? |-
+  : b
+folded:
+  ? >- # empty key
+  : [one, two]
+rows:
+  - ? &empty |-
+    : [x, y]
+copy: *empty
+-- stderr
+-- status
+0

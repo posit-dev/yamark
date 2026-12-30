@@ -427,7 +427,9 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         if let Some(block) = block_scalar_at(self.source, self.line, self.end) {
             let key_node = self.parse_block_scalar(block)?;
             self.validate_non_value_directive_target(key_node)?;
-            let key = self.ast.node(key_node).span.span();
+            // The node owns the full header line. The key starts after the
+            // explicit marker, even when the block has no body.
+            let key = Span::new(key.start, block.full.end);
             return Ok((key, Some(key_node)));
         }
 
