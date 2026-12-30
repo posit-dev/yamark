@@ -1,0 +1,14 @@
+-- args
+format --stdin-file-path input.yaml --verify
+-- stdin
+rows: # fmt: compact table
+other:
+  - k: x
+    v: 1
+  - k: long
+    v: 2
+-- stdout
+-- stderr
+input.yaml:1:7: error: fmt: compact table has no target
+-- status
+1

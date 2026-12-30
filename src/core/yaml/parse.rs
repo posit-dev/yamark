@@ -20,7 +20,7 @@ use super::syntax::{
     yaml_error_at, yaml_scan_has_active_fmt_directive,
 };
 use crate::config::Config;
-use crate::core::directives::{DirectiveState, DirectiveTargetKind, StateId};
+use crate::core::directives::{DirectiveState, DirectiveTargetKind, StateId, missing_table_target};
 use crate::core::source::{SourceSpan, Span};
 use crate::core::yaml_model::{
     YamlAlias, YamlAstKind, YamlAstNode, YamlMapping, YamlMappingPair, YamlNodeId, YamlOpaque,
@@ -52,6 +52,11 @@ enum EntryKind {
     ImplicitValue,
     ExplicitValue,
     SequenceItem,
+}
+
+pub(super) enum HeaderDirective {
+    Table { byte: usize, compact: bool },
+    Other,
 }
 
 struct EntryValue {
@@ -243,7 +248,6 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             ))
         } else {
             let line_value = split_line_value_comment(text, content_start, line.text.start());
-            self.reject_populated_same_line_yaml_directive(line_value)?;
             self.line += 1;
             self.push_scalar_line_with_comment(
                 Span::new(start, line.full.end()),
@@ -511,7 +515,8 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
         let text = self.source.line_text(self.line);
         let start = skip_ascii_whitespace(text, marker + 1);
         let value = split_line_value_comment(text, start, line.text.start());
-        self.reject_populated_same_line_yaml_directive(value)?;
+        // A dash or colon can introduce another mapping on the same line.
+        // Its innermost entry owns the trailing comment.
         let mut trailing_comment = None;
         let mut on_marker_line = true;
         let node = if let Some(block) =
@@ -535,10 +540,26 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
             self.line += 1;
             if metadata.content.is_empty() {
                 trailing_comment = value.trailing_comment;
-                let inline_directive = self.apply_same_line_yaml_directive(trailing_comment)?;
-                let target =
-                    inline_directive || leading.iter().any(|t| t.kind == YamlTriviaKind::Directive);
-                if let Some(id) = self.parse_entry_child(kind, indent, target)? {
+                let inline_directive =
+                    self.apply_same_line_yaml_directive(&text[..indent], trailing_comment)?;
+                let target = inline_directive.is_some()
+                    || leading.iter().any(|t| t.kind == YamlTriviaKind::Directive);
+                let child = self.parse_entry_child(kind, indent, target)?;
+                // A header directive belongs to this sequence. Only a
+                // standalone table directive may wait for a later sequence.
+                if let Some(HeaderDirective::Table { byte, compact }) = inline_directive
+                    && !matches!(
+                        child.map(|id| &self.ast.node(id).kind),
+                        Some(YamlAstKind::Sequence(_) | YamlAstKind::FlowSequence(_))
+                    )
+                {
+                    return Err(yaml_error_at(
+                        self.source,
+                        byte,
+                        missing_table_target(compact),
+                    ));
+                }
+                if let Some(id) = child {
                     if metadata.anchor.is_some() || metadata.tag.is_some() {
                         self.attach_node_properties(id, metadata.tag, metadata.anchor);
                     }
@@ -546,7 +567,7 @@ impl<'src, 'cfg> YamlParser<'src, 'cfg> {
                 } else {
                     // With no child, an ordinary comment belongs to the scalar
                     // even if it is empty. A directive must stay on the marker.
-                    let comment = if inline_directive {
+                    let comment = if inline_directive.is_some() {
                         None
                     } else {
                         trailing_comment.take()

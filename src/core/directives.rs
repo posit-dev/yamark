@@ -333,6 +333,14 @@ pub enum Directive {
     },
 }
 
+pub(crate) fn missing_table_target(compact: bool) -> &'static str {
+    if compact {
+        "fmt: compact table has no target"
+    } else {
+        "fmt: table has no target"
+    }
+}
+
 pub(crate) fn file_scope_delta(directive: &Directive) -> Option<DirectiveDelta> {
     match directive {
         Directive::Markdown {
@@ -586,11 +594,7 @@ impl DirectiveEngine {
                     table_compact: Some(compact),
                     ..DirectiveDelta::default()
                 },
-                if compact {
-                    "fmt: compact table has no target"
-                } else {
-                    "fmt: table has no target"
-                },
+                missing_table_target(compact),
             ),
         }
         Ok(())

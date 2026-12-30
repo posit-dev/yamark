@@ -8,6 +8,8 @@ Set `skip_embedded_formatters = true` under `[format]` in `yamark.toml` to skip 
 
 Yamark now keeps line breaks and relative indentation in plain YAML scalars that start below their key or have a hanging indent. Even a short command stays below its key. Use `>-` with evenly indented lines for prose you want Yamark to rewrap.
 
+Yamark now accepts `# fmt: table` and `# fmt: compact table` on a list item's key, as in `- rows: # fmt: table`. A same-line table directive can no longer affect a later list. Yamark reports a missing target if the key has no sequence.
+
 When a YAML list or mapping expands to block style, Yamark now applies block quoting rules on the first pass. Simple commands such as `echo ${PORT:-123}` can lose their quotes as soon as they leave the brackets. It also keeps following blank lines and comments outside multiline strings.
 
 Yamark no longer mistakes a colon in a YAML list item's trailing comment for a mapping separator. With `--compact`, `- example.com # TODO: edit` stays a string with a comment.
