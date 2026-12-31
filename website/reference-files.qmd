@@ -107,6 +107,8 @@ projection.
 
 A backtick opener accepts a bare language and an optional attribute block, or an attribute block alone. Yamark preserves the opener and body when additional text follows, because Pandoc reads that form as inline code. Existing MyST `{code-cell} language` fences retain their executable-fence behavior.
 
+Yamark leaves the contents of a fence attribute list unchanged if it contains quotes, a backslash followed by a space or tab, or Unicode whitespace such as a nonbreaking space. In `{.yaml title=a\  .x}`, the first space after `a\` belongs to the title and the second separates the class `.x`. Yamark can still format the YAML body.
+
 Yamark does not match shortcode names or interpret their bodies. A directive inside a recognized token is data. An unterminated token or quote preserves the rest of the Markdown document or fragment. Yamark cannot guarantee that arbitrary Hugo or Jinja templates render the same way after formatting. Use [`fmt: off`](reference-directives.qmd#preserve-content) to leave a template body unchanged.
 
 In YAML fences, Yamark removes trailing ASCII spaces and tabs before formatting the body. Markdown `fmt: skip` and `fmt: off` preserve the original fenced bytes. Standalone YAML files retain trailing spaces in scalar values. The [template opener rule](reference-config.qmd#template) applies only to standalone YAML files.

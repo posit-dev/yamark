@@ -1,5 +1,7 @@
 <!-- Draft notes for the next release here as user-facing changes land. See RELEASE.md. -->
 
+Yamark now preserves escaped and nonbreaking spaces in Markdown code fence attributes. In `{.yaml title=a\  .x}`, the title keeps its trailing space and `.x` remains a separate class.
+
 In YAML, a later formatting option can now override a file-wide setting. After `# fmt: wrap=sentence scope=file`, use `# fmt: wrap=none scope=next` to leave one Markdown value unwrapped. The same ordering applies to compaction and abbreviation corrections. No later directive can undo `# fmt: skip file`.
 
 `# fmt: on` now resumes formatting between YAML keys even when `# fmt: off` appears before the first key. This also works in nested mappings and list items.

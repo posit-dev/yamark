@@ -1,0 +1,45 @@
+-- args
+format --stdin-file-path input.md --wrap sentence --verify
+-- stdin
+```{.yaml title=a\  .x}
+a:    1
+```
+
+```{.text title=a b}
+text
+```
+
+```text {title="a b" caption='two   words'}
+text
+```
+
+~~~text {title=left\ .text}
+body
+~~~
+
+```text   {#demo    .text .numberLines title=C:\docs}
+ok
+```
+-- stdout
+```{.yaml title=a\  .x}
+a: 1
+```
+
+```{.text title=a b}
+text
+```
+
+```text {title="a b" caption='two   words'}
+text
+```
+
+~~~text {title=left\ .text}
+body
+~~~
+
+```text {#demo .numberLines title=C:\docs}
+ok
+```
+-- stderr
+-- status
+0

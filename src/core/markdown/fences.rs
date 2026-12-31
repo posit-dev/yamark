@@ -300,8 +300,12 @@ pub(super) fn normalized_code_fence_opening(
         promote_quarto_options,
     )
     .or_else(|| {
-        (braced_code_fence_info_supported(info) && after_marker.starts_with(char::is_whitespace))
-            .then(|| info.to_owned())
+        // Even moving an intact attribute list can change the width
+        // of a tab in a quoted or escaped value.
+        (after_marker.starts_with(char::is_whitespace)
+            && !info.contains('\t')
+            && braced_code_fence_info_supported(info))
+        .then(|| info.to_owned())
     })?;
     let separator = if normalized_info.starts_with('{') {
         ""
@@ -497,6 +501,17 @@ fn normalize_code_fence_info(
     normalize_generic_info: bool,
     promote_quarto_options: bool,
 ) -> Option<String> {
+    // Only split simple attribute lists on whitespace. Quotes and
+    // backslashes can make a space part of a value. Unicode whitespace
+    // is data too. This applies with or without a bare language name.
+    if let Some((_, attributes)) = info.split_once('{')
+        && (attributes.contains(['"', '\''])
+            || attributes.contains("\\ ")
+            || attributes.contains("\\\t")
+            || attributes.contains(|ch: char| ch.is_whitespace() && !matches!(ch, ' ' | '\t')))
+    {
+        return None;
+    }
     let Some(inner) = braced_code_fence_inner(info) else {
         if let Some(normalized) = normalize_bare_language_attribute_info(info) {
             return Some(normalized);
@@ -509,9 +524,6 @@ fn normalize_code_fence_info(
     };
     if promote_quarto_options && let Some(promoted) = promote_quarto_chunk_header(inner, newline) {
         return Some(promoted);
-    }
-    if inner.contains('"') || inner.contains('\'') {
-        return None;
     }
     let mut seen_classes = Vec::<String>::new();
     let mut tokens = Vec::<&str>::new();
@@ -554,9 +566,6 @@ fn normalize_bare_language_attribute_info(info: &str) -> Option<String> {
     let inner = rest
         .strip_prefix('{')
         .and_then(|value| value.strip_suffix('}'))?;
-    if inner.contains('"') || inner.contains('\'') {
-        return None;
-    }
 
     let language_key = language.trim_start_matches('.').to_ascii_lowercase();
     let mut changed = false;
@@ -581,10 +590,7 @@ fn normalize_bare_language_attribute_info(info: &str) -> Option<String> {
 }
 
 fn promote_quarto_chunk_header(inner: &str, newline: &str) -> Option<String> {
-    if newline.is_empty() {
-        return None;
-    }
-    if !inner.contains(',') || inner.contains(['"', '\'']) {
+    if newline.is_empty() || !inner.contains(',') {
         return None;
     }
     let parts = inner.split(',').map(str::trim).collect::<Vec<_>>();
